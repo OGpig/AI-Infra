@@ -1,0 +1,20 @@
+{
+  "tag": "fp16_p1_short",
+  "model_path": "/userdata/ai-infra/models/qwen2.5-0.5b_fp16.rkllm",
+  "model_bytes": 1273770236,
+  "user_prompt": "你好",
+  "chat_template": true,
+  "prompt_tokens": 30,
+  "max_new_tokens": 64,
+  "max_context_len": 2048,
+  "generated_tokens": 9,
+  "ttft_ms": 191.795,
+  "prefill_tok_s": 156.417,
+  "decode_tok_s": 8.74944,
+  "e2e_tok_s": 8.1364,
+  "inter_token_ms": {"mean": 114.292, "p50": 112.747, "p90": 117.772, "p99": 125.55},
+  "mem_kb": {"rss_before": 5588, "rss_after_load": 1398236, "rss_model_delta": 1392648, "hwm_peak": 1647612, "sys_avail_min": 40716},
+  "phases": {"load": {"duration_ms":7082.76,"samples":346,"rss_kb_begin":7972,"rss_kb_max":1647612,"hwm_kb_max":1647612,"mem_avail_kb_min":40716,"cpu_pct":62.4762,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":1.16474,"npu_load_pct_max":23,"cpu_freq_mhz_avg":1416,"temp_c_max":51.769}, "prefill": {"duration_ms":191.795,"samples":20,"rss_kb_begin":1399720,"rss_kb_max":1402548,"hwm_kb_max":1647612,"mem_avail_kb_min":291276,"cpu_pct":139.889,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":17.4,"npu_load_pct_max":38,"cpu_freq_mhz_avg":1416,"temp_c_max":51.769}, "decode": {"duration_ms":914.345,"samples":92,"rss_kb_begin":1402288,"rss_kb_max":1402548,"hwm_kb_max":1647612,"mem_avail_kb_min":291288,"cpu_pct":141.707,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":20.7065,"npu_load_pct_max":38,"cpu_freq_mhz_avg":1416,"temp_c_max":52.692}},
+  "sampler_interval_ms": 20,
+  "output_text": "你好！有什么我可以帮助你的吗？"
+}

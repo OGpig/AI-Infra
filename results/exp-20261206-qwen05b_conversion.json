@@ -1,0 +1,66 @@
+{
+  "exp_id": "exp-20261206-qwen05b-convert",
+  "date": "2026-12-06",
+  "source": {
+    "model": "Qwen/Qwen2.5-0.5B-Instruct",
+    "dir_bytes": 999587077,
+    "weights_bytes": 988097824,
+    "params_effective": 494023552,
+    "config": {
+      "arch": "Qwen2ForCausalLM",
+      "layers": 24,
+      "hidden": 896,
+      "attn_heads": 14,
+      "kv_heads": 2,
+      "head_dim": 64,
+      "intermediate": 4864,
+      "vocab": 151936,
+      "tie_embeddings": true
+    }
+  },
+  "toolkit": {
+    "name": "rkllm-toolkit",
+    "version": "1.1.4",
+    "runtime": "librkllmrt.so 1.1.4",
+    "target": "rk3576",
+    "npu_core": 1
+  },
+  "variants": [
+    {
+      "dtype": "fp16",
+      "bytes": 1273770236,
+      "mib": 1214.8,
+      "ratio_vs_fp16": 1.0,
+      "effective_bits_per_param": 20.63,
+      "load_s": 1.74,
+      "build_s": 2.23,
+      "export_s": 5.14,
+      "sha256": "4df93987a77d6e70aa2e0a895a986728f6c9b5fc4d8fbcea9d8cc9d67f2c1313",
+      "file": "/userdata/ai-infra/models/qwen2.5-0.5b_fp16.rkllm"
+    },
+    {
+      "dtype": "w8a8",
+      "bytes": 783394556,
+      "mib": 747.1,
+      "ratio_vs_fp16": 0.615,
+      "effective_bits_per_param": 12.69,
+      "load_s": 1.43,
+      "build_s": 73.09,
+      "export_s": 6.8,
+      "sha256": "8a6bcf7ee2465a14aeddab00cbd2da40be14bf6cba9032a95af3e4884d383ba2",
+      "file": "/userdata/ai-infra/models/qwen2.5-0.5b_w8a8.rkllm"
+    },
+    {
+      "dtype": "w4a16",
+      "bytes": 615803828,
+      "mib": 587.3,
+      "ratio_vs_fp16": 0.4834,
+      "effective_bits_per_param": 9.97,
+      "load_s": 1.16,
+      "build_s": 71.94,
+      "export_s": 5.5,
+      "sha256": "b6512fd9c68d905d5a16df04309856c8ad6057dc1b5da3d4540c94fb0e75338d",
+      "file": "/userdata/ai-infra/models/qwen2.5-0.5b_w4a16.rkllm"
+    }
+  ]
+}

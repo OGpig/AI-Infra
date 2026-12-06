@@ -1,0 +1,20 @@
+{
+  "tag": "w4a16_p3_long",
+  "model_path": "/userdata/ai-infra/models/qwen2.5-0.5b_w4a16.rkllm",
+  "model_bytes": 615803828,
+  "user_prompt": "下面是关于 RK3576 开发板的技术说明，请阅读后回答问题。RK3576 是一款面向边缘计算的八核处理器，采用 4 个 Cortex-A72 与 4 个 Cortex-A53 的大小核架构，集成 6 TOPS 的 NPU，支持 INT4、INT8、INT16 与 FP16 多种精度推理，NPU 工作在 300 至 700 兆赫兹之间，可根据负载动态调频。开发板配备 2GB LPDDR4X 内存与 32GB eMMC 存储，运行 Buildroot 构建的 Linux 系统，内核版本为 6.1，带有实时补丁。NPU 通过 librknnrt 与 librkllmrt 两套运行库分别支持卷积网络与大语言模型，前者用于目标检测、图像分类等视觉任务，后者用于千问、DeepSeek 等生成式模型。在实际部署中，模型需要先在上位机的 x86 环境中转换为板端格式，再通过 scp 传输到开发板的 userdata 分区，运行时通过 DMA 把权重搬运到 NPU 可见的内存区域。由于板载内存有限，通常需要把权重量化到 8 比特或 4 比特，并控制上下文长度以避免 KV 缓存膨胀。开发板的散热为被动式，长时间满载推理会使 SoC 温度上升到七十摄氏度左右，此时调频策略会主动降频以保护芯片，因此持续吞吐往往低于短时爆发的吞吐。下面是关于 RK3576 开发板的技术说明，请阅读后回答问题。RK3576 是一款面向边缘计算的八核处理器，采用 4 个 Cortex-A72 与 4 个 Cortex-A53 的大小核架构，集成 6 TOPS 的 NPU，支持 INT4、INT8、INT16 与 FP16 多种精度推理，NPU 工作在 300 至 700 兆赫兹之间，可根据负载动态调频。开发板配备 2GB LPDDR4X 内存与 32GB eMMC 存储，运行 Buildroot 构建的 Linux 系统，内核版本为 6.1，带有实时补丁。NPU 通过 librknnrt 与 librkllmrt 两套运行库分别支持卷积网络与大语言模型，前者用于目标检测、图像分类等视觉任务，后者用于千问、DeepSeek 等生成式模型。在实际部署中，模型需要先在上位机的 x86 环境中转换为板端格式，再通过 scp 传输到开发板的 userdata 分区，运行时通过 DMA 把权重搬运到 NPU 可见的内存区域。由于板载内存有限，通常需要把权重量化到 8 比特或 4 比特，并控制上下文长度以避免 KV 缓存膨胀。开发板的散热为被动式，长时间满载推理会使 SoC 温度上升到七十摄氏度左右，此时调频策略会主动降频以保护芯片，因此持续吞吐往往低于短时爆发的吞吐。下面是关于 RK3576 开发板的技术说明，请阅读后回答问题。RK3576 是一款面向边缘计算的八核处理器，采用 4 个 Cortex-A72 与 4 个 Cortex-A53 的大小核架构，集成 6 TOPS 的 NPU，支持 INT4、INT8、INT16 与 FP16 多种精度推理，NPU 工作在 300 至 700 兆赫兹之间，可根据负载动态调频。开发板配备 2GB LPDDR4X 内存与 32GB eMMC 存储，运行 Buildroot 构建的 Linux 系统，内核版本为 6.1，带有实时补丁。NPU 通过 librknnrt 与 librkllmrt 两套运行库分别支持卷积网络与大语言模型，前者用于目标检测、图像分类等视觉任务，后者用于千问、DeepSeek 等生成式模型。在实际部署中，模型需要先在上位机的 x86 环境中转换为板端格式，再通过 scp 传输到开发板的 userdata 分区，运行时通过 DMA 把权重搬运到 NPU 可见的内存区域。由于板载内存有限，通常需要把权重量化到 8 比特或 4 比特，并控制上下文长度以避免 KV 缓存膨胀。开发板的散热为被动式，长时间满载推理会使 SoC 温度上升到七十摄氏度左右，此时调频策略会主动降频以保护芯片，因此持续吞吐往往低于短时爆发的吞吐。问题：根据上文，RK3576 的 NPU 支持哪些精度？为什么持续吞吐会低于短时吞吐？",
+  "chat_template": true,
+  "prompt_tokens": 1164,
+  "max_new_tokens": 64,
+  "max_context_len": 2048,
+  "generated_tokens": 63,
+  "ttft_ms": 12516.9,
+  "prefill_tok_s": 92.9946,
+  "decode_tok_s": 12.2344,
+  "e2e_tok_s": 3.58269,
+  "inter_token_ms": {"mean": 81.7368, "p50": 77.5349, "p90": 94.9165, "p99": 124.907},
+  "mem_kb": {"rss_before": 5592, "rss_after_load": 758700, "rss_model_delta": 753108, "hwm_peak": 1005240, "sys_avail_min": 675196},
+  "phases": {"load": {"duration_ms":2374.88,"samples":116,"rss_kb_begin":8304,"rss_kb_max":1004724,"hwm_kb_max":1005240,"mem_avail_kb_min":675196,"cpu_pct":101.483,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":7.25,"npu_load_pct_max":29,"cpu_freq_mhz_avg":1416,"temp_c_max":50.846}, "prefill": {"duration_ms":12516.9,"samples":1217,"rss_kb_begin":758700,"rss_kb_max":770920,"hwm_kb_max":1005240,"mem_avail_kb_min":909104,"cpu_pct":123.745,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":10.0263,"npu_load_pct_max":27,"cpu_freq_mhz_avg":1416,"temp_c_max":52.692}, "decode": {"duration_ms":5067.69,"samples":490,"rss_kb_begin":770604,"rss_kb_max":770920,"hwm_kb_max":1005240,"mem_avail_kb_min":909268,"cpu_pct":167.078,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":23.2531,"npu_load_pct_max":27,"cpu_freq_mhz_avg":1416,"temp_c_max":52.692}},
+  "sampler_interval_ms": 20,
+  "output_text": "根据 RK3576 的技术说明，NPU 支持以下几种精度推理：\n\n- INT4（整数四则运算）\n- INT8（整数八项运算）\n- INT16（整数十六项运算）\n- FP16（浮点十进制）\n\n持续吞"
+}

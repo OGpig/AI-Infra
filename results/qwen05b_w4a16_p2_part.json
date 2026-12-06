@@ -1,0 +1,20 @@
+{
+  "tag": "w4a16_p2_part",
+  "model_path": "/userdata/ai-infra/models/qwen2.5-0.5b_w4a16.rkllm",
+  "model_bytes": 615803828,
+  "user_prompt": "请用三句话解释什么是边缘计算，以及它与云计算的区别。",
+  "chat_template": true,
+  "prompt_tokens": 44,
+  "max_new_tokens": 64,
+  "max_context_len": 2048,
+  "generated_tokens": 64,
+  "ttft_ms": 303.509,
+  "prefill_tok_s": 144.971,
+  "decode_tok_s": 16.3533,
+  "e2e_tok_s": 15.3996,
+  "inter_token_ms": {"mean": 61.1498, "p50": 59.0691, "p90": 71.1665, "p99": 77.5226},
+  "mem_kb": {"rss_before": 5588, "rss_after_load": 758620, "rss_model_delta": 753032, "hwm_peak": 1005160, "sys_avail_min": 674664},
+  "phases": {"load": {"duration_ms":2361.18,"samples":115,"rss_kb_begin":7976,"rss_kb_max":999188,"hwm_kb_max":1005160,"mem_avail_kb_min":674664,"cpu_pct":101.457,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":7.91304,"npu_load_pct_max":26,"cpu_freq_mhz_avg":1416,"temp_c_max":49}, "prefill": {"duration_ms":303.509,"samples":31,"rss_kb_begin":758620,"rss_kb_max":762024,"hwm_kb_max":1005160,"mem_avail_kb_min":918676,"cpu_pct":207.141,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":16.4516,"npu_load_pct_max":34,"cpu_freq_mhz_avg":1416,"temp_c_max":51.769}, "decode": {"duration_ms":3852.44,"samples":372,"rss_kb_begin":762024,"rss_kb_max":762024,"hwm_kb_max":1005160,"mem_avail_kb_min":918424,"cpu_pct":217.182,"npu_freq_mhz_avg":700,"npu_freq_mhz_max":700,"npu_load_pct_avg":29.3387,"npu_load_pct_max":35,"cpu_freq_mhz_avg":1416,"temp_c_max":52.692}},
+  "sampler_interval_ms": 20,
+  "output_text": "边缘计算是一种新型的计算模式，其核心理念是数据在设备和终端之间的流动，而不是在数据中心进行处理。这种计算方式减少了数据传输量、降低了延迟，并且提高了系统的能效。相比传统的集中式计算模式，边缘计算可以更高效地利用本地资源，降低能耗并提高"
+}
