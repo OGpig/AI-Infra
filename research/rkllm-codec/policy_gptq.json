@@ -1,0 +1,4 @@
+{
+  "default": "gptq",
+  "rules": [ { "match": ".", "strategy": "gptq" } ]
+}

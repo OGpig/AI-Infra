@@ -120,7 +120,11 @@ def main():
                 ctx = QuantCtx(name=p, strategy=rule["strategy"],
                                alpha=float(rule.get("alpha", 0.5)),
                                grid=tuple(rule.get("grid", (0.5, 1.0, 0.05))),
-                               smooth=smooth.get(gname) if gname != "none" else None)
+                               smooth=smooth.get(gname) if gname != "none" else None,
+                               # 若采集过分组 Hessian，就把它交给量化器（GPTQ 用）
+                               hess_groups=(stats.get("hess|model.layers.%d.%s.%s"
+                                                      % (layer_idx, OWNER[p], p))
+                                            if stats else None))
                 codes, sc = quantize_w4(W, ctx)
                 dq = (codes.astype(np.float32).reshape(W.shape[0], -1, 128)
                       * sc[:, :, None]).reshape(W.shape)

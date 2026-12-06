@@ -69,6 +69,39 @@ python fixed_plan.py <厂商w4a16.rkllm> <hf_dir> plan_w4a16.zip
 
 之后 `convert_tunable.py` 只需要 plan + HF。仓库不提交这个 zip（由你的镜像生成）。
 
+## 4.6 GPTQ / AWQ 的流程状态（已验证"能跑通"，效果另说）
+
+四段管路都已实测走通：
+
+```
+calib.py --hess  →  policy_gptq.json  →  convert_tunable.py  →  sim_eval.py
+(H 采集 24s/99MB)    (default: gptq)      (生成 60s, DIAG ok)    (PPL)
+```
+
+| 策略 | PPL | Δ FP32 | q_proj 权重 rel-L2 | 备注 |
+|---|---|---|---|---|
+| baseline（absmax/7 直接舍入） | 31.03 | +40.4% | 0.1397 | 与参考产物逐字节一致 |
+| **all-mse**（逐组裁剪搜索） | **29.21** | **+32.2%** | **0.1195** | 当前最优 |
+| gptq（组内块对角 H） | 30.64 | +38.6% | 0.3164 | 权重 L2 更差、PPL 更好于 RTN |
+| awq(α=0.5, absmax) + mse | 30.23 | +36.8% | — | 平滑覆盖 q/k/v 与 gate/up |
+
+两个反直觉但可解释的点：
+
+1. **GPTQ 的权重 L2 明显更差（0.3164），PPL 却更好（30.64 < 31.03）**——
+   它优化的是 `‖WX−ŴX‖²`（输出误差），不是权重本身；这与 GPTQ 论文一致，不是实现错误。
+2. **"更先进"不等于"更好"**：当前的 GPTQ 是组内块对角、不含裁剪搜索、无 act-order，
+   所以打不过一个老老实实的裁剪搜索。
+
+要真正发挥 GPTQ/AWQ，缺的都在 Python 层（不动后端）：
+
+| 缺口 | 现状 | 补法 |
+|---|---|---|
+| H 只有组内块对角 | `calib.py` 按 128 分组存 `[g,128,128]` | 改存全 K 的 `[K,K]`（K=896 约 3 MB/层），补偿可跨组 |
+| GPTQ 无裁剪搜索 | `_gptq_groups` 的 s 用 absmax/7 | 组内对 α 做小网格搜索再补偿 |
+| 无 act-order | 按原始列序 | 按 `diag(H)` 降序重排列，量化后还原 |
+| AWQ 的 α 固定 | policy 里 `alpha` 手填 | 逐层搜 α（在 sim_eval 里做小网格） |
+| 校准数据太少 | 256~512 token | 加到数千 token，并覆盖目标任务分布 |
+
 ## 5. 复现
 
 ```bash
