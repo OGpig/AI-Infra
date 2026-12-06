@@ -11,7 +11,8 @@ struct CachedTensor {
 };
 struct Layer {
     Vec attention_norm, mlp_norm;
-    std::vector<Linear> linear;
+    std::unique_ptr<Fused> qkv;      // q|k|v 一次调用（N=1152，单 tile）
+    std::vector<Linear> linear;      // [0]=o_proj [1]=gate [2]=up [3]=down
     std::vector<std::pair<CachedTensor, CachedTensor>> cache;
 };
 class Decoder {

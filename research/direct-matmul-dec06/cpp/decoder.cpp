@@ -79,9 +79,16 @@ Decoder::Decoder(const fs::path &dir, bool int8, int bits) : kv8(int8), head_bit
         auto base = prefix(l);
         b.attention_norm = read_array<float>(dir / (base + "input_layernorm.weight.f32"), hidden);
         b.mlp_norm = read_array<float>(dir / (base + "post_attention_layernorm.weight.f32"), hidden);
-        for (auto &p : projections) {
-            b.linear.emplace_back(dir, base + p.suffix, p, backend);
-        }
+        b.qkv = std::make_unique<Fused>(
+            dir, std::vector<std::pair<std::string, Projection>>{
+                     {base + "self_attn.q_proj", projections[Query]},
+                     {base + "self_attn.k_proj", projections[Key]},
+                     {base + "self_attn.v_proj", projections[Value]}},
+            backend);
+        b.linear.emplace_back(dir, base + "self_attn.o_proj", projections[AttentionOutput], backend);
+        b.linear.emplace_back(dir, base + "mlp.gate_proj", projections[Gate], backend);
+        b.linear.emplace_back(dir, base + "mlp.up_proj", projections[Up], backend);
+        b.linear.emplace_back(dir, base + "mlp.down_proj", projections[Down], backend);
         blocks.push_back(std::move(b));
     }
 }
@@ -209,6 +216,7 @@ void Decoder::prefill(const std::vector<int> &ids) {
     std::vector<float> q(size_t(kBatch) * hidden), k(size_t(kBatch) * kv_width),
         v(size_t(kBatch) * kv_width), att(size_t(kBatch) * hidden), tmp(size_t(kBatch) * inner),
         up(size_t(kBatch) * inner);
+    std::vector<float> fused_buf;
     size_t done = 0;
     int last_rows = 0;
     while (done < ids.size()) {
@@ -230,9 +238,14 @@ void Decoder::prefill(const std::vector<int> &ids) {
             std::fill(q.begin(), q.end(), 0.f);
             std::fill(k.begin(), k.end(), 0.f);
             std::fill(v.begin(), v.end(), 0.f);
-            layer.linear[Query].forward_batch(backend, h.data(), m, q.data());
-            layer.linear[Key].forward_batch(backend, h.data(), m, k.data());
-            layer.linear[Value].forward_batch(backend, h.data(), m, v.data());
+            layer.qkv->forward(backend, h.data(), m, fused_buf);
+            for (int r = 0; r < m; ++r) {
+                const float *src = fused_buf.data() + size_t(r) * (hidden + 2 * kv_width);
+                std::copy(src, src + hidden, q.begin() + size_t(r) * hidden);
+                std::copy(src + hidden, src + hidden + kv_width, k.begin() + size_t(r) * kv_width);
+                std::copy(src + hidden + kv_width, src + hidden + 2 * kv_width,
+                          v.begin() + size_t(r) * kv_width);
+            }
             prof.pf_qkv += since(tp);
             const size_t base = layer.cache.size();
             tp = std::chrono::steady_clock::now();
@@ -264,7 +277,7 @@ void Decoder::prefill(const std::vector<int> &ids) {
             }
             prof.pf_attn += since(tp);
             tp = std::chrono::steady_clock::now();
-            layer.linear[AttentionOutput].forward_batch(backend, att.data(), m, h.data());
+            layer.linear[0].forward_batch(backend, att.data(), m, h.data());
             prof.pf_proj += since(tp);
             tp = std::chrono::steady_clock::now();
             for (size_t i = 0; i < size_t(m) * hidden; ++i) {
@@ -272,15 +285,15 @@ void Decoder::prefill(const std::vector<int> &ids) {
             }
             std::copy(x.begin(), x.end(), h.begin());
             norm_rows(h.data(), m, layer.mlp_norm, epsilon);
-            layer.linear[Gate].forward_batch(backend, h.data(), m, tmp.data());
-            layer.linear[Up].forward_batch(backend, h.data(), m, up.data());
+            layer.linear[1].forward_batch(backend, h.data(), m, tmp.data());
+            layer.linear[2].forward_batch(backend, h.data(), m, up.data());
             auto ts = std::chrono::steady_clock::now();
             for (size_t i = 0; i < size_t(m) * inner; ++i) {
                 const float g = std::clamp(tmp[i], -80.f, 80.f);
                 tmp[i] = g / (1.f + std::exp(-g)) * up[i];
             }
             prof.pf_silu += since(ts);
-            layer.linear[Down].forward_batch(backend, tmp.data(), m, h.data());
+            layer.linear[3].forward_batch(backend, tmp.data(), m, h.data());
             for (size_t i = 0; i < size_t(m) * hidden; ++i) {
                 x[i] += h[i];
             }
@@ -303,6 +316,8 @@ Vec Decoder::step(int id) {
     require(id >= 0 && id < vocab && positions() < size_t(limit),
             "invalid token or context limit reached");
     Vec x(hidden), cs(dim / 2), sn(dim / 2);
+    const size_t kv_width = size_t(kv_heads) * dim;
+    std::vector<float> fused;
     for (int i = 0; i < hidden; ++i) {
         x[i] = bf16(embed[id * hidden + i]);
     }
@@ -317,7 +332,10 @@ Vec Decoder::step(int id) {
         Vec h = norm(x, layer.attention_norm);
         prof.norm += since(t0);
         t0 = std::chrono::steady_clock::now();
-        Vec q = project(Query, h), k = project(Key, h), v = project(Value, h);
+        layer.qkv->forward(backend, h.data(), 1, fused);
+        Vec q(fused.begin(), fused.begin() + hidden);
+        Vec k(fused.begin() + hidden, fused.begin() + hidden + kv_width);
+        Vec v(fused.begin() + hidden + kv_width, fused.end());
         prof.qkv += since(t0);
         rotate(q, cs, sn);
         rotate(k, cs, sn);
@@ -326,7 +344,7 @@ Vec Decoder::step(int id) {
         Vec att = attend(q, layer);
         prof.attn += since(t0);
         t0 = std::chrono::steady_clock::now();
-        Vec proj = project(AttentionOutput, att);
+        Vec proj = layer.linear[0].forward(backend, att);
         prof.proj += since(t0);
         for (int i = 0; i < hidden; ++i) {
             x[i] += proj[i];
@@ -335,13 +353,13 @@ Vec Decoder::step(int id) {
         h = norm(x, layer.mlp_norm);
         prof.norm += since(t0);
         t0 = std::chrono::steady_clock::now();
-        Vec gate = project(Gate, h), up = project(Up, h);
+        Vec gate = layer.linear[1].forward(backend, h), up = layer.linear[2].forward(backend, h);
         prof.mlp += since(t0);
         for (int i = 0; i < inner; ++i) {
             gate[i] = gate[i] / (1.f + std::exp(-std::clamp(gate[i], -80.f, 80.f))) * up[i];
         }
         t0 = std::chrono::steady_clock::now();
-        Vec down = project(Down, gate);
+        Vec down = layer.linear[3].forward(backend, gate);
         prof.mlp += since(t0);
         for (int i = 0; i < hidden; ++i) {
             x[i] += down[i];

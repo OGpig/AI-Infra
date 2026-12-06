@@ -1,0 +1,38 @@
+{
+ "exp_id": "exp-20261206-p10-fuse-qkv",
+ "date": "2026-12-06",
+ "change": "prefill/decode 的 q/k/v 三个投影融合成一次调用（N=1152，单 tile）；gate/up 保持独立",
+ "validation": {
+  "check_exact_values": 304128,
+  "check_tile_calls": 192,
+  "text_before": [
+   "您好，可以",
+   "当然，我可以为你提供一些关于使用边缘计算的建议"
+  ],
+  "text_after": [
+   "您好，可以",
+   "当然，我可以为你提供一些关于使用边缘计算的建议"
+  ],
+  "verdict": "输出逐字一致 → 数值等价"
+ },
+ "perf": {
+  "qkv_phase_ms_per_chunk": {
+   "before": 47.01,
+   "after": 47.77
+  },
+  "prefill_ms_per_token": {
+   "before": 12.85,
+   "after": 12.78
+  },
+  "ttft_ms": {
+   "before": 620,
+   "after": 601
+  },
+  "decode_tok_s": {
+   "before": "14.7(14.6-16.4)",
+   "after": "14.5-15.7"
+  }
+ },
+ "analysis": "qkv 相位由 CPU 侧主导（每行量化的 64x896 次循环 + 逐行拆回 q/k/v 的拷贝 + acc 清零），把 3 次调用合成 1 次省下的 ~190µs/层被这些 CPU 开销抵掉，因此耗时中性。每层 NPU 调用数 8→6（prefill 每 token 3→2.25）。",
+ "decision": "保留（满足减少调用的目标、已验证等价、耗时不变差），但记录其为中性优化"
+}

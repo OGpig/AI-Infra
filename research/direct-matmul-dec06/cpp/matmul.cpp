@@ -146,7 +146,7 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
         }
     }
 #endif
-    calls += size_t(m);
+    ++calls;   // 计真实 NPU 调用次数（不是行数）
 }
 
 void Backend::multiply_f16(uint32_t id, const Tile &t, const __fp16 *x, float *y, int m, int n_total,
