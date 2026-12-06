@@ -74,6 +74,8 @@ AI-Infra/
 │       ├── remote_run.sh        # [WIN] 在板上执行任意命令
 │       ├── run_smoke.sh         # [BOARD] 冒烟测试
 │       └── run_infer.sh         # [BOARD] 推理入口（模板）
+├── tools/
+│   └── rkllm_dump.py            # 扫描 .rkllm 张量表：唯一张量/记录大小/逐层清单
 ├── third_party/rkllm/           # RKLLM C API 头文件 + aarch64 运行库（.so 不入库）
 ├── models/                      # .onnx / .rknn / .rkllm（大文件不入库，见 .gitignore）
 ├── build/out/bin/               # 编译产物（VM 交叉编译 → 取回 WIN）
@@ -202,6 +204,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/commands.md](docs/commands.md) | **命令台账**：每条命令 + 运行环境 + 结果，按时间追加 | 复现某个结果、查"当时怎么跑的" |
 | [docs/exp-qwen05b.md](docs/exp-qwen05b.md) | Qwen2.5-0.5B 实验：体积评估、三档量化、C++ 推理、9 组指标与结论 | 看端侧 LLM 的真实水平 |
 | [docs/quantization.md](docs/quantization.md) | 量化数学原理：仿射量化、分组、GPTQ/GDQ、位宽核算 | 想搞清"为什么 587 MiB" |
+| [docs/rkllm-internals.md](docs/rkllm-internals.md) | RKLLM 内部：可读源码边界、量化器还原、ggml 血缘、.rkllm 容器结构、优化空间 | 想调量化参数/换校准集/读懂运行时 |
 
 ## 8. 约定速查
 

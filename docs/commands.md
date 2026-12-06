@@ -145,3 +145,25 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 
 > 本段的关键结论不是"跑通了"，而是三条可量化的事实：decode 受 **10.6–11.5 GB/s 带宽** 支配；
 > NPU 利用率 **<5%**；FP16 在 2 GB 板上只剩 **39.8 MiB** 余量。详见 `docs/exp-qwen05b.md`。
+
+---
+
+## F. RKLLM 内部实现解剖（2026-12-06 11:40，docs/rkllm-internals.md）
+
+| ID | 时间 | 环境 | 命令 | 目的 | 结果 |
+|---|---|---|---|---|---|
+| T54 | 11:38 | VM | `ls -la site-packages/rkllm` | 看包组成 | `api/ base/ lib/ llmFbs/`；`api/rkllm.py` **明文 89 行**；`lib/librkllmc.so` 7.1 MB；`base/quantizer.so` 903 KB |
+| T55 | 11:38 | VM | `sed -n '1,80p' rkllm/api/rkllm.py` | 读绑定层 | `build()` 9 个参数，暴露 `extra_qparams` / `dataset` / **`hybrid_rate`**（后者此前没用过） |
+| T56 | 11:39 | VM | `nm -D rkllm_base...so` | 看导出符号 | 仅 `PyInit_rkllm_base` → 逻辑全在 C++ |
+| T57 | 11:39 | VM | `strings rkllm_base.so \| grep -iE quant\|group\|hybrid` | 找量化线索 | `QuantLinear.calc_qparams`、`group_size` / **`group_size_a`**、`hybrid_layer/thresh/topk`、`gdq.qparams` |
+| T58 | 11:40 | VM | `strings quantizer.so` / `converter.so` | 还原算法骨架 | `Quantizer.quantize` + `Catcher.forward`（forward hook）、`ScaledActivation`（平滑）、`LLMWriter.add_rope_*`、`MatMulQuantType` |
+| T59 | 11:40 | VM | 反射 `rkllm.llmFbs.*` 字段 | 确认图 schema | `RKLLMModel{Target,Operators,Tensors}`、`RKLLMOperator{Name,Inputs,MatmulParams}`、`MatMulTensor{QuantType,GroupSize,Layout,QuantParams}` |
+| T60 | 11:41 | BOARD | `nm -D /usr/lib/librkllmrt.so` / `strings` | 判运行时架构 | `llama_build_graph`、`ggml_rope`、`ggml_graph_dump_dot`、`Q4_0_4_4`、`RKLLM_DUMP_LEVEL` → **llama.cpp/ggml 移植** |
+| T61 | 11:44 | BOARD | `RKLLM_LOG_LEVEL=1..3 RKLLM_DUMP_LEVEL=1..3` 跑推理 | 尝试打印计算图 | **无输出**（该版本开关不生效），改走容器解析 |
+| T62 | 11:45 | VM | `xxd -l 128 *.rkllm` | 看容器头 | magic `0x36b3eeda`，version `3`；三档前 0x78 字节一致 |
+| T63 | 11:46 | VM | 全文件正则扫张量名 + 间隔统计 | 还原张量表 | 出现 **1708** 次 / 唯一 **679** 个；名字区 1.93 MiB；w4a16 平均记录 **1182.8 B**（fp16 仅 428.9 B） |
+| T64 | 11:47 | VM | `python -c "pyarrow.parquet.read_table(...)"` | 确认校准集 | `dataset/wikitext/test-*.parquet`：**4358 行**，列 `['text']`（英文维基） |
+| T65 | 11:50 | VM | `python3 tools/rkllm_dump.py build/rkllm/qwen2.5-0.5b_{fp16,w8a8,w4a16}.rkllm` | 三档结构对比 | 唯一张量名 **均为 679**；每权重拆 `weight`+`_A/_B/_C`（24×7×4=672 + 融合算子） |
+
+> 结论口径：**量化算法闭源，但产物开放**。文件里的 679 个张量名 + 分组量化元数据体积 +
+> wikitext 校准集 + ggml 符号，已足够定位"该校准什么、该调哪个参数"。
