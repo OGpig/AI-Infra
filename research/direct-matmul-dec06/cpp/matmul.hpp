@@ -45,14 +45,16 @@ class Head {
     struct Block {
         Tile tile;
         uint32_t id;
-        std::vector<int8_t> codes;
+        std::vector<uint8_t> codes;   // bits=4 时是打包半字节，bits=8 时是 int8
         Vec scales;
     };
-    int n, k;
+    int n, k, bits;
     std::vector<Block> blocks;
 
   public:
-    Head(const std::vector<uint16_t> &table, int vocab_size, int hidden, Backend &backend);
+    // bits: 8 = INT8 权重（每 token 读 136 MB），4 = INT4（68 MB，质量略降）
+    Head(const std::vector<uint16_t> &table, int vocab_size, int hidden, int bits,
+         Backend &backend);
     Vec forward(Backend &backend, const Vec &x) const;
     size_t bytes() const;
 };

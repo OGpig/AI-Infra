@@ -95,6 +95,8 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
         y[r] += out[r];
     }
 #else
+    (void)id;
+    (void)wbytes;
     const auto *q = static_cast<const uint8_t *>(w);
     const auto *qs = static_cast<const int8_t *>(w);
     size_t b = 0;
@@ -165,8 +167,9 @@ Vec Linear::forward(Backend &backend, const Vec &x) const {
     return y;
 }
 
-Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, Backend &backend)
-    : n(vocab_size), k(hidden_size) {
+Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, int head_bits,
+           Backend &backend)
+    : n(vocab_size), k(hidden_size), bits(head_bits) {
     require(table.size() == size_t(n) * k, "vocabulary table size mismatch");
     for (int i = 0; i < n; i += rows_per_tile) {
         Block b;
@@ -179,11 +182,12 @@ Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, 
             for (int c = 0; c < k; ++c) {
                 peak = std::max(peak, std::abs(bf16(row[c])));
             }
-            b.scales[r] = peak == 0 ? 1.f : peak / 127.f;
+            b.scales[r] = peak == 0 ? 1.f : peak / float(bits == 4 ? 7 : 127);
         }
-        // NPU 的 B 是 NATIVE 布局：按 32x32 块顺序（[nb][kb] → 块内行优先）打包，
-        // 与 4bit 权重已验证的排布一致；CPU 回退路径也按同一顺序解释。
-        b.codes.resize(size_t(b.tile.n) * k);
+        // NPU 的 B 是 NATIVE 布局：按 32x32 块顺序（[nb][kb] → 块内行优先）打包。
+        // bits=8 每元素 1 字节；bits=4 每字节压两列（低半字节 = 偶列），与 4bit 投影同构。
+        const int limit = bits == 4 ? 7 : 127;
+        b.codes.assign(size_t(b.tile.n) * k * bits / 8, 0);
         size_t pos = 0;
         for (int nb = 0; nb < b.tile.n; nb += 32) {
             for (int kb = 0; kb < k; kb += 32) {
@@ -191,13 +195,21 @@ Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, 
                 for (int r = 0; r < rows; ++r) {
                     const uint16_t *row = table.data() + size_t(i + nb + r) * k + kb;
                     const float s = b.scales[nb + r];
-                    for (int c = 0; c < cols; ++c) {
-                        b.codes[pos++] = code(bf16(row[c]), s, 127);
+                    if (bits == 4) {
+                        for (int c = 0; c < cols; c += 2) {
+                            const auto lo = uint8_t(code(bf16(row[c]), s, limit) & 15);
+                            const auto hi = uint8_t(code(bf16(row[c + 1]), s, limit) & 15);
+                            b.codes[pos++] = uint8_t(lo | (hi << 4));
+                        }
+                    } else {
+                        for (int c = 0; c < cols; ++c) {
+                            b.codes[pos++] = uint8_t(code(bf16(row[c]), s, limit) & 0xFF);
+                        }
                     }
                 }
             }
         }
-        backend.upload(b.id, b.tile, b.codes.data(), b.codes.size(), 8);
+        backend.upload(b.id, b.tile, b.codes.data(), b.codes.size(), bits);
 #ifndef QWEN_CPU
         b.codes.clear();
         b.codes.shrink_to_fit();
@@ -214,7 +226,7 @@ Vec Head::forward(Backend &backend, const Vec &x) const {
     }
     std::vector<int32_t> accum(n);
     for (auto &b : blocks) {
-        backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), 8, q.data(),
+        backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), bits, q.data(),
                          accum.data() + b.tile.row);
     }
     Vec y(n);

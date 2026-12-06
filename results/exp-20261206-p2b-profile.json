@@ -1,0 +1,78 @@
+{
+ "exp_id": "exp-20261206-p2b-profile",
+ "date": "2026-12-06",
+ "microbench": [
+  {
+   "k": 896,
+   "n": 896,
+   "bits": 4,
+   "full_us": 107.0,
+   "run_us": 103.2,
+   "B_kb": 392
+  },
+  {
+   "k": 896,
+   "n": 128,
+   "bits": 4,
+   "full_us": 76.5,
+   "run_us": 72.6,
+   "B_kb": 56
+  },
+  {
+   "k": 896,
+   "n": 4864,
+   "bits": 4,
+   "full_us": 267.7,
+   "run_us": 242.9,
+   "B_kb": 2128
+  },
+  {
+   "k": 4096,
+   "n": 896,
+   "bits": 4,
+   "full_us": 209.0,
+   "run_us": 210.7,
+   "B_kb": 1792
+  },
+  {
+   "k": 896,
+   "n": 4096,
+   "bits": 8,
+   "full_us": 378.3,
+   "run_us": 374.7,
+   "B_kb": 3584
+  }
+ ],
+ "cost_model": {
+  "fixed_us": 70,
+  "us_per_kb": 0.09,
+  "note": "≈11 GB/s，即 LPDDR4X 带宽；sync 开销仅 4-35us"
+ },
+ "phase_ms_per_step_w8": {
+  "norm": 0.32,
+  "qkv": 9.47,
+  "attn": 4.35,
+  "o_proj": 3.52,
+  "mlp": 35.51,
+  "head": 6.89,
+  "total": 60.1
+ },
+ "bytes_per_token_mb": {
+  "weights_int4": 178,
+  "head_int8": 136,
+  "total": 314,
+  "dram_floor_ms": 28.5
+ },
+ "head_bits_tradeoff": {
+  "w8": {
+   "ms_per_token": 75.8,
+   "text": "你好，吃个饭，"
+  },
+  "w4": {
+   "ms_per_token": 74.9,
+   "text": "你好： 你好："
+  },
+  "verdict": "int4 词表头只省 1ms 却明显掉质量 → 保留 int8"
+ },
+ "verdict": "已进入 DRAM 带宽约束：314MB/token ÷ 11GB/s = 28.5ms 地板；实测 60ms/步，差额来自 230 次调用的 16ms 固定开销 + attention/silu。下一步：合并 qkv 与 gate/up（减 ~120 次调用）、长上下文时向量化 attention。"
+}

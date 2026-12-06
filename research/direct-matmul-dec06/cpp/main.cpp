@@ -22,7 +22,8 @@ void raise_fd_limit() {
     }
 }
 struct Options {
-    bool raw = false, kv8 = false, head_npu = true;
+    bool raw = false, kv8 = false;
+    int head_bits = 8;   // 0=cpu(bf16), 4, 8
     int steps = 4;
     std::string prompt;
     std::optional<std::vector<int>> override_ids;
@@ -46,7 +47,12 @@ static Options options(int argc, char **argv) {
             o.steps = std::stoi(v);
             require(o.steps > 0, "steps must be positive");
         } else if (flag == "--head") {
-            o.head_npu = v != "cpu";
+            if (v == "cpu") {
+                o.head_bits = 0;
+            } else {
+                require(v == "w4" || v == "w8", "head must be cpu|w4|w8");
+                o.head_bits = v == "w4" ? 4 : 8;
+            }
         } else if (flag == "--kv") {
             require(v == "int8" || v == "fp32", "unknown KV type");
             o.kv8 = v == "int8";
@@ -101,7 +107,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
     }
     require(cmd == "generate" && !ids.empty(), "unknown command or empty model input");
     auto c = json_file(dir / "manifest.json");
-    Decoder model(dir, o.kv8, o.head_npu);
+    Decoder model(dir, o.kv8, o.head_bits);
     Vec hidden_state;
     std::vector<int> generated;
     auto start = std::chrono::steady_clock::now();
@@ -126,7 +132,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
         {"text", tok.decode(generated)},
         {"tile_calls", model.calls()},
         {"kv", o.kv8 ? "int8" : "fp32"},
-        {"head", o.head_npu ? "npu_int8" : "cpu_bf16"},
+        {"head", o.head_bits == 0 ? "cpu_bf16" : (o.head_bits == 4 ? "npu_int4" : "npu_int8")},
         {"head_payload_bytes", model.head_bytes()},
         {"kv_payload_bytes", model.cache_bytes()},
         {"cached_positions", model.positions()},

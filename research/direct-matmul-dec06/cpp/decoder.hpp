@@ -17,7 +17,7 @@ struct Layer {
 class Decoder {
     Backend backend;
     bool kv8;
-    bool head_npu;
+    int head_bits;   // 0 = CPU BF16 点积；4/8 = NPU 词表头位宽
     std::unique_ptr<Head> head;
     std::vector<Layer> blocks;
     std::vector<uint16_t> embed;
@@ -27,7 +27,7 @@ class Decoder {
     Vec norm(const Vec &x, const Vec &w) const;
 
   public:
-    Decoder(const fs::path &dir, bool int8, bool head_on_npu = true);
+    Decoder(const fs::path &dir, bool int8, int head_bits = 8);
     Vec step(int id);
     Vec logits(const Vec &x);
     size_t calls() const { return backend.calls; }

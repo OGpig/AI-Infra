@@ -1,4 +1,28 @@
 #include "decoder.hpp"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+
+namespace {
+struct Profile {
+    double norm = 0, qkv = 0, attn = 0, proj = 0, mlp = 0, head = 0;
+    size_t steps = 0, heads = 0;
+    ~Profile() {
+        if (!std::getenv("QWEN_PROFILE") || steps == 0) {
+            return;
+        }
+        std::fprintf(stderr,
+                     "[profile] steps=%zu per-step(ms): norm=%.2f qkv=%.2f attn=%.2f "
+                     "o_proj=%.2f mlp=%.2f head=%.2f\n",
+                     steps, norm / steps, qkv / steps, attn / steps, proj / steps,
+                     mlp / steps, head / steps);
+    }
+};
+Profile prof;
+inline double since(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
+} // namespace
 
 namespace qwen {
 CachedTensor::CachedTensor(Vec x, bool int8) {
@@ -18,7 +42,7 @@ CachedTensor::CachedTensor(Vec x, bool int8) {
 float CachedTensor::at(int i) const { return codes.empty() ? fp[i] : codes[i] * scales[i / dim]; }
 size_t CachedTensor::bytes() const { return (fp.size() + scales.size()) * sizeof(float) + codes.size(); }
 
-Decoder::Decoder(const fs::path &dir, bool int8, bool head_on_npu) : kv8(int8), head_npu(head_on_npu) {
+Decoder::Decoder(const fs::path &dir, bool int8, int bits) : kv8(int8), head_bits(bits) {
     auto c = json_file(dir / "manifest.json");
     validate_config(c);
     require(c.at("format") == "qwen-w4a8-cpp-v1", "unknown package");
@@ -27,9 +51,9 @@ Decoder::Decoder(const fs::path &dir, bool int8, bool head_on_npu) : kv8(int8), 
     limit = c.at("max_position_embeddings");
     embed = read_array<uint16_t>(dir / "embedding.bf16", size_t(vocab) * hidden);
     final_norm = read_array<float>(dir / "model.norm.weight.f32", hidden);
-    if (head_npu) {
-        // 把 BF16 词表按行量化成 INT8，交给 NPU 做 GEMV（一次性，约 1.4 亿次量化）
-        head = std::make_unique<Head>(embed, vocab, hidden, backend);
+    if (head_bits > 0) {
+        // 把 BF16 词表按行量化成 INT8/INT4，交给 NPU 做 GEMV（一次性，约 1.4 亿次量化）
+        head = std::make_unique<Head>(embed, vocab, hidden, head_bits, backend);
     }
     for (int l = 0; l < layers; ++l) {
         Layer b;
@@ -102,30 +126,52 @@ Vec Decoder::step(int id) {
     }
     for (auto &layer : blocks) {
         auto project = [&](int i, const Vec &v) { return layer.linear[i].forward(backend, v); };
+        auto t0 = std::chrono::steady_clock::now();
         Vec h = norm(x, layer.attention_norm);
+        prof.norm += since(t0);
+        t0 = std::chrono::steady_clock::now();
         Vec q = project(Query, h), k = project(Key, h), v = project(Value, h);
+        prof.qkv += since(t0);
         rotate(q, cs, sn);
         rotate(k, cs, sn);
         layer.cache.emplace_back(CachedTensor(std::move(k), kv8), CachedTensor(std::move(v), kv8));
-        Vec att = project(AttentionOutput, attend(q, layer));
+        t0 = std::chrono::steady_clock::now();
+        Vec att = attend(q, layer);
+        prof.attn += since(t0);
+        t0 = std::chrono::steady_clock::now();
+        Vec proj = project(AttentionOutput, att);
+        prof.proj += since(t0);
         for (int i = 0; i < hidden; ++i) {
-            x[i] += att[i];
+            x[i] += proj[i];
         }
+        t0 = std::chrono::steady_clock::now();
         h = norm(x, layer.mlp_norm);
+        prof.norm += since(t0);
+        t0 = std::chrono::steady_clock::now();
         Vec gate = project(Gate, h), up = project(Up, h);
+        prof.mlp += since(t0);
         for (int i = 0; i < inner; ++i) {
             gate[i] = gate[i] / (1.f + std::exp(-std::clamp(gate[i], -80.f, 80.f))) * up[i];
         }
+        t0 = std::chrono::steady_clock::now();
         Vec down = project(Down, gate);
+        prof.mlp += since(t0);
         for (int i = 0; i < hidden; ++i) {
             x[i] += down[i];
         }
     }
-    return norm(x, final_norm);
+    ++prof.steps;
+    auto t5 = std::chrono::steady_clock::now();
+    Vec out = norm(x, final_norm);
+    prof.norm += since(t5);
+    return out;
 }
 Vec Decoder::logits(const Vec &x) {
     if (head) {
-        return head->forward(backend, x);
+        auto t0 = std::chrono::steady_clock::now();
+        Vec out = head->forward(backend, x);
+        prof.head += since(t0);
+        return out;
     }
     Vec out(vocab);
     for (int id = 0; id < vocab; ++id) {
