@@ -185,3 +185,7 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 
 > 一句话：**FP16 的写盘逻辑已被完全复现（1.26 GB 数据区可由 ~60 行 Python 生成且字节相同）；
 > 量化块的内部编码仍未破解，但已给出可执行的受控实验方案（最小模型 + 单分组置常量）。**
+
+| T74 | 12:09 | VM | `shutil.copyfile` + 写入 `tile_bytes(zeros)` 到 287 453 408 | 用自有打包逻辑改写权重 | 新文件大小不变，该段全零校验通过 |
+| T75 | 12:11 | BOARD | `llm_bench --model qwen_zeroK_l0.rkllm` | 端到端验证 | **EXIT=137（OOM killer）**，可用内存 1595 MB < fp16 峰值 1609 MB |
+| T76 | 12:14 | 三端 | 清理 1.2 GB 临时模型 | 恢复磁盘 | VM 剩 10 GB / 板端 /userdata 剩 11 GB |
