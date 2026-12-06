@@ -217,6 +217,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/exp-own-quant.md](docs/exp-own-quant.md) | 自研转换与量化：fp16 写出器 SHA 一致、自研 int4 + PPL 评估、平滑变换证据 | 想自己改权重/换量化算法 |
 | [research/rkllm-codec/TUNING.md](research/rkllm-codec/TUNING.md) | **可插拔量化**：五层可改点、policy 用法、PPL 消融、硬限制 | 想换量化算法并出可上板模型 |
 | [docs/exp-quant-methods.md](docs/exp-quant-methods.md) | **控制变量实验**：7 种 weight-only INT4 方法的 PPL 与板端指标（含非线性上界） | 判断"换量化方法值不值" |
+| [docs/npu-matmul-api.md](docs/npu-matmul-api.md) | **直接驱动 NPU**：rknn_matmul 的 11 种 dtype 组合（含 W4A8）、对齐/布局/量化约束、自建 runtime 路径 | 想绕开 rkllm 自己定义格式 |
 
 ## 8. 约定速查
 

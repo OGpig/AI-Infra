@@ -53,3 +53,6 @@ third_party/rkllm/lib/
 
 # ---- 研究目录：plan 包由脚本从厂商镜像生成，不入库 ----
 research/rkllm-codec/*.zip
+
+# ---- rknn 运行时二进制（从板端取回，不入库）----
+third_party/rknn/lib/
