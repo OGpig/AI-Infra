@@ -58,6 +58,17 @@ python convert_tunable.py <hf_dir> plan_w4a16.zip out.rkllm \
 同一份 plan、同样的内存与速度，说明**我们自己量化并打包的 4bit 权重能被 NPU 正常执行**。
 文本质量下降与 +32% PPL 一致，说明差距在量化策略（平滑/误差补偿），不在格式。
 
+## 4.5 前置：生成 plan（只需一次）
+
+plan 里是"非权重部分"（外层目录、编译图、内层 PlanOffset/PlanSize），从一份厂商镜像冻结而来，
+不由我们生成；所以第一次跑要先做：
+
+```bash
+python fixed_plan.py <厂商w4a16.rkllm> <hf_dir> plan_w4a16.zip
+```
+
+之后 `convert_tunable.py` 只需要 plan + HF。仓库不提交这个 zip（由你的镜像生成）。
+
 ## 5. 复现
 
 ```bash

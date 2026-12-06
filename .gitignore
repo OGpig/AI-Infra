@@ -50,3 +50,6 @@ third_party/rkllm/lib/
 
 # ---- 本地工具数据（不入库）----
 .workbuddy/
+
+# ---- 研究目录：plan 包由脚本从厂商镜像生成，不入库 ----
+research/rkllm-codec/*.zip
