@@ -189,3 +189,14 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 | T74 | 12:09 | VM | `shutil.copyfile` + 写入 `tile_bytes(zeros)` 到 287 453 408 | 用自有打包逻辑改写权重 | 新文件大小不变，该段全零校验通过 |
 | T75 | 12:11 | BOARD | `llm_bench --model qwen_zeroK_l0.rkllm` | 端到端验证 | **EXIT=137（OOM killer）**，可用内存 1595 MB < fp16 峰值 1609 MB |
 | T76 | 12:14 | 三端 | 清理 1.2 GB 临时模型 | 恢复磁盘 | VM 剩 10 GB / 板端 /userdata 剩 11 GB |
+
+| T77 | 12:16 | BOARD | `kill 1132 698 704; drop_caches` | 腾内存（用户授权） | 可用内存 1603 → **1783 MB** |
+| T78 | 12:18 | VM | `tools/rkllm_write.py`（首次） | 自研写出器 | 报错：把 token_embd 误算进权重区 → 前缀长度为负；修复后正常 |
+| T79 | 12:19 | VM | 同上 | 生成自有 fp16 模型 | SHA **4df93987…** 与厂商**完全一致**，20 s |
+| T80 | 12:20 | VM | `--perturb blk.0.attn_k.weight=0.5` | 生成扰动版证明可运行 | SHA 42ce8334…，大小不变 |
+| T81 | 12:22 | BOARD | `llm_bench` 跑原版 vs 自有扰动版 | 板端验证 | 两者均正常推理，措辞按扰动变化 → 自研写出器产物合法 |
+| T82 | 12:25 | VM | `tools/rkllm_quant.py --bits 4 --group 128` | 自研 int4 量化 | 168 张量，rel_L2 11.4%，cos 0.9934，32 s |
+| T83 | 12:28 | BOARD | 三方同题对比（fp16 / 厂商 w4a16 / 自研 int4） | 质量对比 | 自研版出现"注意机制""显层"退化；速度与 fp16 相同 8.5 tok/s |
+| T84 | 12:32 | VM | `tools/eval_quant.py --group 128` | PPL | 22.11 → **29.21（+32.2%）** |
+| T85 | 12:35 | VM | `--group 64 / 32 / --no-clip` | 消融 | g64 +23.3%、g32 +23.3%、g128 纯 RTN +40.4% |
+| T86 | 12:37 | VM | 对比厂商 1-D 张量与 HF 比值 | 查差距根因 | 比值 0.55–1.81、std 0.12–0.19 → **逐通道平滑变换**（SmoothQuant 类） |

@@ -79,6 +79,9 @@ AI-Infra/
 │   ├── rkllm_map.py             # 内容检索定位每个权重的真实载荷偏移
 │   ├── rkllm_probe.py           # 验证 16×32 分块重排 / 打印区段划分
 │   ├── rkllm_rebuild.py         # 从 HF 重建 FP16 数据区并逐字节校验
+│   ├── rkllm_write.py           # 自研写出器：生成可加载的完整 .rkllm（fp16，SHA 一致）
+│   ├── rkllm_quant.py           # 自研量化：分组对称 int4/int8 + MSE 裁剪搜索
+│   ├── eval_quant.py            # 量化质量：wikitext 上的 PPL 对比
 │   └── rkllm_dump.py            # 扫运行时算子表（679 个唯一张量名）
 ├── third_party/rkllm/           # RKLLM C API 头文件 + aarch64 运行库（.so 不入库）
 ├── models/                      # .onnx / .rknn / .rkllm（大文件不入库，见 .gitignore）
@@ -210,6 +213,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/quantization.md](docs/quantization.md) | 量化数学原理：仿射量化、分组、GPTQ/GDQ、位宽核算 | 想搞清"为什么 587 MiB" |
 | [docs/rkllm-internals.md](docs/rkllm-internals.md) | RKLLM 内部：可读源码边界、量化器还原、ggml 血缘、优化空间 | 想调量化参数/换校准集/读懂运行时 |
 | [docs/rkllm-format.md](docs/rkllm-format.md) | **.rkllm 字节格式规格**：目录/类型号/数据区布局/16×32 分块重排/FP16 全量复现验证 | 想自己打包模型、核对词表与权重落位 |
+| [docs/exp-own-quant.md](docs/exp-own-quant.md) | 自研转换与量化：fp16 写出器 SHA 一致、自研 int4 + PPL 评估、平滑变换证据 | 想自己改权重/换量化算法 |
 
 ## 8. 约定速查
 
