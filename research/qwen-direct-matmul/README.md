@@ -1,5 +1,7 @@
 # Qwen2.5-0.5B：从 HF 到 RK3576 的自定义 W4A8 推理
 
+完整的 C++17 移植版见 [cpp/：源码阅读顺序、构建与板端验证](cpp/README.md)。下文保留原 Python 参考实现。
+
 | 文件 | 作用 |
 |---|---|
 | [export.py](export.py) | 在 VM 读取 safetensors；逐输出行生成 INT4 码和 FP32 scale，拆块后写自定义包。改权重量化从 `quantize()` 开始。 |

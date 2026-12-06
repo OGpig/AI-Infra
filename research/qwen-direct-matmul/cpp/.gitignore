@@ -1,0 +1,8 @@
+/build-local/
+/deps/
+/pkg*/
+/qwen-run
+/qwen-export
+/qwen-cpu
+/qwen-board-cpu
+/qwen-fp16
