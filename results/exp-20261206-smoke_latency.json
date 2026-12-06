@@ -1,0 +1,24 @@
+{
+  "exp_id": "exp-20261206-smoke",
+  "date": "2026-12-06",
+  "environment": {
+    "win": "本机 Windows / Git Bash / Git 2.55.0",
+    "vm": "Ubuntu 22.04.5 / kernel 6.8.0-149 / x86_64 / 8 vCPU",
+    "board": "RK3576 TL3576-MiniEVM / Buildroot / kernel 6.1.115-rt16 / 8 cores / 1.9 GB"
+  },
+  "binary": {
+    "path": "/userdata/ai-infra/bin/hello_env",
+    "arch": "ELF 64-bit LSB executable, ARM aarch64, statically linked",
+    "size_bytes": 735288,
+    "compiler": "aarch64-linux-gnu-gcc 11.4.0 (-O2 -static)"
+  },
+  "workload": "CPU 计时循环 20,000,000 次 double 累加（非 NPU 推理，仅链路基线）",
+  "metrics": {
+    "loop_iters": 20000000,
+    "wall_time_ms": 179.5,
+    "ns_per_iter": 8.975,
+    "arch_check": "aarch64",
+    "smoke_test": "OK"
+  },
+  "notes": "该结果证明 WIN->VM->BOARD 链路可用及板端 CPU 正常；NPU 指标需接入 RKNN 模型后另立 exp。"
+}

@@ -1,0 +1,43 @@
+# ---- 编译产物（VM 交叉编译后取回，不入库）----
+build/
+*.o
+*.obj
+*.a
+
+# ---- 模型与大数据（体积大，本地保留 + 记录校验和）----
+*.onnx
+*.rknn
+*.pt
+*.pth
+*.tflite
+*.bin
+*.npy
+*.npz
+datasets/
+data/
+
+# ---- 运行产物 ----
+logs/
+*.log
+core
+*.core
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+*.egg-info/
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# ---- 临时 ----
+*.tmp
+*.bak
