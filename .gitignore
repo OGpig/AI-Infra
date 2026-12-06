@@ -7,6 +7,9 @@ build/
 # ---- 模型与大数据（体积大，本地保留 + 记录校验和）----
 *.onnx
 *.rknn
+*.rkllm
+*.gguf
+*.safetensors
 *.pt
 *.pth
 *.tflite
@@ -41,6 +44,9 @@ Thumbs.db
 # ---- 临时 ----
 *.tmp
 *.bak
+
+# ---- 第三方二进制运行库（从板端取回，不入库）----
+third_party/rkllm/lib/
 
 # ---- 本地工具数据（不入库）----
 .workbuddy/
