@@ -112,6 +112,128 @@ static Vec attend(const Vec &q, const Layer &layer) {
     }
     return out;
 }
+static void norm_rows(float *x, int m, const Vec &w, float eps) {
+    const int n = int(w.size());
+    for (int r = 0; r < m; ++r) {
+        float *row = x + size_t(r) * n;
+        float sum = 0;
+        for (int i = 0; i < n; ++i) {
+            sum += row[i] * row[i];
+        }
+        const float rms = std::sqrt(sum / n + eps);
+        for (int i = 0; i < n; ++i) {
+            row[i] = row[i] / rms * w[i];
+        }
+    }
+}
+
+static Vec attend_upto(const Vec &q, const Layer &layer, size_t upto) {
+    Vec out(hidden), scores(upto);
+    for (int h = 0; h < heads; ++h) {
+        const int qoff = h * dim, koff = h / (heads / kv_heads) * dim;
+        for (size_t t = 0; t < upto; ++t) {
+            float dot = 0;
+            for (int d = 0; d < dim; ++d) {
+                dot += q[qoff + d] * layer.cache[t].first.at(koff + d);
+            }
+            scores[t] = dot / std::sqrt(float(dim));
+        }
+        const float peak = *std::max_element(scores.begin(), scores.end());
+        float total = 0;
+        for (float &s : scores) {
+            s = std::exp(s - peak);
+            total += s;
+        }
+        for (size_t t = 0; t < upto; ++t) {
+            const float prob = scores[t] / total;
+            for (int d = 0; d < dim; ++d) {
+                out[qoff + d] += prob * layer.cache[t].second.at(koff + d);
+            }
+        }
+    }
+    return out;
+}
+
+void Decoder::prefill(const std::vector<int> &ids) {
+    const size_t kv_width = size_t(kv_heads) * dim;
+    std::vector<float> x(size_t(kBatch) * hidden, 0.f), h(size_t(kBatch) * hidden);
+    std::vector<float> q(size_t(kBatch) * hidden), k(size_t(kBatch) * kv_width),
+        v(size_t(kBatch) * kv_width), att(size_t(kBatch) * hidden), tmp(size_t(kBatch) * inner),
+        up(size_t(kBatch) * inner);
+    size_t done = 0;
+    int last_rows = 0;
+    while (done < ids.size()) {
+        const int m = int(std::min<size_t>(kBatch, ids.size() - done));
+        std::fill(x.begin(), x.end(), 0.f);
+        for (int r = 0; r < m; ++r) {
+            for (int d = 0; d < hidden; ++d) {
+                x[size_t(r) * hidden + d] = bf16(embed[size_t(ids[done + r]) * hidden + d]);
+            }
+        }
+        for (auto &layer : blocks) {
+            std::copy(x.begin(), x.end(), h.begin());
+            norm_rows(h.data(), m, layer.attention_norm, epsilon);
+            std::fill(q.begin(), q.end(), 0.f);
+            std::fill(k.begin(), k.end(), 0.f);
+            std::fill(v.begin(), v.end(), 0.f);
+            layer.linear[Query].forward_batch(backend, h.data(), m, q.data());
+            layer.linear[Key].forward_batch(backend, h.data(), m, k.data());
+            layer.linear[Value].forward_batch(backend, h.data(), m, v.data());
+            const size_t base = layer.cache.size();
+            for (int r = 0; r < m; ++r) {
+                Vec cs(dim / 2), sn(dim / 2);
+                const double pos = double(base + size_t(r));
+                for (int i = 0; i < dim / 2; ++i) {
+                    const double angle = pos * std::pow(theta, -2.0 * i / dim);
+                    cs[i] = std::cos(angle);
+                    sn[i] = std::sin(angle);
+                }
+                Vec qrow(q.begin() + size_t(r) * hidden, q.begin() + size_t(r + 1) * hidden);
+                Vec krow(k.begin() + size_t(r) * kv_width, k.begin() + size_t(r + 1) * kv_width);
+                rotate(qrow, cs, sn);
+                rotate(krow, cs, sn);
+                std::copy(qrow.begin(), qrow.end(), q.begin() + size_t(r) * hidden);
+                std::copy(krow.begin(), krow.end(), k.begin() + size_t(r) * kv_width);
+                Vec vr(v.begin() + size_t(r) * kv_width, v.begin() + size_t(r + 1) * kv_width);
+                layer.cache.emplace_back(CachedTensor(std::move(krow), kv8),
+                                         CachedTensor(std::move(vr), kv8));
+            }
+            std::fill(att.begin(), att.end(), 0.f);
+            for (int r = 0; r < m; ++r) {
+                Vec qrow(q.begin() + size_t(r) * hidden, q.begin() + size_t(r + 1) * hidden);
+                Vec a = attend_upto(qrow, layer, base + size_t(r) + 1);
+                std::copy(a.begin(), a.end(), att.begin() + size_t(r) * hidden);
+            }
+            layer.linear[AttentionOutput].forward_batch(backend, att.data(), m, h.data());
+            for (size_t i = 0; i < size_t(m) * hidden; ++i) {
+                x[i] += h[i];
+            }
+            std::copy(x.begin(), x.end(), h.begin());
+            norm_rows(h.data(), m, layer.mlp_norm, epsilon);
+            layer.linear[Gate].forward_batch(backend, h.data(), m, tmp.data());
+            layer.linear[Up].forward_batch(backend, h.data(), m, up.data());
+            for (size_t i = 0; i < size_t(m) * inner; ++i) {
+                const float g = std::clamp(tmp[i], -80.f, 80.f);
+                tmp[i] = g / (1.f + std::exp(-g)) * up[i];
+            }
+            layer.linear[Down].forward_batch(backend, tmp.data(), m, h.data());
+            for (size_t i = 0; i < size_t(m) * hidden; ++i) {
+                x[i] += h[i];
+            }
+        }
+        done += size_t(m);
+        last_rows = m;
+    }
+    // 预填结束后保存最后一个 token 的最终状态（注意最后一个 chunk 可能不满 kBatch）
+    {
+        require(last_rows > 0, "empty prefill");
+        Vec row(x.begin() + size_t(last_rows - 1) * hidden,
+                x.begin() + size_t(last_rows) * hidden);
+        last_state = norm(row, final_norm);
+    }
+    backend.drop_batches();
+}
+
 Vec Decoder::step(int id) {
     require(id >= 0 && id < vocab && positions() < size_t(limit),
             "invalid token or context limit reached");

@@ -24,6 +24,7 @@ void raise_fd_limit() {
 struct Options {
     bool raw = false, kv8 = false;
     int head_bits = 8;   // 0=cpu(bf16), 4, 8
+    bool batch_prefill = true;
     int steps = 4;
     std::string prompt;
     std::optional<std::vector<int>> override_ids;
@@ -46,6 +47,9 @@ static Options options(int argc, char **argv) {
         } else if (flag == "--steps") {
             o.steps = std::stoi(v);
             require(o.steps > 0, "steps must be positive");
+        } else if (flag == "--prefill") {
+            require(v == "batch" || v == "token", "prefill must be batch|token");
+            o.batch_prefill = v == "batch";
         } else if (flag == "--head") {
             if (v == "cpu") {
                 o.head_bits = 0;
@@ -111,8 +115,13 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
     Vec hidden_state;
     std::vector<int> generated;
     auto start = std::chrono::steady_clock::now();
-    for (int id : ids) {
-        hidden_state = model.step(id);
+    if (o.batch_prefill) {
+        model.prefill(ids);             // 批量 prefill（M=kBatch）
+        hidden_state = model.final_state();
+    } else {
+        for (int id : ids) {
+            hidden_state = model.step(id);
+        }
     }
     for (int i = 0; i < o.steps; ++i) {
         auto row = model.logits(hidden_state);
@@ -133,6 +142,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
         {"tile_calls", model.calls()},
         {"kv", o.kv8 ? "int8" : "fp32"},
         {"head", o.head_bits == 0 ? "cpu_bf16" : (o.head_bits == 4 ? "npu_int4" : "npu_int8")},
+        {"prefill", o.batch_prefill ? "batch" : "token"},
         {"head_payload_bytes", model.head_bytes()},
         {"kv_payload_bytes", model.cache_bytes()},
         {"cached_positions", model.positions()},

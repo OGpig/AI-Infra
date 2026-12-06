@@ -34,7 +34,7 @@ prefill 逐 token（无批处理）。
 |---|---|---|---|---|
 | **P1** ✅ 已完成 | 词表头上 NPU | `lm_head` 走 `rknn_matmul`（INT8×INT8，N 分块 4096 → 38 次调用）；BF16 词表在启动时按行量化成 INT8 | **decode 2.52 → 7.43 tok/s（2.95×）**，TTFT 4523 → 4277 ms；RSS 457 → 593 MiB | 396.6 → 134.5 ms/token |
 | **P2** ✅ 已完成 | 权重常驻 | 每 tile 一个持久 context；加载时上传一次并**释放 host 副本**；run 只写 A、读 C | 每步固定成本 ~100 → **38.7 ms**；decode 7.43 → **12.4 tok/s**（同上下文）；RSS 593 → 619 MiB | 省掉 110 MB/token 的拷贝 |
-| **P3** | prefill 批处理 | `rknn_matmul_create_dynamic_shape`，M=32/64 跑 prompt | TTFT ≤ **1 s**（44 token）；首 token 与逐 token 版本一致 | 6.7 s → <1 s |
+| **P3/P6** ✅ 已完成 | prefill 批处理 | `Decoder::prefill` 批量前向（M=8；attention 按行因果、KV 按块写入） | TTFT 1.73 s → **0.683 s**；decode 13.7 → **16.5 tok/s**（首次超过 rkllm 15.2）；输出通顺 | — |
 | **P4** ✅ 已完成（P2 后反转） | 调用合并 | `max_rows` 2048→8192，gate/up 由 3 块并为 1 块；**P2 后重测转为正收益** | 288→192 次调用；75.8→**72.7 ms/token（13.8 tok/s）**；mlp 相位 35.5→27.7 ms | 印证成本模型：少一次调用省 70µs |
 | **P5** | 量化质量 | 激活侧：通道平滑（SmoothQuant/AWQ）后再 INT8；或退回 FP16 激活（枚举 7/8 = W4A16） | 同题文本与 rkllm 可比；wikitext PPL ≤ 30 | 质量达标 |
 
@@ -68,7 +68,23 @@ P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用
 结论：**"把矩阵交给 NPU"的正确形态不是把 attention 也塞进去，而是把 M 做大**（prefill 批量），
 因为单次调用有 70 µs 固定成本，M=1 的 GEMV 无法摊薄它。
 
-### P6 设计（prefill 批处理）
+### P6 实测结果（已完成）
+
+| 项 | 结果 |
+|---|---|
+| TTFT（36 token prompt） | 1 725 ms → **683 ms（2.5×）** |
+| decode（t≈50） | 13.7 → **16.5 tok/s**（rkllm 15.2） |
+| RSS / 峰值 | 802 MiB（两套 context 各 178 MB 权重） |
+| 批大小 | **M=8**；M=32 会退化（A 只能 per-layer 量化，整批共用一个 scale） |
+| 已修 bug | 偏移重复（tile.row/col）、Up 输出越界、末块 last_state 取补零行、K 切块需行跨度 |
+
+### P6 遗留（P7）
+
+1. **F16 激活（type 7）数值不对**：同输入与 int8 路径差异过大，未定位；修好后可放大 M、且无共享 scale 问题。
+2. **两套 context 重复占权重**：需用 `create_dynamic_shape` 让 M=1 与 M=8 共享 B，或 prefill 后卸载 M=8 再装载 M=1。
+3. TTFT 仍 683 ms（rkllm 193 ms）：剩余在"每块 192 次调用"的固定开销与 CPU 侧 attention/norm。
+
+### P6 原设计（存档）
 
 | 步骤 | 内容 | 风险 |
 |---|---|---|

@@ -1,0 +1,55 @@
+{
+ "exp_id": "exp-20261206-p6-batch-prefill",
+ "date": "2026-12-06",
+ "change": "Decoder::prefill 批量前向（M=kBatch），attention 按行做因果、KV 按块写入",
+ "kBatch_sweep": {
+  "32": {
+   "text": "+ + + + …",
+   "verdict": "退化：整批共用一个激活 scale，小幅度行被压平"
+  },
+  "8": {
+   "text": "当然，以下是五句话，但不涉及“边缘”的概念： 1. 人工智能…",
+   "verdict": "通顺，采用"
+  }
+ },
+ "metrics": {
+  "prefill_token": {
+   "ttft_ms": 1725,
+   "decode_tok_s": 13.7
+  },
+  "prefill_batch8": {
+   "ttft_ms": 683,
+   "decode_tok_s": 16.51,
+   "rss_mib": 802,
+   "hwm_mib": 802,
+   "npu_load_pct": 4.7,
+   "temp_c": 44.4
+  }
+ },
+ "vs_rkllm": {
+  "ttft": {
+   "rkllm": 193,
+   "ours": 683
+  },
+  "decode": {
+   "rkllm": 15.2,
+   "ours": 16.5
+  },
+  "rss": {
+   "rkllm": 741,
+   "ours": 802
+  }
+ },
+ "bugs_fixed": [
+  "调用方与 multiply 重复加 tile.row/col（偏移两次）",
+  "Up 的输出(inner=4864)写进了 hidden 大小的缓冲 → 段错误",
+  "最后一个 chunk 不满批时 last_state 取了补零行",
+  "K 方向被切开时按行拷贝需带行跨度 stride"
+ ],
+ "limitations": [
+  "A 只支持 per-layer 量化 → 批越大共享 scale 越伤；实测 M=32 退化，M=8 可用",
+  "F16 激活(type 7)路径已实现但数值不对（同输入与 int8 差异过大），未解决；修好后可放大 M",
+  "TTFT 提升 2.5×（低于预期的 6×），剩余成本在每块 192 次调用的固定开销与 CPU 侧 attention/norm",
+  "RSS 802MiB：M=1 与 M=8 两套 context 各占 178MB 权重（prefill 后 drop_batches 只降不回峰值）"
+ ]
+}

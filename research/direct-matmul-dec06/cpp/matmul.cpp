@@ -13,19 +13,23 @@ struct Backend::Context {
     bool ready = false;
     size_t bbytes = 0;
     rknn_tensor_mem *a = nullptr, *b = nullptr, *c = nullptr;
-    void init(int k, int n, int bits) {
+    void init(int k, int n, int bits, int m, bool f16a) {
         rknn_matmul_info info{};
-        info.M = 1;
+        info.M = m;
         info.K = k;
         info.N = n;
-        info.type = bits == 4 ? RKNN_INT8_MM_INT4_TO_INT32 : RKNN_INT8_MM_INT8_TO_INT32;
+        if (f16a) {
+            info.type = RKNN_FLOAT16_MM_INT4_TO_FLOAT32;
+        } else {
+            info.type = bits == 4 ? RKNN_INT8_MM_INT4_TO_INT32 : RKNN_INT8_MM_INT8_TO_INT32;
+        }
         info.B_layout = RKNN_MM_LAYOUT_NATIVE;
         rknn_matmul_io_attr io{};
         checked(rknn_matmul_create(&ctx, &info, &io), "create");
         ready = true;
         const size_t expect_b = size_t(k) * n * bits / 8;
-        require(io.B.size == expect_b && io.A.size >= size_t(k) && io.C.size >= size_t(n) * 4,
-                "unexpected RKNN tensor size");
+        require(io.B.size == expect_b && io.A.size >= size_t(k) * m * (f16a ? 2 : 1) &&
+                io.C.size >= size_t(n) * 4 * m, "unexpected RKNN tensor size");
         bbytes = io.B.size;
         a = rknn_create_mem(ctx, io.A.size);
         b = rknn_create_mem(ctx, io.B.size);
@@ -62,69 +66,127 @@ static uint32_t next_block_id() {
     return ++counter;
 }
 
-void Backend::upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits) {
+void Backend::upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits, int m,
+                     bool f16a) {
 #ifndef QWEN_CPU
-    auto it = resident.find(id);
+    auto it = resident.find({id, m * (f16a ? -1 : 1)});
     require(it == resident.end(), "duplicate block id");
     auto op = std::make_unique<Context>();
-    op->init(t.k, t.n, bits);
+    op->init(t.k, t.n, bits, m, f16a);
     require(wbytes <= op->bbytes, "weight buffer too small");
     std::memcpy(op->b->virt_addr, w, wbytes);
     checked(rknn_mem_sync(op->ctx, op->b, RKNN_MEMORY_SYNC_TO_DEVICE), "sync B");
     uploaded += wbytes;
-    resident.emplace(id, std::move(op));
+    resident.emplace(std::pair<uint32_t, int>{id, m * (f16a ? -1 : 1)}, std::move(op));
 #else
-    (void)id; (void)t; (void)w; (void)wbytes; (void)bits;
+    (void)id; (void)t; (void)w; (void)wbytes; (void)bits; (void)m; (void)f16a;
 #endif
 }
 
 void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
-                       const int8_t *x, int32_t *y) {
+                       const int8_t *x, int32_t *y, int m, int n_total, int k_total) {
+    const int cols = n_total > 0 ? n_total : t.n;
+    const int stride = k_total > 0 ? k_total : t.k;
 #ifndef QWEN_CPU
     // 权重在 upload() 时已常驻设备；这里只写 A、跑、读 C
     (void)w; (void)wbytes; (void)bits;
-    auto it = resident.find(id);
+    auto it = resident.find({id, m});
     require(it != resident.end(), "block not resident");
     Context *op = it->second.get();
-    std::memcpy(op->a->virt_addr, x, t.k);
+    if (t.col == 0 && stride == t.k) {
+        std::memcpy(op->a->virt_addr, x, size_t(t.k) * m);
+    } else {
+        // K 方向被切开时，激活按行跨度取子块
+        auto *dst = static_cast<int8_t *>(op->a->virt_addr);
+        for (int r = 0; r < m; ++r) {
+            std::memcpy(dst + size_t(r) * t.k, x + size_t(r) * stride + t.col, t.k);
+        }
+    }
     checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
     checked(rknn_matmul_run(op->ctx), "run");
     checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
     const auto *out = static_cast<const int32_t *>(op->c->virt_addr);
-    for (int r = 0; r < t.n; ++r) {
-        y[r] += out[r];
+    for (int r = 0; r < m; ++r) {
+        int32_t *row = y + size_t(r) * cols + t.row;
+        const int32_t *src = out + size_t(r) * t.n;
+        for (int j = 0; j < t.n; ++j) {
+            row[j] += src[j];
+        }
     }
 #else
-    (void)id;
     (void)wbytes;
     const auto *q = static_cast<const uint8_t *>(w);
     const auto *qs = static_cast<const int8_t *>(w);
-    size_t b = 0;
-    for (int nb = 0; nb < t.n; nb += 32) {
-        for (int kb = 0; kb < t.k; kb += 32) {
-            const int rows = std::min(32, t.n - nb), cols = std::min(32, t.k - kb);
-            for (int r = 0; r < rows; ++r) {
-                int32_t acc = 0;
-                if (bits == 4) {
-                    for (int c = 0; c < cols; c += 2) {
-                        const auto packed = q[b++];
-                        const int lo = ((packed & 15) ^ 8) - 8, hi = ((packed >> 4) ^ 8) - 8;
-                        acc += lo * x[kb + c];
-                        if (c + 1 < cols) {
-                            acc += hi * x[kb + c + 1];
+    for (int r = 0; r < m; ++r) {
+        const int8_t *xr = x + size_t(r) * stride + t.col;
+        int32_t *yr = y + size_t(r) * cols + t.row;
+        size_t b = 0;
+        for (int nb = 0; nb < t.n; nb += 32) {
+            for (int kb = 0; kb < t.k; kb += 32) {
+                const int rows = std::min(32, t.n - nb), ncols = std::min(32, t.k - kb);
+                for (int i = 0; i < rows; ++i) {
+                    int32_t acc = 0;
+                    if (bits == 4) {
+                        for (int c = 0; c < ncols; c += 2) {
+                            const auto packed = q[b++];
+                            const int lo = ((packed & 15) ^ 8) - 8, hi = ((packed >> 4) ^ 8) - 8;
+                            acc += lo * xr[kb + c];
+                            if (c + 1 < ncols) {
+                                acc += hi * xr[kb + c + 1];
+                            }
+                        }
+                    } else {
+                        for (int c = 0; c < ncols; ++c) {
+                            acc += int32_t(qs[b++]) * xr[kb + c];
                         }
                     }
-                } else {
-                    for (int c = 0; c < cols; ++c) {
-                        acc += int32_t(qs[b++]) * x[kb + c];
-                    }
+                    yr[nb + i] += acc;
                 }
-                y[nb + r] += acc;
             }
         }
     }
 #endif
-    ++calls;
+    calls += size_t(m);
+}
+
+void Backend::multiply_f16(uint32_t id, const Tile &t, const __fp16 *x, float *y, int m, int n_total,
+                           int k_total) {
+    const int cols = n_total > 0 ? n_total : t.n;
+    const int stride = k_total > 0 ? k_total : t.k;
+#ifndef QWEN_CPU
+    auto it = resident.find({id, -m});
+    require(it != resident.end(), "batch block not resident");
+    Context *op = it->second.get();
+    auto *dst = static_cast<__fp16 *>(op->a->virt_addr);
+    for (int r = 0; r < m; ++r) {
+        std::memcpy(dst + size_t(r) * t.k, x + size_t(r) * stride + t.col,
+                    size_t(t.k) * sizeof(__fp16));
+    }
+    checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
+    checked(rknn_matmul_run(op->ctx), "run");
+    checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
+    const auto *out = static_cast<const float *>(op->c->virt_addr);
+    for (int r = 0; r < m; ++r) {
+        float *row = y + size_t(r) * cols + t.row;
+        const float *src = out + size_t(r) * t.n;
+        for (int j = 0; j < t.n; ++j) {
+            row[j] += src[j];
+        }
+    }
+#else
+    (void)x; (void)y; (void)m; (void)n_total; (void)k_total; (void)id;
+    throw std::runtime_error("multiply_f16 仅在 NPU 构建可用");
+#endif
+}
+
+void Backend::drop_batches() {
+    for (auto it = resident.begin(); it != resident.end();) {
+        if (it->first.second > 1) {
+            it = resident.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend)
@@ -135,7 +197,8 @@ Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p,
     }
     for (auto t : tiles(n, k)) {
         Block b{t, next_block_id(), read_array<uint8_t>(dir / tile_name(key, t), t.n * t.k / 2)};
-        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4);
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, 1);
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, kBatch);
 #ifndef QWEN_CPU
         b.bytes.clear();          // 常驻设备后释放 host 副本（容量保留，避免反复分配）
         b.bytes.shrink_to_fit();
@@ -147,11 +210,35 @@ std::vector<int32_t> Linear::integer(Backend &backend, const std::vector<int8_t>
     require(x.size() == size_t(k), "linear input shape mismatch");
     std::vector<int32_t> y(n);
     for (auto &b : blocks) {
-        backend.multiply(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, x.data() + b.tile.col,
-                         y.data() + b.tile.row);
+        backend.multiply(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, x.data(),
+                         y.data(), 1, n, k);
     }
     return y;
 }
+void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) const {
+    require(m <= kBatch, "batch too large");
+    // 注意：A 只支持 per-layer 量化，整批共用一个 scale（这是当前批处理的精度代价）
+    float peak = 0;
+    for (size_t i = 0; i < size_t(m) * k; ++i) {
+        peak = std::max(peak, std::abs(x[i]));
+    }
+    const float s = peak == 0 ? 1.f : peak / 127.f;
+    std::vector<int8_t> q(size_t(kBatch) * k, 0);
+    for (size_t i = 0; i < size_t(m) * k; ++i) {
+        q[i] = code(x[i], s, 127);
+    }
+    std::vector<int32_t> acc(size_t(kBatch) * n, 0);
+    for (auto &b : blocks) {
+        backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), kBatch, n, k);
+    }
+    for (int r = 0; r < m; ++r) {
+        for (int i = 0; i < n; ++i) {
+            out[size_t(r) * n + i] =
+                float(acc[size_t(r) * n + i]) * s * scales[i] + (bias.empty() ? 0.f : bias[i]);
+        }
+    }
+}
+
 Vec Linear::forward(Backend &backend, const Vec &x) const {
     require(x.size() == size_t(k), "linear input shape mismatch");
     float s = activation_scale(x.data(), k);
@@ -227,7 +314,7 @@ Vec Head::forward(Backend &backend, const Vec &x) const {
     std::vector<int32_t> accum(n);
     for (auto &b : blocks) {
         backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), bits, q.data(),
-                         accum.data() + b.tile.row);
+                         accum.data(), 1, n, k);
     }
     Vec y(n);
     for (int i = 0; i < n; ++i) {

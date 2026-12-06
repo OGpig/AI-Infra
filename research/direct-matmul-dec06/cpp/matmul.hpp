@@ -5,22 +5,29 @@
 #include <tuple>
 
 namespace qwen {
+constexpr int kBatch = 8;   // prefill 批大小（A 只能 per-layer 量化，批越大共享 scale 越伤）
 // bits = 4: RKNN_INT8_MM_INT4_TO_INT32（权重 4bit + 激活 8bit）
 // bits = 8: RKNN_INT8_MM_INT8_TO_INT32（权重 8bit + 激活 8bit，用于词表头）
 class Backend {
     struct Context;
     // 每块权重一个自增 id：只建一次 context、只上传一次（P2 权重常驻）。
     // 不能用指针做键——Linear 在 check 里会被销毁重建，堆地址会复用。
-    std::map<uint32_t, std::unique_ptr<Context>> resident;
+    std::map<std::pair<uint32_t, int>, std::unique_ptr<Context>> resident;   // (block id, M)
 
   public:
     Backend();
     ~Backend();
     size_t calls = 0;
     size_t uploaded = 0;   // 累计上传到设备的权重字节（P2 后应只有首轮）
-    void upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits);
+    void upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits, int m = 1,
+                bool f16a = false);
+    // FP16 激活（type 7 F16×INT4→F32）：批处理用，避免"A 只能 per-layer 量化"带来的整批共 scale
+    void multiply_f16(uint32_t id, const Tile &t, const __fp16 *x, float *result, int m, int n_total,
+                      int k_total);
+    // x: [m,k] int8, y: [m,n] int32（tile.row 为列偏移）；m>1 时用于 prefill 批处理
     void multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
-                  const int8_t *x, int32_t *result);
+                  const int8_t *x, int32_t *result, int m = 1, int n_total = 0, int k_total = 0);
+    void drop_batches();   // 释放 m>1 的 context（prefill 用完立刻还内存）
 };
 class Linear {
     struct Block {
@@ -36,6 +43,8 @@ class Linear {
     Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend);
     std::vector<int32_t> integer(Backend &backend, const std::vector<int8_t> &x) const;
     Vec forward(Backend &backend, const Vec &x) const;
+    // 批处理：x 为 [m,k]，out 为 [m,n]；整批共享一个激活 scale
+    void forward_batch(Backend &backend, const float *x, int m, float *out) const;
 };
 
 // 词表头：把 BF16 词表按输出行量化成 INT8，走 NPU 做 GEMV（替代 CPU 上逐元素的 1.36 亿次乘加）。
