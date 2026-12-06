@@ -15,7 +15,7 @@ export VM_SSH="${VM_USER}@${VM_HOST}"
 export VM_DIR="/home/tronlong/Desktop/AI Infra"     # 注意：路径含空格，始终加引号
 export VM_CONDA_ROOT="/home/tronlong/miniforge3"
 export VM_RKNN_ENV="RKNN-Toolkit2"                   # conda 环境名
-export VM_CROSS_CC="aarch64-linux-gnu-gcc"
+export VM_CROSS_CC="/usr/bin/aarch64-linux-gnu-gcc"
 
 # ---- RK3576 开发板（部署 / 实测 / debug）---------------------------------
 export BOARD_USER="root"

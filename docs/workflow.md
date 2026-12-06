@@ -79,7 +79,8 @@ bash scripts/board/remote_run.sh "/userdata/ai-infra/bin/foo"
 bash scripts/convert/convert_on_vm.sh models/xxx.onnx --no-quant      # 先 FP16 打底
 bash scripts/convert/convert_on_vm.sh models/xxx.onnx --dataset datasets/calib.txt  # INT8
 bash scripts/sync/deploy_to_board.sh
-bash scripts/board/remote_run.sh "sh /userdata/ai-infra/scripts/run_infer.sh /userdata/ai-infra/models/xxx.rknn"
+# 仅当已接入对应的 bin/rknn_demo 后，才进行实际推理
+bash scripts/board/remote_run.sh "sh /userdata/ai-infra/scripts/run_infer.sh /userdata/ai-infra/models/xxx_int8.rknn"
 ```
 
 ### 3.3 只看一眼板端状态
@@ -90,10 +91,10 @@ bash scripts/board/remote_run.sh "cat /sys/kernel/debug/rknpu/version; df -h /us
 
 ### 3.4 每完成一次实验
 
-1. `docs/commands.md` 追加本次执行的命令（环境 + 命令 + 结果）；
+1. 从 WIN 的 Git Bash 用 `bash scripts/record.sh EXP_ID WIN|VM|BOARD '命令'` 逐条执行并追加到 `docs/commands.md`（第二个参数三选一）。它在目标项目根目录运行，记录 UTC、命令、执行端和退出码；实验结论、SSH 交互中的内层命令及未经过入口的 PowerShell 操作须手工补记，失败和重试也保留。密码、Token 不进入命令行或台账；
 2. `results/` 落指标文件（命名见 §4）；
 3. commit（信息模板见 §5）；
-4. 若指标是新的基线，`README.md §4` 更新演示输出。
+4. 若指标是新的基线，更新 README 演示输出。记录对应的源码提交、板端参数、产物 SHA-256；不要用 CPU 冒烟耗时充当推理指标。
 
 ---
 

@@ -13,7 +13,7 @@
 | 定位 | 编码 / 文档 / Git / 远程控制端 | 编译 / 模型转换端 | 部署 / 实测 / debug 端 |
 | 地址 | 本机 | `192.168.31.17` | `192.168.31.153` |
 | SSH 别名 | — | `vm-ai` | `rk3576` |
-| 账号 | — | `tronlong`（密码 `tronlong`，已装公钥，日常免密） | `root`（免密） |
+| 账号 | — | `tronlong`（SSH 公钥，非交互登录已验证） | `root`（从 WIN 无需输入密码） |
 | 系统 | Windows | Ubuntu 22.04.5 LTS / kernel 6.8.0-149 / x86_64 | Buildroot / kernel 6.1.115-rt16 / aarch64 |
 | 算力 | — | 8 vCPU / 7.7 GB / 196 GB（已用 89%，剩 22 GB） | 8 核 / 1.9 GB / `/userdata` 剩 14 GB |
 | 项目根 | `F:\ToolsForFuture\AI Infra` | `/home/tronlong/Desktop/AI Infra` | `/userdata/ai-infra` |
@@ -48,12 +48,7 @@ Host rk3576         # BOARD
     User root
 ```
 
-VM 的公钥安装过程（仅首次，已执行完毕，记录在命令台账 C-01）：
-
-```bash
-# [WIN] 通过 paramiko 用密码登录一次，把 id_ed25519.pub 追加到 ~/.ssh/authorized_keys
-"C:/Users/ADMIN/AppData/Local/Programs/Python/Python312/python.exe" vm_setup_key.py
-```
+当前 WIN 已能非交互登录。换控制端时先核对主机指纹并配置公钥；不要把密码或私钥放入仓库、命令参数或台账。首次配置的历史操作见台账 T05–T09。
 
 - WIN 端 `ssh` / `scp` / `tar` 来自 Git Bash（`/usr/bin`，未装 rsync）。
 - VM 端有 `rsync 3.x`（`/usr/bin/rsync`），但**同步统一走 tar-over-ssh**，保证两端脚本一致。
@@ -97,13 +92,13 @@ RKNPU driver: v0.9.8
 
 | 工具 | 绝对路径 / 环境 | 版本 | 说明 |
 |---|---|---|---|
-| conda 安装根 | `/home/tronlong/miniforge3` | miniforge | 未进 PATH，脚本用 `etc/profile.d/conda.sh` 显式激活 |
+| conda 命令 | `/home/tronlong/miniforge3/bin/conda` | 26.3.2（Miniforge） | 非交互式 SSH 不依赖 PATH，转换脚本直接调用下列解释器 |
 | **RKNN 转换环境** | `conda activate RKNN-Toolkit2`<br>`/home/tronlong/miniforge3/envs/RKNN-Toolkit2/bin/python` | Python **3.8.20** | **本项目唯一转换环境** |
 | rknn-toolkit2 | 同上 | **2.3.2** | `RKNN().config(target_platform="rk3576")` 实测通过 |
 | 依赖库 | 同上 | torch 2.4.0 / torchvision 0.19.0 / onnx 1.17.0 / onnxruntime 1.19.2 / opencv-python 4.13.0.92 / numpy 1.24.4 / scipy 1.10.1 / tqdm 4.67.3 | ONNX 加载、量化校准、精度分析齐备 |
 | 参考工程 | `/home/tronlong/rknn_model_zoo` | — | 含 `examples/`、`datasets/`、`3rdparty/rknpu2/` |
 | NPU 头文件 | `/home/tronlong/rknn_model_zoo/3rdparty/rknpu2/include/rknn_api.h` | — | C 侧推理必用 |
-| 板端运行库（aarch64） | `/home/tronlong/rknn_model_zoo/3rdparty/rknpu2/Linux/aarch64/librknnrt.so` | 2.3.x | 编译 `rknn_demo` 时链接，板端同版本 |
+| 交叉链接用运行库（aarch64） | `/home/tronlong/rknn_model_zoo/3rdparty/rknpu2/Linux/aarch64/librknnrt.so` | SDK 随附 | 文件存在；不要据此认定与板端运行库同版本 |
 
 其他 conda 环境（**与本项目无关，勿混用**）：`base`、`RKLLM-Toolkit`、`fvs`、`gateway-py311`、`gpt-sovits-zh`、`rvc`。
 
@@ -112,7 +107,7 @@ RKNPU driver: v0.9.8
 | 工具 | 绝对路径 | 版本 | 说明 |
 |---|---|---|---|
 | NPU 驱动 | `/sys/kernel/debug/rknpu/version` | **v0.9.8** | 读文件即版本 |
-| NPU 运行库 | `/usr/lib/librknnrt.so` | 7 258 952 B（≈ 2.3.x） | 系统自带，与 VM 转换版本对齐 |
+| NPU 运行库 | `/usr/lib/librknnrt.so` | 7 258 952 B | 系统自带；大小不代表版本，实际兼容性以板端加载推理为准 |
 | Python | `/usr/bin/python3` | **3.11.8** | 板端 Python 评测 |
 | numpy | 同上 | 1.26.4 | 已预装 |
 | tar / scp | `/usr/bin/tar` `/usr/bin/scp` | GNU tar 1.35 | 支撑 tar-over-ssh 部署 |
@@ -137,7 +132,7 @@ RKNPU driver: v0.9.8
 | 仓库内 | WIN | VM | BOARD |
 |---|---|---|---|
 | `src/c/` | 源码编写处 | 同步过来的源码 | 不落地（只落二进制） |
-| `src/python/` | 源码编写处 | 同步 | 随部署进 `scripts/` 或直接跑 |
+| `src/python/` | 源码编写处 | 同步 | 当前不自动部署；有实际评测脚本后显式加入部署清单 |
 | `scripts/` | 编排脚本 | 同步后由 `build_aarch64.sh` 使用 | 仅 `scripts/board/*.sh` 落到 `scripts/` |
 | `build/out/bin/` | 产物留存（编译后取回） | 交叉编译输出 | 部署到 `/userdata/ai-infra/bin/` |
 | `models/` | onnx 源 + rknn 成品 | 转换工作区 | `/userdata/ai-infra/models/` |
@@ -163,7 +158,7 @@ RKNPU driver: v0.9.8
 1. **VM 磁盘 89%**（剩 22 GB）：模型与数据集放 `/data` 或及时清理 `build/`，别在 VM 上留多份 rknn。
 2. **板端只有 1.9 GB 内存、`/` 分区剩 4.4 GB**：部署只走 `/userdata`；大校准集不要推到板上。
 3. **交叉 C++ 不可用**：需要 C++ 时先装 `g++-aarch64-linux-gnu`（要联网 + sudo 密码），否则用 C。
-4. **VM 的 conda 不在默认 PATH**：非交互式 `ssh` 不会加载 `.bashrc`，脚本必须显式 `source conda.sh`。
+4. **VM 的 conda 不在默认 PATH**：转换脚本使用环境内 Python 的绝对路径；交互登录可先执行 `source /home/tronlong/miniforge3/etc/profile.d/conda.sh` 再激活环境。
 5. **VM 路径含空格**：`/home/tronlong/Desktop/AI Infra`，任何脚本、scp、tar 都要引号包裹，已由 `scripts/env.sh` 收口。
 6. **板端时钟**：`date` 随 RTC 起，可能滞后；`results/` 里的时间戳以 WIN 侧记录为准。
 
