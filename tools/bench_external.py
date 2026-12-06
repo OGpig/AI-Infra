@@ -118,13 +118,17 @@ def main():
         if t0 and t1 and d_n > 0:
             per_tok = (t1 - t0) / d_n
             out.update({
-                "prompt_plus_first_token_s": round(t0, 3),
+                "first_point_s": round(t0, 3),
                 "per_generated_token_ms": round(per_tok * 1000, 2),
                 "decode_tok_s": round(1.0 / per_tok, 2),
-                "ttft_ms": round(t0 * 1000, 1),
             })
-            print("\n  TTFT ≈ %.1f ms   decode ≈ %.2f tok/s   (每 token %.1f ms)"
-                  % (t0 * 1000, 1.0 / per_tok, per_tok * 1000))
+            # TTFT 只有在第一点就是 steps=1 时才精确（此时总时长=prompt+1 次 logits）
+            if rows[0]["n"] == 1:
+                out["ttft_ms"] = round(t0 * 1000, 1)
+            print("\n  decode ≈ %.2f tok/s（每 token %.1f ms）%s"
+                  % (1.0 / per_tok, per_tok * 1000,
+                     ("   TTFT %.1f ms" % (t0 * 1000)) if rows[0]["n"] == 1 else
+                     "   (TTFT 需首点 steps=1)"))
     print(json.dumps(out, ensure_ascii=False))
 
 

@@ -18,7 +18,7 @@ CachedTensor::CachedTensor(Vec x, bool int8) {
 float CachedTensor::at(int i) const { return codes.empty() ? fp[i] : codes[i] * scales[i / dim]; }
 size_t CachedTensor::bytes() const { return (fp.size() + scales.size()) * sizeof(float) + codes.size(); }
 
-Decoder::Decoder(const fs::path &dir, bool int8) : kv8(int8) {
+Decoder::Decoder(const fs::path &dir, bool int8, bool head_on_npu) : kv8(int8), head_npu(head_on_npu) {
     auto c = json_file(dir / "manifest.json");
     validate_config(c);
     require(c.at("format") == "qwen-w4a8-cpp-v1", "unknown package");
@@ -27,6 +27,10 @@ Decoder::Decoder(const fs::path &dir, bool int8) : kv8(int8) {
     limit = c.at("max_position_embeddings");
     embed = read_array<uint16_t>(dir / "embedding.bf16", size_t(vocab) * hidden);
     final_norm = read_array<float>(dir / "model.norm.weight.f32", hidden);
+    if (head_npu) {
+        // 把 BF16 词表按行量化成 INT8，交给 NPU 做 GEMV（一次性，约 1.4 亿次量化）
+        head = std::make_unique<Head>(embed, vocab, hidden);
+    }
     for (int l = 0; l < layers; ++l) {
         Layer b;
         auto base = prefix(l);
@@ -119,7 +123,10 @@ Vec Decoder::step(int id) {
     }
     return norm(x, final_norm);
 }
-Vec Decoder::logits(const Vec &x) const {
+Vec Decoder::logits(const Vec &x) {
+    if (head) {
+        return head->forward(backend, x);
+    }
     Vec out(vocab);
     for (int id = 0; id < vocab; ++id) {
         for (int d = 0; d < hidden; ++d) {

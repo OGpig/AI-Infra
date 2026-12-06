@@ -1,0 +1,39 @@
+{
+ "exp_id": "exp-20261206-p1-headnpu",
+ "date": "2026-12-06",
+ "change": "词表头（lm_head）从 CPU BF16 点积迁到 rknn_matmul INT8×INT8；INT8 码按 32×32 块序打包",
+ "board": "RK3576 / 1954MB",
+ "prompt": "请用五句话介绍边缘计算",
+ "kv": "fp32",
+ "runs": [
+  {
+   "head": "cpu_bf16",
+   "ttft_ms": 4523.4,
+   "decode_tok_s": 2.52,
+   "per_token_ms": 396.6,
+   "rss_mib": 457.4,
+   "hwm_mib": 457.7,
+   "npu_load_pct": 6.6,
+   "temp_c": 45.3,
+   "text": "1. 5G网络：边缘计算： "
+  },
+  {
+   "head": "npu_int8",
+   "ttft_ms": 4277.3,
+   "decode_tok_s": 7.43,
+   "per_token_ms": 134.5,
+   "rss_mib": 592.8,
+   "hwm_mib": 592.8,
+   "npu_load_pct": 6.8,
+   "temp_c": 45.3,
+   "text": "1. 5G网络：边缘设备：智能"
+  }
+ ],
+ "verdict": {
+  "decode_speedup": 2.95,
+  "ttft_reduction_pct": 5.4,
+  "rss_delta_mib": 135,
+  "cpu_npu_identical": true,
+  "note": "INT8 NATIVE 布局与 4bit 同构（32×32 块序），CPU 回退与 NPU 逐 token 一致"
+ }
+}

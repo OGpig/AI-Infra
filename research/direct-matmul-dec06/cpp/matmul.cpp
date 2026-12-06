@@ -12,17 +12,18 @@ struct Backend::Context {
     rknn_matmul_ctx ctx{};
     bool ready = false;
     rknn_tensor_mem *a = nullptr, *b = nullptr, *c = nullptr;
-    void init(int k, int n) {
+    void init(int k, int n, int bits) {
         rknn_matmul_info info{};
         info.M = 1;
         info.K = k;
         info.N = n;
-        info.type = RKNN_INT8_MM_INT4_TO_INT32;
+        info.type = bits == 4 ? RKNN_INT8_MM_INT4_TO_INT32 : RKNN_INT8_MM_INT8_TO_INT32;
         info.B_layout = RKNN_MM_LAYOUT_NATIVE;
         rknn_matmul_io_attr io{};
         checked(rknn_matmul_create(&ctx, &info, &io), "create");
         ready = true;
-        require(io.B.size == size_t(k) * n / 2 && io.A.size >= size_t(k) && io.C.size >= size_t(n) * 4,
+        const size_t expect_b = size_t(k) * n * bits / 8;
+        require(io.B.size == expect_b && io.A.size >= size_t(k) && io.C.size >= size_t(n) * 4,
                 "unexpected RKNN tensor size");
         a = rknn_create_mem(ctx, io.A.size);
         b = rknn_create_mem(ctx, io.B.size);
@@ -54,15 +55,17 @@ struct Backend::Context {};
 Backend::Backend() = default;
 Backend::~Backend() = default;
 
-void Backend::multiply(const Tile &t, const std::vector<uint8_t> &w, const int8_t *x, int32_t *y) {
+void Backend::multiply(const Tile &t, const void *w, size_t wbytes, int bits, const int8_t *x,
+                       int32_t *y) {
 #ifndef QWEN_CPU
-    auto &op = shapes[{t.k, t.n}];
+    auto &op = shapes[{t.k, t.n, bits}];
     if (!op) {
         op = std::make_unique<Context>();
-        op->init(t.k, t.n);
+        op->init(t.k, t.n, bits);
     }
+    require(wbytes <= size_t(t.k) * t.n * bits / 8, "weight buffer too small");
     std::memcpy(op->a->virt_addr, x, t.k);
-    std::memcpy(op->b->virt_addr, w.data(), w.size());
+    std::memcpy(op->b->virt_addr, w, wbytes);
     checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
     checked(rknn_mem_sync(op->ctx, op->b, RKNN_MEMORY_SYNC_TO_DEVICE), "sync B");
     checked(rknn_matmul_run(op->ctx), "run");
@@ -72,21 +75,37 @@ void Backend::multiply(const Tile &t, const std::vector<uint8_t> &w, const int8_
         y[r] += out[r];
     }
 #else
+    const auto *q = static_cast<const uint8_t *>(w);
+    const auto *qs = static_cast<const int8_t *>(w);   // int8 码必须按有符号读
     size_t b = 0;
     for (int nb = 0; nb < t.n; nb += 32) {
         for (int kb = 0; kb < t.k; kb += 32) {
-            for (int r = 0; r < 32; ++r) {
-                for (int c = 0; c < 32; c += 2) {
-                    auto packed = w[b++];
-                    int lo = (packed & 15) ^ 8, hi = (packed >> 4) ^ 8;
-                    y[nb + r] += (lo - 8) * x[kb + c] + (hi - 8) * x[kb + c + 1];
+            const int rows = std::min(32, t.n - nb), cols = std::min(32, t.k - kb);
+            for (int r = 0; r < rows; ++r) {
+                int32_t acc = 0;
+                if (bits == 4) {
+                    for (int c = 0; c < cols; c += 2) {
+                        const auto packed = q[b++];
+                        const int lo = ((packed & 15) ^ 8) - 8, hi = ((packed >> 4) ^ 8) - 8;
+                        acc += lo * x[kb + c];
+                        if (c + 1 < cols) {
+                            acc += hi * x[kb + c + 1];
+                        }
+                    }
+                } else {
+                    for (int c = 0; c < cols; ++c) {
+                        acc += int32_t(qs[b++]) * x[kb + c];
+                    }
                 }
+                y[nb + r] += acc;
             }
         }
     }
+    (void)wbytes;
 #endif
     ++calls;
 }
+
 Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p) : n(p.n), k(p.k) {
     scales = read_array<float>(dir / (key + ".scale"), n);
     if (p.bias) {
@@ -100,7 +119,8 @@ std::vector<int32_t> Linear::integer(Backend &backend, const std::vector<int8_t>
     require(x.size() == size_t(k), "linear input shape mismatch");
     std::vector<int32_t> y(n);
     for (auto &b : blocks) {
-        backend.multiply(b.tile, b.bytes, x.data() + b.tile.col, y.data() + b.tile.row);
+        backend.multiply(b.tile, b.bytes.data(), b.bytes.size(), 4, x.data() + b.tile.col,
+                         y.data() + b.tile.row);
     }
     return y;
 }
@@ -117,5 +137,65 @@ Vec Linear::forward(Backend &backend, const Vec &x) const {
         y[i] = float(accum[i]) * s * scales[i] + (bias.empty() ? 0.f : bias[i]);
     }
     return y;
+}
+
+Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size)
+    : n(vocab_size), k(hidden_size) {
+    require(table.size() == size_t(n) * k, "vocabulary table size mismatch");
+    for (int i = 0; i < n; i += rows_per_tile) {
+        Block b;
+        b.tile = {i, 0, std::min(rows_per_tile, n - i), k};
+        b.scales.resize(b.tile.n);
+        for (int r = 0; r < b.tile.n; ++r) {
+            const uint16_t *row = table.data() + size_t(i + r) * k;
+            float peak = 0;
+            for (int c = 0; c < k; ++c) {
+                peak = std::max(peak, std::abs(bf16(row[c])));
+            }
+            b.scales[r] = peak == 0 ? 1.f : peak / 127.f;
+        }
+        // NPU 的 B 是 NATIVE 布局：按 32x32 块顺序（[nb][kb] → 块内行优先）打包，
+        // 与 4bit 权重已验证的排布一致；CPU 回退路径也按同一顺序解释。
+        b.codes.resize(size_t(b.tile.n) * k);
+        size_t pos = 0;
+        for (int nb = 0; nb < b.tile.n; nb += 32) {
+            for (int kb = 0; kb < k; kb += 32) {
+                const int rows = std::min(32, b.tile.n - nb), cols = std::min(32, k - kb);
+                for (int r = 0; r < rows; ++r) {
+                    const uint16_t *row = table.data() + size_t(i + nb + r) * k + kb;
+                    const float s = b.scales[nb + r];
+                    for (int c = 0; c < cols; ++c) {
+                        b.codes[pos++] = code(bf16(row[c]), s, 127);
+                    }
+                }
+            }
+        }
+        blocks.push_back(std::move(b));
+    }
+}
+Vec Head::forward(Backend &backend, const Vec &x) const {
+    require(x.size() == size_t(k), "head input shape mismatch");
+    const float s = activation_scale(x.data(), k);
+    std::vector<int8_t> q(k);
+    for (int j = 0; j < k; ++j) {
+        q[j] = code(x[j], s, 127);
+    }
+    std::vector<int32_t> accum(n);
+    for (auto &b : blocks) {
+        backend.multiply(b.tile, b.codes.data(), b.codes.size(), 8, q.data(),
+                         accum.data() + b.tile.row);
+    }
+    Vec y(n);
+    for (int i = 0; i < n; ++i) {
+        y[i] = float(accum[i]) * s * blocks[size_t(i) / rows_per_tile].scales[i % rows_per_tile];
+    }
+    return y;
+}
+size_t Head::bytes() const {
+    size_t total = 0;
+    for (auto &b : blocks) {
+        total += b.codes.size() + b.scales.size() * sizeof(float);
+    }
+    return total;
 }
 } // namespace qwen

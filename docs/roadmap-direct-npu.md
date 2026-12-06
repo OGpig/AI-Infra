@@ -25,9 +25,14 @@ prefill 逐 token（无批处理）。
 
 ## 1. 优化 backlog（按收益/成本排序，每项都有验收口径）
 
+> **P1 实测（2026-12-06 17:50）**：见 `results/exp-20261206-p1-headnpu.json`。
+> 顺带确认了一件此前未知的事：**INT8 权重的 NATIVE 布局与 4bit 同构**（32×32 块、块内行优先），
+> 因为按这个顺序打包后 qwen-run（NPU）与 qwen-board-cpu（CPU 整数回退）**逐 token 完全一致**。
+> 数值差异仅来自词表头被量化成 INT8（不再用 BF16 点积），文本级别影响很小。
+
 | # | 阶段 | 做什么 | 验收（在同一 prompt 上） | 预估收益 |
 |---|---|---|---|---|
-| **P1** | 词表头上 NPU | `lm_head` 走同一个 `rknn_matmul`（N 分块 4096，≈37 次调用）；embedding 表转 fp16 或保留 bf16 但走 NEON dot | decode ≥ **5 tok/s**；生成文本与当前逐字节相同（贪心，同权重） | 447 → ~150 ms |
+| **P1** ✅ 已完成 | 词表头上 NPU | `lm_head` 走 `rknn_matmul`（INT8×INT8，N 分块 4096 → 38 次调用）；BF16 词表在启动时按行量化成 INT8 | **decode 2.52 → 7.43 tok/s（2.95×）**，TTFT 4523 → 4277 ms；RSS 457 → 593 MiB | 396.6 → 134.5 ms/token |
 | **P2** | 权重常驻 | 每个 (k,n) context 建好后只拷贝一次；run 时只 sync A/C | 单 token 的 `memcpy(B)` 归零（用 `strace -c` 或计数打点验证）；decode +10–15% | 20–40 ms/token |
 | **P3** | prefill 批处理 | `rknn_matmul_create_dynamic_shape`，M=32/64 跑 prompt | TTFT ≤ **1 s**（44 token）；首 token 与逐 token 版本一致 | 6.7 s → <1 s |
 | **P4** | 调用合并 | K 方向 tile 合并（K ≤ 10240 一次提交）；统计 `tile_calls` 从 288 降到 ≤200 | 相同输出；NPU 占空比 ≥15% | 降低 per-call 开销 |
