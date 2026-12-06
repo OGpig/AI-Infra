@@ -19,8 +19,8 @@ OUT_NAME="$(basename "${ONNX_LOCAL}" .onnx).rknn"
 
 echo "[WIN ] 上传 onnx + 转换脚本 -> VM"
 ssh -o BatchMode=yes "${VM_SSH}" "mkdir -p '${VM_DIR}/models' '${VM_DIR}/scripts/convert' '${VM_DIR}/datasets'"
-scp -q "${ONNX_LOCAL}" "${VM_SSH}:'${VM_DIR}/models/'"
-scp -q "${PROJECT_ROOT}/scripts/convert/onnx2rknn.py" "${VM_SSH}:'${VM_DIR}/scripts/convert/'"
+scp -q "${ONNX_LOCAL}" "${VM_SSH}:${VM_DIR}/models/"
+scp -q "${PROJECT_ROOT}/scripts/convert/onnx2rknn.py" "${VM_SSH}:${VM_DIR}/scripts/convert/"
 
 echo "[VM  ] 转换中（conda: ${VM_RKNN_ENV}）..."
 ssh -o BatchMode=yes "${VM_SSH}" \
@@ -29,5 +29,5 @@ ssh -o BatchMode=yes "${VM_SSH}" \
 
 echo "[WIN ] 取回模型"
 mkdir -p "${PROJECT_ROOT}/models"
-scp -q "${VM_SSH}:'${VM_DIR}/models/${OUT_NAME}'" "${PROJECT_ROOT}/models/"
+scp -q "${VM_SSH}:${VM_DIR}/models/${OUT_NAME}" "${PROJECT_ROOT}/models/"
 echo "[WIN ] 完成: models/${OUT_NAME}"

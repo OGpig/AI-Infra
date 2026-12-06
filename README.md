@@ -54,8 +54,10 @@ AI-Infra/
 │   ├── workflow.md              # 任务分配、数据流、命名与 Git 规范
 │   └── commands.md              # 命令台账：每条命令 + 所在环境 + 结果
 ├── src/
-│   ├── c/                       # 板端 C/C++ 源码 → 在 VM 交叉编译
-│   └── python/                  # 板端 Python 推理/评测脚本
+│   ├── c/                       # 板端 C 源码 → 在 VM 交叉编译
+│   ├── cpp/                     # 板端 C++ 源码（RKLLM 推理 + 硬件遥测）
+│   ├── python/                  # 板端 Python 推理/评测脚本
+│   └── prompts/                 # 基准测试输入（可复现）
 ├── scripts/
 │   ├── env.sh                   # 三端地址与路径的唯一事实源（所有脚本 source 它）
 │   ├── sync/
@@ -72,7 +74,8 @@ AI-Infra/
 │       ├── remote_run.sh        # [WIN] 在板上执行任意命令
 │       ├── run_smoke.sh         # [BOARD] 冒烟测试
 │       └── run_infer.sh         # [BOARD] 推理入口（模板）
-├── models/                      # .onnx / .rknn（大文件不入库，见 .gitignore）
+├── third_party/rkllm/           # RKLLM C API 头文件 + aarch64 运行库（.so 不入库）
+├── models/                      # .onnx / .rknn / .rkllm（大文件不入库，见 .gitignore）
 ├── build/out/bin/               # 编译产物（VM 交叉编译 → 取回 WIN）
 ├── results/                     # 实测指标与日志（从 BOARD 拉回）
 └── assets/                      # README 配图/截图
@@ -103,7 +106,16 @@ bash scripts/board/remote_run.sh "sh /userdata/ai-infra/scripts/run_smoke.sh"
 bash scripts/sync/fetch_results.sh
 ```
 
-模型转换：
+LLM（Qwen）路径：
+
+```bash
+bash scripts/convert/convert_rkllm_all.sh     # [VM] 三档 .rkllm（需 conda RKLLM-Toolkit）
+bash scripts/build/build_cpp_aarch64.sh       # [VM] 交叉编译 llm_bench（链接 librkllmrt）
+bash scripts/sync/deploy_to_board.sh          # [WIN] 部署模型 + 二进制
+bash scripts/board/remote_run.sh "sh /userdata/ai-infra/scripts/run_qwen_bench.sh 64"
+```
+
+CNN 模型转换：
 
 ```bash
 bash scripts/convert/convert_on_vm.sh models/xxx.onnx            # INT8（需 --dataset）
@@ -140,31 +152,58 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 
 ---
 
-## 5. 已验证的软件栈
+## 5. 演示二：Qwen2.5-0.5B 三档量化实测（当前主线）
+
+把 0.5B 级 LLM 压到 2 GB 内存的板子上，量化档位的选择直接决定"能不能用"。
+三档全部实测（贪心解码，`max_new_tokens=64`，先预热一轮）：
+
+| 档位 | 文件体积 | 进程 RSS | 峰值 HWM | decode tok/s | TTFT(30 tok) | 系统剩余内存 |
+|---|---|---|---|---|---|---|
+| FP16 | 1214.8 MiB | 1366.5 MiB | 1609.0 MiB | 8.7 | 192 ms | **39.8 MiB**（贴 OOM 边缘） |
+| W8A8 | 747.1 MiB | 901.0 MiB | 1141.8 MiB | 14.7 | 175 ms | 516 MiB |
+| **W4A16** | **587.2 MiB** | **740.9 MiB** | **981.7 MiB** | **17.3** | 168 ms | **660 MiB** |
+
+三条可量化结论：
+
+1. **decode 是带宽墙**：三档的有效带宽都落在 `10.6–11.5 GB/s`（体积 × tok/s），
+   4bit 相对 FP16 的 `2.0×` 提速 ≈ 体积比 `2.07×`——省下的字节直接变成速度；
+2. **NPU 利用率 <5%**：6 TOPS 的板子跑 0.5B 只有 ~0.09 TFLOPS 有效算力，瓶颈是访存不是算力；
+3. **长上下文坍塌**：prompt 从 30 → 1164 token，prefill 从 178 → 93 tok/s，TTFT 从 168 ms → 12.5 s。
+
+推理程序是自写的 C++（`src/cpp/llm_bench.cpp`，60 KB 二进制），内置 20 ms 采样线程，
+按 LOAD / PREFILL / DECODE 分阶段采集 RSS、HWM、CPU%、NPU 频率与负载、温度，输出 JSON 到 `results/`。
+
+完整实验过程、指标定义、9 组数据与工程建议见 **[docs/exp-qwen05b.md](docs/exp-qwen05b.md)**；
+量化数学原理（仿射量化、分组、GPTQ/GDQ、为什么 4bit 权重仍可用）见 **[docs/quantization.md](docs/quantization.md)**。
+
+## 6. 已验证的软件栈
 
 | 层 | 组件 | 版本 / 路径 |
 |---|---|---|
 | BOARD 硬件 | RK3576 / TL3576-MiniEVM | 8 核，2 GB，`/userdata` 可用 14 GB |
 | BOARD OS | Buildroot（Linux 6.1.115-rt16） | RKNPU driver **v0.9.8** |
-| BOARD 运行时 | `librknnrt.so` | `/usr/lib/librknnrt.so`（7.2 MB） |
+| BOARD 运行时 | `librknnrt.so`（CNN） / `librkllmrt.so`（LLM） | `/usr/lib/`，前者 7.2 MB、后者 6.2 MB（**RKLLM 1.1.4**） |
 | BOARD Python | Python 3.11.8 + numpy 1.26.4 | 板端评测脚本用 |
-| VM 交叉编译器 | `aarch64-linux-gnu-gcc` | **11.4.0**，`/usr/bin/` |
-| VM 转换环境 | conda `RKNN-Toolkit2` | Python 3.8.20，**rknn-toolkit2 2.3.2** |
+| VM 交叉编译器 | `aarch64-linux-gnu-gcc` / `g++` | **11.4.0**，`/usr/bin/`（g++ 于 2026-12-06 补装） |
+| VM 转换环境 | conda `RKNN-Toolkit2` | Python 3.8.20，**rknn-toolkit2 2.3.2**（CNN） |
+| VM LLM 转换环境 | conda `RKLLM-Toolkit` | Python 3.8.20，**rkllm-toolkit 1.1.4**（LLM，配 transformers 4.45） |
 | VM 依赖 | torch 2.4.0 / onnx 1.17.0 / onnxruntime 1.19.2 / opencv 4.13.0 | 同环境 |
 | VM 参考工程 | `rknn_model_zoo` | `/home/tronlong/rknn_model_zoo`（含 `rknpu2` 头文件与 `librknnrt.so`） |
 | WIN 工具 | Git 2.55.0 / Python 3.12.10(paramiko) | `ssh`/`scp`/`tar` 走 Git Bash |
 
 ---
 
-## 6. 文档索引
+## 7. 文档索引
 
 | 文档 | 内容 | 什么时候看 |
 |---|---|---|
 | [docs/environment.md](docs/environment.md) | 三端 IP/账号/路径/工具绝对路径与版本、连通性自检命令 | 换机器、换人接手、路径记不清 |
 | [docs/workflow.md](docs/workflow.md) | 任务分配、数据流方向、"谁能写哪里"、命名与 Git 提交规范 | 开始一个新实验前 |
 | [docs/commands.md](docs/commands.md) | **命令台账**：每条命令 + 运行环境 + 结果，按时间追加 | 复现某个结果、查"当时怎么跑的" |
+| [docs/exp-qwen05b.md](docs/exp-qwen05b.md) | Qwen2.5-0.5B 实验：体积评估、三档量化、C++ 推理、9 组指标与结论 | 看端侧 LLM 的真实水平 |
+| [docs/quantization.md](docs/quantization.md) | 量化数学原理：仿射量化、分组、GPTQ/GDQ、位宽核算 | 想搞清"为什么 587 MiB" |
 
-## 7. 约定速查
+## 8. 约定速查
 
 - 三端路径**只改** `scripts/env.sh` 与 `docs/environment.md`，其他地方不得硬编码；
 - 编译**只在 VM 做**，Windows 不放编译器产物之外的中间文件；

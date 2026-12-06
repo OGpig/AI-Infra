@@ -116,3 +116,32 @@ ssh rk3576 "sh /userdata/ai-infra/scripts/run_smoke.sh"
 # 只验证 VM 交叉编译器
 ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp/t.c -o /tmp/t && file /tmp/t"
 ```
+
+---
+
+## E. Qwen2.5-0.5B 实验（2026-12-06 上午，exp-20261206-qwen05b）
+
+| ID | 时间 | 环境 | 命令 | 目的 | 结果 |
+|---|---|---|---|---|---|
+| T35 | 09:15 | VM | `curl https://huggingface.co` / `https://hf-mirror.com` | 确认 VM 联网能力 | HF 直连 **000 超时**；hf-mirror **200**；modelscope 302 |
+| T36 | 09:16 | BOARD | `strings /usr/lib/librkllmrt.so \| grep version` | 确认 LLM 运行库版本 | `RKLLM SDK 1.1.4 / build 062531d3 2024-12-11`，与 VM toolkit 一致 |
+| T37 | 09:17 | WIN | `curl api.github.com/repos/airockchip/rknn-llm/tags` | 找配套 SDK 版本 | `release-v1.1.4` 存在 |
+| T38 | 09:17 | WIN | `curl -H "Accept: application/vnd.github.raw" .../contents/.../rkllm.h?ref=release-v1.1.4` | 取 C API 头文件（github.com 443 被代理拦，走 api 域） | 271 行 → `third_party/rkllm/include/rkllm.h`；另取 `llm_demo.cpp` 作参考 |
+| T39 | 09:17 | VM | `HF_ENDPOINT=https://hf-mirror.com snapshot_download("Qwen/Qwen2.5-0.5B-Instruct")` | 下载模型 | 7 文件 954 MB，`model.safetensors` 988 097 824 B，耗时 32 s |
+| T40 | 09:18 | VM | `cat models/Qwen2.5-0.5B-Instruct/config.json` | 读结构 | 24 层 / hidden 896 / 14:2 GQA / FFN 4864 / vocab 151 936 / tied |
+| T41 | 09:18 | VM | `bash scripts/convert/convert_rkllm_all.sh`（fp16） | FP16 导出 | **1214.8 MiB**（1 273 770 236 B），build 2.2 s，SHA `4df93987…` |
+| T42 | 09:19 | VM | 同上（w8a8） | W8A8 量化 | **进程被 Killed**（OOM，VM 7.9 GB 已用 3.8 GB） |
+| T43 | 09:20 | VM | `sudo fallocate -l 8G /swapfile2 && mkswap && swapon` | 扩容 swap | Swap 2 GB → 10 GB（已用 2 GB），8 GB 空闲 |
+| T44 | 09:22 | VM | `DTYPES='w8a8 w4a16' bash scripts/convert/convert_rkllm_all.sh` | 重跑两档量化 | W8A8 **747.1 MiB**（61.5%），build 73.1 s；W4A16 **587.2 MiB**（48.3%），build 71.9 s |
+| T45 | 09:21 | VM | `sudo apt-get install -y g++-aarch64-linux-gnu` | 补交叉 C++ 编译器 | `aarch64-linux-gnu-g++ 11.4.0` 就位（此前只有 gcc） |
+| T46 | 09:22 | VM | `bash scripts/build/build_cpp_aarch64.sh` | 交叉编译 llm_bench | 首次失败 3 处：`RunCtx` 含 atomic/mutex 不可赋值、rkllm.h 未带 `<cstdint>`、`st_done` 未用；修后 **62 896 B**，NEEDED: librkllmrt / libstdc++ / libc |
+| T47 | 09:23 | WIN | `scp` 三档 .rkllm → `models/`，`bash scripts/sync/deploy_to_board.sh` | 部署 2.6 GB 模型 | 板端 `/userdata/ai-infra/models/` 三档齐；`/userdata` 用 7.9 G，剩 11 G |
+| T48 | 09:28 | BOARD | `llm_bench --model ..._w4a16.rkllm --prompt-tokens 30` | 首跑 | decode **16.4 tok/s**，TTFT 230 ms，RSS 741 MiB，**NPU load = -1（解析失败）** |
+| T49 | 09:29 | BOARD | `cat /sys/kernel/debug/rknpu/load` | 排查 NPU 负载 | 内容 `NPU load: Core0: 0%, Core1: 0%,` 可读 → 问题在解析：`compare(i, 5, "Core")` 长度不匹配，改 `compare(i, 4, ...)` 后 avg=0 |
+| T50 | 09:31 | BOARD | `llm_bench --prompt '你好'` + `LLM_BENCH_DEBUG=1` | 查 TTFT 异常 | 首回调 1.7 ms 且输出 `/API/`：**rkllm 1.1.4 不套 ChatML 模板**，模型在续写 prompt |
+| T51 | 09:32 | BOARD | 手工加 `<\|im_start\|>user…<\|im_end\|><\|im_start\|>assistant` 后重跑 | 验证模板 | 输出连贯（"你好！很高兴为你服务…"），TTFT 回到 **184 ms** → 模板逻辑固化进 `apply_qwen_chat_template()` |
+| T52 | 09:33 | BOARD | `sh /userdata/ai-infra/scripts/run_qwen_bench.sh 64` | 9 组批量基准 | 3 档 × 3 prompt 全通；W4A16 17.3 / W8A8 14.7 / FP16 8.7 tok/s（短 prompt） |
+| T53 | 09:35 | WIN | `bash scripts/sync/fetch_results.sh` | 取回结果 | 9 个 JSON + 9 个 CSV 落到 `results/` |
+
+> 本段的关键结论不是"跑通了"，而是三条可量化的事实：decode 受 **10.6–11.5 GB/s 带宽** 支配；
+> NPU 利用率 **<5%**；FP16 在 2 GB 板上只剩 **39.8 MiB** 余量。详见 `docs/exp-qwen05b.md`。

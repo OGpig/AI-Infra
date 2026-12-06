@@ -28,8 +28,9 @@ echo "[WIN ] 推送 -> [BOARD] ${BOARD_DIR}"
 tar -czf - \
     --transform 's|^build/out/bin/|bin/|' \
     --transform 's|^scripts/board/|scripts/|' \
+    --transform 's|^src/prompts/|data/prompts/|' \
     --exclude='remote_run.sh' \
-    -C "${PROJECT_ROOT}" build/out/bin scripts/board models 2>/dev/null \
+    -C "${PROJECT_ROOT}" build/out/bin scripts/board src/prompts models 2>/dev/null \
   | ssh -o BatchMode=yes "${BOARD_SSH}" \
       "mkdir -p '${BOARD_DIR}''/bin' '${BOARD_DIR}'/models '${BOARD_DIR}'/scripts \
                  '${BOARD_DIR}'/data '${BOARD_DIR}'/results '${BOARD_DIR}'/logs \
