@@ -4,8 +4,23 @@
 #include <iostream>
 #include <optional>
 #include <sstream>
+#include <sys/resource.h>
 
 namespace qwen {
+// 每个常驻 tile 的 A/B/C 设备缓冲各占一个 fd；230 个 tile 会超过默认 1024 上限。
+void raise_fd_limit() {
+    rlimit r{};
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0) {
+        return;
+    }
+    // 只抬软限到硬限（本机硬限 4096，足够容纳 ~700 个设备缓冲 fd）；
+    // 不要试图改硬限——某些 buildroot 会返回 EINVAL。
+    const rlim_t want = 8192;
+    if (r.rlim_cur < r.rlim_max) {
+        r.rlim_cur = r.rlim_max < want ? r.rlim_max : want;
+        setrlimit(RLIMIT_NOFILE, &r);
+    }
+}
 struct Options {
     bool raw = false, kv8 = false, head_npu = true;
     int steps = 4;
@@ -123,6 +138,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
 }
 } // namespace qwen
 int main(int argc, char **argv) {
+    qwen::raise_fd_limit();
     try {
         qwen::require(argc >= 3,
                       "usage: qwen-run generate|tokenize|tokenize-batch|check PACKAGE [--prompt TEXT | "

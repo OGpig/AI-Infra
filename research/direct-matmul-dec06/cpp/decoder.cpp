@@ -29,7 +29,7 @@ Decoder::Decoder(const fs::path &dir, bool int8, bool head_on_npu) : kv8(int8), 
     final_norm = read_array<float>(dir / "model.norm.weight.f32", hidden);
     if (head_npu) {
         // 把 BF16 词表按行量化成 INT8，交给 NPU 做 GEMV（一次性，约 1.4 亿次量化）
-        head = std::make_unique<Head>(embed, vocab, hidden);
+        head = std::make_unique<Head>(embed, vocab, hidden, backend);
     }
     for (int l = 0; l < layers; ++l) {
         Layer b;
@@ -37,7 +37,7 @@ Decoder::Decoder(const fs::path &dir, bool int8, bool head_on_npu) : kv8(int8), 
         b.attention_norm = read_array<float>(dir / (base + "input_layernorm.weight.f32"), hidden);
         b.mlp_norm = read_array<float>(dir / (base + "post_attention_layernorm.weight.f32"), hidden);
         for (auto &p : projections) {
-            b.linear.emplace_back(dir, base + p.suffix, p);
+            b.linear.emplace_back(dir, base + p.suffix, p, backend);
         }
         blocks.push_back(std::move(b));
     }
@@ -150,7 +150,7 @@ Json check_projections(const fs::path &dir) {
     for (int l = 0; l < layers; ++l) {
         for (auto &p : projections) {
             auto key = prefix(l) + p.suffix;
-            Linear linear(dir, key, p);
+            Linear linear(dir, key, p, backend);
             std::vector<int8_t> x(p.k);
             for (int j = 0; j < p.k; ++j) {
                 x[j] = (j * 117 + 19) % 255 - 127;

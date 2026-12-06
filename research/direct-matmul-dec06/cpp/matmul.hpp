@@ -9,18 +9,23 @@ namespace qwen {
 // bits = 8: RKNN_INT8_MM_INT8_TO_INT32（权重 8bit + 激活 8bit，用于词表头）
 class Backend {
     struct Context;
-    std::map<std::tuple<int, int, int>, std::unique_ptr<Context>> shapes;
+    // 每块权重一个自增 id：只建一次 context、只上传一次（P2 权重常驻）。
+    // 不能用指针做键——Linear 在 check 里会被销毁重建，堆地址会复用。
+    std::map<uint32_t, std::unique_ptr<Context>> resident;
 
   public:
     Backend();
     ~Backend();
     size_t calls = 0;
-    void multiply(const Tile &t, const void *w, size_t wbytes, int bits, const int8_t *x,
-                  int32_t *result);
+    size_t uploaded = 0;   // 累计上传到设备的权重字节（P2 后应只有首轮）
+    void upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits);
+    void multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
+                  const int8_t *x, int32_t *result);
 };
 class Linear {
     struct Block {
         Tile tile;
+        uint32_t id;
         std::vector<uint8_t> bytes;
     };
     int n, k;
@@ -28,7 +33,7 @@ class Linear {
     Vec scales, bias;
 
   public:
-    Linear(const fs::path &dir, const std::string &key, const Projection &p);
+    Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend);
     std::vector<int32_t> integer(Backend &backend, const std::vector<int8_t> &x) const;
     Vec forward(Backend &backend, const Vec &x) const;
 };
@@ -39,6 +44,7 @@ class Head {
     static constexpr int rows_per_tile = 4096;
     struct Block {
         Tile tile;
+        uint32_t id;
         std::vector<int8_t> codes;
         Vec scales;
     };
@@ -46,7 +52,7 @@ class Head {
     std::vector<Block> blocks;
 
   public:
-    Head(const std::vector<uint16_t> &table, int vocab_size, int hidden);
+    Head(const std::vector<uint16_t> &table, int vocab_size, int hidden, Backend &backend);
     Vec forward(Backend &backend, const Vec &x) const;
     size_t bytes() const;
 };

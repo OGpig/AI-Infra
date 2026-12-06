@@ -11,6 +11,7 @@ static void checked(int rc, const char *name) {
 struct Backend::Context {
     rknn_matmul_ctx ctx{};
     bool ready = false;
+    size_t bbytes = 0;
     rknn_tensor_mem *a = nullptr, *b = nullptr, *c = nullptr;
     void init(int k, int n, int bits) {
         rknn_matmul_info info{};
@@ -25,6 +26,7 @@ struct Backend::Context {
         const size_t expect_b = size_t(k) * n * bits / 8;
         require(io.B.size == expect_b && io.A.size >= size_t(k) && io.C.size >= size_t(n) * 4,
                 "unexpected RKNN tensor size");
+        bbytes = io.B.size;
         a = rknn_create_mem(ctx, io.A.size);
         b = rknn_create_mem(ctx, io.B.size);
         c = rknn_create_mem(ctx, io.C.size);
@@ -55,19 +57,37 @@ struct Backend::Context {};
 Backend::Backend() = default;
 Backend::~Backend() = default;
 
-void Backend::multiply(const Tile &t, const void *w, size_t wbytes, int bits, const int8_t *x,
-                       int32_t *y) {
+static uint32_t next_block_id() {
+    static uint32_t counter = 0;
+    return ++counter;
+}
+
+void Backend::upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits) {
 #ifndef QWEN_CPU
-    auto &op = shapes[{t.k, t.n, bits}];
-    if (!op) {
-        op = std::make_unique<Context>();
-        op->init(t.k, t.n, bits);
-    }
-    require(wbytes <= size_t(t.k) * t.n * bits / 8, "weight buffer too small");
-    std::memcpy(op->a->virt_addr, x, t.k);
+    auto it = resident.find(id);
+    require(it == resident.end(), "duplicate block id");
+    auto op = std::make_unique<Context>();
+    op->init(t.k, t.n, bits);
+    require(wbytes <= op->bbytes, "weight buffer too small");
     std::memcpy(op->b->virt_addr, w, wbytes);
-    checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
     checked(rknn_mem_sync(op->ctx, op->b, RKNN_MEMORY_SYNC_TO_DEVICE), "sync B");
+    uploaded += wbytes;
+    resident.emplace(id, std::move(op));
+#else
+    (void)id; (void)t; (void)w; (void)wbytes; (void)bits;
+#endif
+}
+
+void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
+                       const int8_t *x, int32_t *y) {
+#ifndef QWEN_CPU
+    // 权重在 upload() 时已常驻设备；这里只写 A、跑、读 C
+    (void)w; (void)wbytes; (void)bits;
+    auto it = resident.find(id);
+    require(it != resident.end(), "block not resident");
+    Context *op = it->second.get();
+    std::memcpy(op->a->virt_addr, x, t.k);
+    checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
     checked(rknn_matmul_run(op->ctx), "run");
     checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
     const auto *out = static_cast<const int32_t *>(op->c->virt_addr);
@@ -76,7 +96,7 @@ void Backend::multiply(const Tile &t, const void *w, size_t wbytes, int bits, co
     }
 #else
     const auto *q = static_cast<const uint8_t *>(w);
-    const auto *qs = static_cast<const int8_t *>(w);   // int8 码必须按有符号读
+    const auto *qs = static_cast<const int8_t *>(w);
     size_t b = 0;
     for (int nb = 0; nb < t.n; nb += 32) {
         for (int kb = 0; kb < t.k; kb += 32) {
@@ -101,25 +121,31 @@ void Backend::multiply(const Tile &t, const void *w, size_t wbytes, int bits, co
             }
         }
     }
-    (void)wbytes;
 #endif
     ++calls;
 }
 
-Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p) : n(p.n), k(p.k) {
+Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend)
+    : n(p.n), k(p.k) {
     scales = read_array<float>(dir / (key + ".scale"), n);
     if (p.bias) {
         bias = read_array<float>(dir / (key + ".bias.f32"), n);
     }
     for (auto t : tiles(n, k)) {
-        blocks.push_back({t, read_array<uint8_t>(dir / tile_name(key, t), t.n * t.k / 2)});
+        Block b{t, next_block_id(), read_array<uint8_t>(dir / tile_name(key, t), t.n * t.k / 2)};
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4);
+#ifndef QWEN_CPU
+        b.bytes.clear();          // 常驻设备后释放 host 副本（容量保留，避免反复分配）
+        b.bytes.shrink_to_fit();
+#endif
+        blocks.push_back(std::move(b));
     }
 }
 std::vector<int32_t> Linear::integer(Backend &backend, const std::vector<int8_t> &x) const {
     require(x.size() == size_t(k), "linear input shape mismatch");
     std::vector<int32_t> y(n);
     for (auto &b : blocks) {
-        backend.multiply(b.tile, b.bytes.data(), b.bytes.size(), 4, x.data() + b.tile.col,
+        backend.multiply(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, x.data() + b.tile.col,
                          y.data() + b.tile.row);
     }
     return y;
@@ -139,12 +165,13 @@ Vec Linear::forward(Backend &backend, const Vec &x) const {
     return y;
 }
 
-Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size)
+Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, Backend &backend)
     : n(vocab_size), k(hidden_size) {
     require(table.size() == size_t(n) * k, "vocabulary table size mismatch");
     for (int i = 0; i < n; i += rows_per_tile) {
         Block b;
         b.tile = {i, 0, std::min(rows_per_tile, n - i), k};
+        b.id = next_block_id();
         b.scales.resize(b.tile.n);
         for (int r = 0; r < b.tile.n; ++r) {
             const uint16_t *row = table.data() + size_t(i + r) * k;
@@ -170,6 +197,11 @@ Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size)
                 }
             }
         }
+        backend.upload(b.id, b.tile, b.codes.data(), b.codes.size(), 8);
+#ifndef QWEN_CPU
+        b.codes.clear();
+        b.codes.shrink_to_fit();
+#endif
         blocks.push_back(std::move(b));
     }
 }
@@ -182,7 +214,7 @@ Vec Head::forward(Backend &backend, const Vec &x) const {
     }
     std::vector<int32_t> accum(n);
     for (auto &b : blocks) {
-        backend.multiply(b.tile, b.codes.data(), b.codes.size(), 8, q.data(),
+        backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), 8, q.data(),
                          accum.data() + b.tile.row);
     }
     Vec y(n);

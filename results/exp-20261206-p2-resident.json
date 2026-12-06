@@ -1,0 +1,41 @@
+{
+ "exp_id": "exp-20261206-p2-resident",
+ "date": "2026-12-06",
+ "change": "权常常驻：每个 tile 一个持久 context，加载时上传一次并释放 host 副本；run 只写 A、读 C",
+ "problems_fixed": [
+  "指针做键不安全（check 循环里 Linear 析构后堆地址复用）→ 改为每块权重独占自增 id",
+  "230 个 tile × 3 个设备缓冲 ≈ 700 fd，默认 1024 上限 → 程序启动时把软限抬到硬限(4096)",
+  "直接上传导致设备内存翻倍、撞上限 → 上传后释放 host 副本"
+ ],
+ "curve_seconds": {
+  "1": 1.919,
+  "2": 2.069,
+  "4": 2.206,
+  "8": 2.526,
+  "16": 3.145,
+  "32": 4.422
+ },
+ "fit": {
+  "base_ms_per_step": 38.7,
+  "ms_per_cached_position": 0.81,
+  "note": "步成本 = a + b·t，t 为已缓存位置数；attention 是 O(t) 标量实现"
+ },
+ "decode": {
+  "at_context_54": {
+   "ms_per_token": 80.4,
+   "tok_s": 12.4
+  },
+  "p1_previous": {
+   "ms_per_token": 134.5,
+   "tok_s": 7.43
+  },
+  "speedup": 1.67
+ },
+ "ttft_ms_36tok": 1919,
+ "rss_mib": 619,
+ "hwm_mib": 619,
+ "npu_load_pct": 6.2,
+ "npu_freq_mhz": 700,
+ "temp_c": 43.5,
+ "verdict": "权重常驻把每步固定成本从 ~100ms 降到 38.7ms；新的两个瓶颈：(1) attention 的 O(t) 标量循环（0.81ms/位，512 上下文会到 415ms/步）；(2) 206 次调用仍需 ~168µs/次（A 拷贝 + 两次 sync）。下一步 P3 批处理 prefill + P2.5 合并同步。"
+}
