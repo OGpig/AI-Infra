@@ -1,0 +1,398 @@
+{
+  "model": "qwen2.5-0.5b_w4a16.rkllm",
+  "pool": 295164824,
+  "weights": 169,
+  "auxiliary": 168,
+  "tensors": [
+    {
+      "tensor": "blk.0.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1821696013212204,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.0.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.15454916656017303,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.1.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.12671533226966858,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.1.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.1260681003332138,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.10.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15251334011554718,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.10.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.16631552577018738,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.11.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.17239508032798767,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.11.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.1990814507007599,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.12.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1510452777147293,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.12.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.16761188209056854,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.13.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.18459101021289825,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.13.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.2193155437707901,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.14.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15556351840496063,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.14.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.17693167924880981,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.15.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15409158170223236,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.15.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.15912628173828125,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.16.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1374669224023819,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.16.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.17473670840263367,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.17.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.16977210342884064,
+      "different_codes": 1,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.17.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.19782768189907074,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.18.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.16670969128608704,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.18.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.18885943293571472,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.19.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15720941126346588,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.19.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.18388937413692474,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.2.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.16015715897083282,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.2.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.1557481586933136,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.20.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15781521797180176,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.20.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.18386168777942657,
+      "different_codes": 1,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.21.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.14448121190071106,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.21.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.15966154634952545,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.22.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1511801928281784,
+      "different_codes": 0,
+      "different_scales": 1
+    },
+    {
+      "tensor": "blk.22.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.1780000776052475,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.23.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15566486120224,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.23.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.20172758400440216,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.3.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15863434970378876,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.3.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.16203245520591736,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.4.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1680397391319275,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.4.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.18624132871627808,
+      "different_codes": 1,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.5.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15056918561458588,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.5.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.1602717638015747,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.6.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1652180552482605,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.6.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.16640006005764008,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.7.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15846200287342072,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.7.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.17530415952205658,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.8.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.1822035163640976,
+      "different_codes": 0,
+      "different_scales": 2
+    },
+    {
+      "tensor": "blk.8.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.174858957529068,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.9.attn_q.weight",
+      "codes": 802816,
+      "scales": 6272,
+      "relative_l2": 0.15110209584236145,
+      "different_codes": 0,
+      "different_scales": 0
+    },
+    {
+      "tensor": "blk.9.attn_k.weight",
+      "codes": 114688,
+      "scales": 896,
+      "relative_l2": 0.18461090326309204,
+      "different_codes": 0,
+      "different_scales": 0
+    }
+  ],
+  "totals": {
+    "codes": 22020096,
+    "scales": 172032,
+    "different_codes": 3,
+    "different_scales": 3
+  }
+}
