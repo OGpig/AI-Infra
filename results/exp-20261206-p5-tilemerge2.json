@@ -1,0 +1,59 @@
+{
+ "exp_id": "exp-20261206-p5-tilemerge2",
+ "date": "2026-12-06",
+ "change": "max_rows 2048→8192（gate/up 由 3 块并为 1 块），重导 pkg8n；权重常驻后重测",
+ "calls_per_step": {
+  "before": 288,
+  "after": 192
+ },
+ "results": {
+  "288_calls": {
+   "steps_8": 2.527,
+   "steps_32": 4.347,
+   "ms_per_token": 75.8,
+   "tok_s": 12.4
+  },
+  "192_calls": {
+   "steps_8": 2.196,
+   "steps_32": 3.941,
+   "ms_per_token": 72.7,
+   "tok_s": 13.8
+  }
+ },
+ "phase_ms": {
+  "before": {
+   "norm": 0.32,
+   "qkv": 9.47,
+   "attn": 4.35,
+   "o_proj": 3.52,
+   "mlp": 35.51,
+   "head": 6.89
+  },
+  "after": {
+   "norm": 0.31,
+   "qkv": 10.38,
+   "attn": 4.33,
+   "o_proj": 3.97,
+   "mlp": 27.74,
+   "head": 6.86
+  }
+ },
+ "verdict": "P2 前同样的合并更慢（memcpy 主导）；常驻后转为正收益 −3.1ms。印证成本模型：少调用=少 70µs，字节不变。",
+ "npu_placement": {
+  "already_on_npu": [
+   "168 个线性投影（q/k/v/o/gate/up/down）",
+   "词表头 lm_head"
+  ],
+  "candidate_attention": {
+   "cost_if_moved": "672 次调用/步（14 头 × QK·PV × 24 层）× 70µs ≈ 47ms",
+   "cost_now_cpu": "约 0.1ms × 上下文长度（实测 t=176 时 17.6ms）",
+   "break_even_context": 470,
+   "decision": "短上下文不上 NPU；t>470 才划算"
+  },
+  "candidate_prefill_batch": {
+   "what": "prefill 用 M=32 一次算 32 个 token（现在逐 token，M=1）",
+   "expected": "TTFT 1.9s → <0.5s；NPU 占空比从 6% 提到 30%+",
+   "blocker": "A 的量化粒度只支持 per-layer；M=32 需要 fp16 A（type 7）或整批共享 scale"
+  }
+ }
+}
