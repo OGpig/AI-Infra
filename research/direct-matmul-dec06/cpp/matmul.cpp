@@ -215,6 +215,82 @@ std::vector<int32_t> Linear::integer(Backend &backend, const std::vector<int8_t>
     }
     return y;
 }
+Fused::Fused(const fs::path &dir, const std::vector<std::pair<std::string, Projection>> &parts,
+             Backend &backend) {
+    k = parts.front().second.k;
+    n = 0;
+    for (auto &pr : parts) {
+        require(pr.second.k == k, "fused parts must share K");
+        widths.push_back(pr.second.n);
+        n += pr.second.n;
+    }
+    std::vector<uint8_t> payload;
+    payload.reserve(size_t(n) * k / 2);
+    for (auto &pr : parts) {
+        const std::string &key = pr.first;
+        const Projection &p = pr.second;
+        auto s = read_array<float>(dir / (key + ".scale"), p.n);
+        scales.insert(scales.end(), s.begin(), s.end());
+        if (p.bias) {
+            auto b = read_array<float>(dir / (key + ".bias.f32"), p.n);
+            bias.insert(bias.end(), b.begin(), b.end());
+        } else {
+            bias.insert(bias.end(), size_t(p.n), 0.f);
+        }
+        // 载荷按 [nb][kb] 块序存放，沿 nb 拼接即等价于沿 N 拼接
+        auto raw = read_array<uint8_t>(dir / (key + ".0.0.w4"), size_t(p.n) * k / 2);
+        payload.insert(payload.end(), raw.begin(), raw.end());
+    }
+    size_t off = 0;
+    for (auto t : tiles(n, k)) {
+        Block b;
+        b.tile = t;
+        b.id = next_block_id();
+        b.bytes.assign(payload.begin() + off, payload.begin() + off + size_t(t.n) * k / 2);
+        off += size_t(t.n) * k / 2;
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, 1);
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, kBatch);
+        b.bytes.clear();
+        b.bytes.shrink_to_fit();
+        blocks.push_back(std::move(b));
+    }
+    require(off == payload.size(), "fused payload size mismatch");
+    acc.resize(size_t(kBatch) * n);
+}
+
+void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> &out) const {
+    require(m <= kBatch, "batch too large");
+    std::vector<float> row_scale(size_t(kBatch), 1.f);
+    std::vector<int8_t> q(size_t(kBatch) * k, 0);
+    for (int r = 0; r < m; ++r) {
+        const float *xr = x + size_t(r) * k;
+        float peak = 0;
+        for (int j = 0; j < k; ++j) {
+            peak = std::max(peak, std::abs(xr[j]));
+        }
+        const float s = peak == 0 ? 1.f : peak / 127.f;
+        row_scale[size_t(r)] = s;
+        int8_t *qr = q.data() + size_t(r) * k;
+        for (int j = 0; j < k; ++j) {
+            qr[j] = code(xr[j], s, 127);
+        }
+    }
+    // m==1（decode）用单行 context，避免把 1 个 token 按 kBatch 行计算
+    const int mm = (m == 1) ? 1 : kBatch;
+    std::fill(acc.begin(), acc.end(), 0);
+    for (auto &b : blocks) {
+        backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), mm, n, k);
+    }
+    out.assign(size_t(m) * n, 0.f);
+    for (int r = 0; r < m; ++r) {
+        const float s = row_scale[size_t(r)];
+        for (int i = 0; i < n; ++i) {
+            out[size_t(r) * n + i] = float(acc[size_t(r) * n + i]) * s * scales[size_t(i)] +
+                                     bias[size_t(i)];
+        }
+    }
+}
+
 void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) const {
     require(m <= kBatch, "batch too large");
     // A 侧只能 per-layer 量化，但 scale 不必共享：按行各自归一，NPU 出原始累加，

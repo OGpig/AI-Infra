@@ -78,6 +78,19 @@ P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用
 | 批大小 | **M=8**；M=32 会退化（A 只能 per-layer 量化，整批共用一个 scale） |
 | 已修 bug | 偏移重复（tile.row/col）、Up 输出越界、末块 last_state 取补零行、K 切块需行跨度 |
 
+### P8：五个候选项逐个实测（2026-12-06）
+
+| 选项 | 结果 | 数字 |
+|---|---|---|
+| ① attention 向量化 | ✅ 采用 | attn 410→254 ms/chunk；prefill 14.87→**12.88 ms/token**；decode **17.17 tok/s** |
+| ② 融合 qkv / gate+up | ❌ 负收益，回退 | prefill 13.15 ms/token，decode 15.76，RSS 932（拷贝与 tile 效率吃掉收益） |
+| ③ M=128 | ❌ 负收益，回退 | 12.01 ms/token 但 TTFT 794 ms（短 prompt 被 pad） |
+| ④ 流水线双缓冲 | ⏸ 未实施 | 需线程模型改造；先做"attention 按 head 多线程"更划算 |
+| ⑤ attention 搬 NPU | ❌ 成本模型否决 | 672 次/步×70µs≈47 ms，盈亏平衡 t≈470 |
+
+结论：**"减少调用"的空间已经基本吃完**（prefill 3 次/token），剩下的在 CPU 侧的 attention/SiLU，
+以及 NPU 与 CPU 的重叠（④）。
+
 ### P7 已完成：批大小从 8 提到 64（关键突破）
 
 **绕过"A 只能 per-layer 量化"**：NPU 只要求 A 侧有一个 scale，但**这个 scale 不必共享**——

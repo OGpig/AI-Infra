@@ -1,0 +1,64 @@
+{
+ "exp_id": "exp-20261206-p8-options-sweep",
+ "date": "2026-12-06",
+ "tried": [
+  {
+   "option": "① attention 向量化（fp32 KV 裸指针 + 手工 4 路）",
+   "result": "采用",
+   "attn_ms_per_chunk": {
+    "before": 410.5,
+    "after": 253.7
+   },
+   "prefill_ms_per_token": {
+    "before": 14.87,
+    "after": 12.88
+   },
+   "decode_tok_s": 17.17,
+   "ttft_ms": 611
+  },
+  {
+   "option": "② 融合 qkv / gate+up（一次调用算完）",
+   "result": "负收益，已回退",
+   "measured": {
+    "prefill_ms_per_token": 13.15,
+    "decode_tok_s": 15.76,
+    "rss_mib": 932
+   },
+   "why": "省下的调用(每层 8→6)被两处代价吃掉：逐块拷贝 m×9728 浮点（每层每chunk 2.5MB）、gateup 拆成 8192+1536 两个 tile 效率低"
+  },
+  {
+   "option": "③ M=128",
+   "result": "负收益，已回退",
+   "measured": {
+    "prefill_ms_per_token": 12.01,
+    "ttft_ms": 794,
+    "rss_mib": 979
+   },
+   "why": "36 token 的 prompt 被 pad 到 128 行，浪费 3.5 倍计算；批大小必须匹配实际长度"
+  },
+  {
+   "option": "④ 流水线双缓冲（CPU 与 NPU 重叠）",
+   "result": "未实施",
+   "design": "两块 A/C 交替 + 两个 context；CPU 算 attention/silu 时 NPU 跑下一块",
+   "why_deferred": "RKNN matmul 是同步 API，需改造线程模型与缓冲生命周期；先做更简单的“attention 按 head 多线程”（8 核，253ms 有望降到 70ms）"
+  },
+  {
+   "option": "⑤ attention 搬 NPU",
+   "result": "按成本模型否决",
+   "calc": "14 头 × QK/PV × 24 层 = 672 次/步 × 70µs ≈ 47ms（与 t 无关）；CPU 现为 0.1ms×t",
+   "break_even_t": 470
+  }
+ ],
+ "final": {
+  "ttft_ms": 611,
+  "decode_tok_s": 17.17,
+  "rss_mib": 884,
+  "temp_c": 43.5,
+  "prefill_ms_per_token": 12.88,
+  "rkllm": {
+   "ttft_ms": 193,
+   "decode_tok_s": 15.2,
+   "rss_mib": 741
+  }
+ }
+}

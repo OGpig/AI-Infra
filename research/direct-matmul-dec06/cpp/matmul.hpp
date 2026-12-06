@@ -29,6 +29,28 @@ class Backend {
                   const int8_t *x, int32_t *result, int m = 1, int n_total = 0, int k_total = 0);
     void drop_batches();   // 释放 m>1 的 context（prefill 用完立刻还内存）
 };
+// 融合线性层：把输入相同、K 相同的若干权重沿 N 拼接，一次 NPU 调用算完。
+// 不重导包——各张量的载荷本来就是 [nb][kb] 的 32 行块序，沿 nb 直接首尾相接即可。
+class Fused {
+    struct Block {
+        Tile tile;
+        uint32_t id;
+        std::vector<uint8_t> bytes;
+    };
+    int n, k;
+    std::vector<Block> blocks;
+    std::vector<int> widths;   // 各子张量输出宽度
+    Vec scales;                // 拼接后的逐行 scale
+    Vec bias;                  // 拼接后的 bias（无 bias 的段填 0）
+    mutable std::vector<int32_t> acc;
+
+  public:
+    Fused(const fs::path &dir, const std::vector<std::pair<std::string, Projection>> &parts,
+          Backend &backend);
+    void forward(Backend &backend, const float *x, int m, std::vector<float> &out) const;
+    int width() const { return n; }
+};
+
 class Linear {
     struct Block {
         Tile tile;

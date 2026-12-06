@@ -143,14 +143,32 @@ static void norm_rows(float *x, int m, const Vec &w, float eps) {
 
 static Vec attend_upto(const Vec &q, const Layer &layer, size_t upto) {
     Vec out(hidden), scores(upto);
+    const float inv = 1.f / std::sqrt(float(dim));
+    // FP32 KV 走裸指针快路径，让编译器按 NEON 4 宽向量化；INT8 KV 才回到逐元素反量化。
+    const bool f32kv = !layer.cache.empty() && !layer.cache[0].first.fp.empty();
     for (int h = 0; h < heads; ++h) {
         const int qoff = h * dim, koff = h / (heads / kv_heads) * dim;
-        for (size_t t = 0; t < upto; ++t) {
-            float dot = 0;
-            for (int d = 0; d < dim; ++d) {
-                dot += q[qoff + d] * layer.cache[t].first.at(koff + d);
+        const float *qp = q.data() + qoff;
+        if (f32kv) {
+            for (size_t t = 0; t < upto; ++t) {
+                const float *kp = layer.cache[t].first.fp.data() + koff;
+                float acc[4] = {0, 0, 0, 0};
+                for (int d = 0; d < dim; d += 4) {
+                    acc[0] += qp[d] * kp[d];
+                    acc[1] += qp[d + 1] * kp[d + 1];
+                    acc[2] += qp[d + 2] * kp[d + 2];
+                    acc[3] += qp[d + 3] * kp[d + 3];
+                }
+                scores[t] = (acc[0] + acc[1] + acc[2] + acc[3]) * inv;
             }
-            scores[t] = dot / std::sqrt(float(dim));
+        } else {
+            for (size_t t = 0; t < upto; ++t) {
+                float dot = 0;
+                for (int d = 0; d < dim; ++d) {
+                    dot += qp[d] * layer.cache[t].first.at(koff + d);
+                }
+                scores[t] = dot * inv;
+            }
         }
         const float peak = *std::max_element(scores.begin(), scores.end());
         float total = 0;
@@ -158,10 +176,22 @@ static Vec attend_upto(const Vec &q, const Layer &layer, size_t upto) {
             s = std::exp(s - peak);
             total += s;
         }
-        for (size_t t = 0; t < upto; ++t) {
-            const float prob = scores[t] / total;
-            for (int d = 0; d < dim; ++d) {
-                out[qoff + d] += prob * layer.cache[t].second.at(koff + d);
+        const float nrm = 1.f / total;
+        float *op = out.data() + qoff;
+        if (f32kv) {
+            for (size_t t = 0; t < upto; ++t) {
+                const float pr = scores[t] * nrm;
+                const float *vp = layer.cache[t].second.fp.data() + koff;
+                for (int d = 0; d < dim; ++d) {
+                    op[d] += pr * vp[d];
+                }
+            }
+        } else {
+            for (size_t t = 0; t < upto; ++t) {
+                const float pr = scores[t] * nrm;
+                for (int d = 0; d < dim; ++d) {
+                    op[d] += pr * layer.cache[t].second.at(koff + d);
+                }
             }
         }
     }
