@@ -4,6 +4,7 @@
 
 - [独立读取器与权重编解码器](rkllm_codec.py)：主程序只依赖 Python、NumPy 和开源 flatbuffers，不导入 RKLLM。
 - [每层实测及差异计数](w4-qk-results.json)、[合成测试](test_codec.py)、[与 SDK 元数据读取器交叉核验](check_sdk.py)、[实验命令](commands.md)。
+- [后续实验：从 HF 写出完整文件，与 SDK 导出逐字节比较](WHOLEFILE.md)。区分来自另一检查点的预编译方案和自行生成的权重。
 
 ## 1. GitHub 检索结果
 
