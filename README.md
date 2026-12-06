@@ -11,6 +11,14 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+> **当前主线（2026-12-06 起）：C++ 直连 NPU，不再依赖 `.rkllm`。**
+> HF 权重 → 自己的 INT4/INT8 量化 → `rknn_matmul`（`INT8×INT4`，即 W4A8）→ 自己的 KV/attention/解码。
+> 已完成：24 层数值正确（168 投影 / 304,128 个 int32 精确），板端可生成。
+> 现在的工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
+> 代码在 [`research/direct-matmul-dec06/cpp`](research/direct-matmul-dec06/cpp)，
+> 路线图见 [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md)，
+> 首轮实测见 [docs/exp-direct-matmul-review.md](docs/exp-direct-matmul-review.md)。
+
 ---
 
 ## 1. 三端架构
@@ -219,6 +227,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/exp-quant-methods.md](docs/exp-quant-methods.md) | **控制变量实验**：7 种 weight-only INT4 方法的 PPL 与板端指标（含非线性上界） | 判断"换量化方法值不值" |
 | [docs/npu-matmul-api.md](docs/npu-matmul-api.md) | **直接驱动 NPU**：rknn_matmul 的 11 种 dtype 组合（含 W4A8）、对齐/布局/量化约束、自建 runtime 路径 | 想绕开 rkllm 自己定义格式 |
 | [docs/exp-direct-matmul-review.md](docs/exp-direct-matmul-review.md) | **审阅+实测**：C++17 直连 NPU 的流程正确性、板端指标、瓶颈分解与修法 | 判断自建 runtime 现在能不能用 |
+| [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md) | **主线路线图**：P1–P5 优化项、验收口径、代码与同步约定 | 接手优化工作时先看 |
 
 ## 8. 约定速查
 

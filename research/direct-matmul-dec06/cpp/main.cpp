@@ -1,0 +1,139 @@
+#include "decoder.hpp"
+#include "tokenizer.hpp"
+#include <chrono>
+#include <iostream>
+#include <optional>
+#include <sstream>
+
+namespace qwen {
+struct Options {
+    bool raw = false, kv8 = false;
+    int steps = 4;
+    std::string prompt;
+    std::optional<std::vector<int>> override_ids;
+    fs::path output, dump;
+};
+static Options options(int argc, char **argv) {
+    Options o;
+    bool prompt = false;
+    for (int i = 3; i < argc; ++i) {
+        std::string flag = argv[i];
+        if (flag == "--raw") {
+            o.raw = true;
+            continue;
+        }
+        require(i + 1 < argc, "missing argument for " + flag);
+        std::string v = argv[++i];
+        if (flag == "--prompt") {
+            o.prompt = v;
+            prompt = true;
+        } else if (flag == "--steps") {
+            o.steps = std::stoi(v);
+            require(o.steps > 0, "steps must be positive");
+        } else if (flag == "--kv") {
+            require(v == "int8" || v == "fp32", "unknown KV type");
+            o.kv8 = v == "int8";
+        } else if (flag == "--out") {
+            o.output = v;
+        } else if (flag == "--dump") {
+            o.dump = v;
+        } else if (flag == "--ids") {
+            std::istringstream stream(v);
+            std::string part;
+            o.override_ids.emplace();
+            while (std::getline(stream, part, ',')) {
+                o.override_ids->push_back(std::stoi(part));
+            }
+        } else {
+            throw std::runtime_error("unknown option: " + flag);
+        }
+    }
+    require(!prompt || !o.override_ids, "choose --ids or --prompt, not both");
+    return o;
+}
+// NPY v1 output lets independent reference runners compare the entire vocabulary.
+static void dump_logits(fs::path prefix, int step, const Vec &row) {
+    std::string header =
+        "{'descr': '<f4', 'fortran_order': False, 'shape': (" + std::to_string(row.size()) + ",), }";
+    header.append((64 - (10 + header.size() + 1) % 64) % 64, ' ');
+    header += '\n';
+    std::ofstream f(prefix.string() + ".step" + std::to_string(step) + ".npy", std::ios::binary);
+    uint16_t n = header.size();
+    f.write("\x93NUMPY\x01\x00", 8).write(reinterpret_cast<char *>(&n), 2);
+    f.write(header.data(), header.size())
+        .write(reinterpret_cast<const char *>(row.data()), 4 * row.size());
+    f.close();
+    require(bool(f), "failed to write logits");
+}
+Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
+    if (cmd == "check") {
+        return check_projections(dir);
+    }
+    Tokenizer tok(dir);
+    if (cmd == "tokenize-batch") {
+        Json result = Json::array();
+        for (const auto &s : Json::parse(std::cin).get<std::vector<std::string>>()) {
+            auto ids = tok.encode(s, o.raw);
+            result.push_back({{"ids", ids}, {"decoded", tok.decode(ids)}});
+        }
+        return result;
+    }
+    auto ids = o.override_ids ? *o.override_ids : tok.encode(o.prompt, o.raw);
+    if (cmd == "tokenize") {
+        return {{"ids", ids}, {"decoded", tok.decode(ids)}};
+    }
+    require(cmd == "generate" && !ids.empty(), "unknown command or empty model input");
+    auto c = json_file(dir / "manifest.json");
+    Decoder model(dir, o.kv8);
+    Vec hidden_state;
+    std::vector<int> generated;
+    auto start = std::chrono::steady_clock::now();
+    for (int id : ids) {
+        hidden_state = model.step(id);
+    }
+    for (int i = 0; i < o.steps; ++i) {
+        auto row = model.logits(hidden_state);
+        if (!o.dump.empty()) {
+            dump_logits(o.dump, i, row);
+        }
+        int next = std::max_element(row.begin(), row.end()) - row.begin();
+        generated.push_back(next);
+        if (next == c.at("eos_token_id").get<int>() || i + 1 == o.steps) {
+            break;
+        }
+        hidden_state = model.step(next);
+    }
+    Json result = {
+        {"prompt_ids", ids},
+        {"generated", generated},
+        {"text", tok.decode(generated)},
+        {"tile_calls", model.calls()},
+        {"kv", o.kv8 ? "int8" : "fp32"},
+        {"kv_payload_bytes", model.cache_bytes()},
+        {"cached_positions", model.positions()},
+        {"seconds", std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()}};
+    if (!o.override_ids && !o.raw) {
+        result["prompt"] = o.prompt;
+    }
+    return result;
+}
+} // namespace qwen
+int main(int argc, char **argv) {
+    try {
+        qwen::require(argc >= 3,
+                      "usage: qwen-run generate|tokenize|tokenize-batch|check PACKAGE [--prompt TEXT | "
+                      "--ids 1,2] [--raw] [--steps N] [--kv fp32|int8] [--out JSON] [--dump PREFIX]");
+        auto opts = qwen::options(argc, argv);
+        auto result = qwen::run(argv[1], argv[2], opts).dump(2);
+        if (!opts.output.empty()) {
+            std::ofstream f(opts.output);
+            f << result << '\n';
+            f.close();
+            qwen::require(bool(f), "failed to write output");
+        }
+        std::cout << result << '\n';
+    } catch (const std::exception &e) {
+        std::cerr << e.what() << '\n';
+        return 1;
+    }
+}

@@ -217,3 +217,19 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 | `tools/eval_quant.py` | 迁移并升级为 `research/rkllm-codec/sim_eval.py` |
 
 保留：`rkllm_fmt.py`（目录解析）、`rkllm_map.py`（偏移定位/区段划分）、`rkllm_write.py`（整文件写出）。
+
+---
+
+## I. 主线切换到直连 NPU 并建立同步（2026-12-06 17:15）
+
+| ID | 时间 | 环境 | 命令 | 目的 | 结果 |
+|---|---|---|---|---|---|
+| T87 | 17:12 | WIN | `cp <worktree>/*.cpp *.hpp Makefile README commands.md` → `research/direct-matmul-dec06/cpp` | 源码入库（唯一事实源） | 16 个文件，约 50 KB |
+| T88 | 17:12 | WIN→VM | `bash scripts/sync/sync_direct_npu.sh push` | 仓库 → VM 同步 | 10 个源文件到位，相对路径与 repo 一致 |
+| T89 | 17:13 | VM | 同上 `build` | 交叉编译 | `qwen-run` 316 488 B / `qwen-board-cpu` 307 384 B / `qwen-export` 253 616 B，`-Werror` 通过 |
+| T90 | 17:14 | VM→BOARD | 同上 `deploy` | 二进制 + 权重包 | 板端 1.8 GB（pkg/pkg75 已存在则跳过） |
+| T91 | 17:15 | BOARD | 同上 `check` | 数值自检 + 生成 | `exact_values=304128`；生成 `你好，你叫什么人`，`seconds=6.04` |
+
+> 约定：repo 与 VM 使用同一相对路径 `research/direct-matmul-dec06/cpp`，
+> 因此 Makefile 里的 `../../../third_party/rknn/{include,lib}` 两端都能解析；
+> 权重包、`build-local/`、`*.npy` 不入库。

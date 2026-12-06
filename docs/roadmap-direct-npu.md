@@ -1,0 +1,86 @@
+# 主线路线图：C++ 直连 NPU 的调度与性能优化
+
+> 2026-12-06 起，项目主线从"用 rkllm 跑模型"切换为"**自己组织 HF → 量化 → NPU 执行**"。
+> rkllm 路线保留为**对照基线与格式参考**，不再作为交付路径。
+
+---
+
+## 0. 现状基线（已实测，见 exp-direct-matmul-review.md）
+
+| 指标 | 直连（当前） | rkllm W4A16（对照） | 差距 |
+|---|---:|---:|---:|
+| TTFT（~44 token prompt） | 6 727 ms | 193 ms（32 token） | 35× |
+| decode | 2.23 tok/s（447 ms/token） | 15.2 tok/s（65.8 ms） | 6.8× |
+| RSS | **457 MiB** | 740.6 MiB | 优 38% |
+| 温度 | 45.3 °C | 52.7 °C | 更低 |
+| 质量（同题文本） | 明显更差（激活 INT8 单 scale） | 通顺 | 需修 |
+
+已确认正确性：24 层数学逐项符合 Qwen2；168 投影 / **304,128 个 int32 与导出参考完全一致**；
+`info.type = RKNN_INT8_MM_INT4_TO_INT32` = 真 W4A8（rkllm 不暴露）。
+
+瓶颈已定位：**词表头在 CPU 上逐元素 bf16 点积 ≈ 单 token 的 55–75%**；权重每 tile 重拷 + 双 sync；
+prefill 逐 token（无批处理）。
+
+---
+
+## 1. 优化 backlog（按收益/成本排序，每项都有验收口径）
+
+| # | 阶段 | 做什么 | 验收（在同一 prompt 上） | 预估收益 |
+|---|---|---|---|---|
+| **P1** | 词表头上 NPU | `lm_head` 走同一个 `rknn_matmul`（N 分块 4096，≈37 次调用）；embedding 表转 fp16 或保留 bf16 但走 NEON dot | decode ≥ **5 tok/s**；生成文本与当前逐字节相同（贪心，同权重） | 447 → ~150 ms |
+| **P2** | 权重常驻 | 每个 (k,n) context 建好后只拷贝一次；run 时只 sync A/C | 单 token 的 `memcpy(B)` 归零（用 `strace -c` 或计数打点验证）；decode +10–15% | 20–40 ms/token |
+| **P3** | prefill 批处理 | `rknn_matmul_create_dynamic_shape`，M=32/64 跑 prompt | TTFT ≤ **1 s**（44 token）；首 token 与逐 token 版本一致 | 6.7 s → <1 s |
+| **P4** | 调用合并 | K 方向 tile 合并（K ≤ 10240 一次提交）；统计 `tile_calls` 从 288 降到 ≤200 | 相同输出；NPU 占空比 ≥15% | 降低 per-call 开销 |
+| **P5** | 量化质量 | 激活侧：通道平滑（SmoothQuant/AWQ）后再 INT8；或退回 FP16 激活（枚举 7/8 = W4A16） | 同题文本与 rkllm 可比；wikitext PPL ≤ 30 | 质量达标 |
+
+P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用"。
+
+---
+
+## 2. 度量口径（与既有实验一致，不另立标准）
+
+- **TTFT**：prompt 跑完并算出第一个 token 的时间。当前程序只报总秒数，
+  用 `tools/bench_external.py` 两点差分（steps=6 与 26）得到，
+  已确认两次都不触发 EOS（否则斜率无效——这是第一次测量踩过的坑）。
+- **decode tok/s**：`1 / 每 token 秒`，每 token 含 lm_head。
+- **RSS / HWM**：外部 20 ms 采样 `/proc/<pid>/status`。
+- **NPU**：`/sys/class/devfreq/27700000.npu/cur_freq` 与 `/sys/kernel/debug/rknpu/load`。
+- **质量**：同一 prompt 与 rkllm W4A16 并排看文本；量化对比用 wikitext PPL（research/rkllm-codec）。
+
+所有结果写 `results/`，每轮记录 commit + 参数（kv 精度、clip、steps）。
+
+---
+
+## 3. 代码与同步（唯一事实源）
+
+```
+repo  research/direct-matmul-dec06/cpp/        # 源码（唯一事实源，入库）
+VM    ${VM_DIR}/research/direct-matmul-dec06/  # 编译 + 权重包 pkg / pkg75
+BOARD ${BOARD_DIR}/research/direct-matmul-dec06/{cpp,pkg,pkg75}
+```
+
+```bash
+bash scripts/sync/sync_direct_npu.sh push     # 仓库 → VM 源码
+bash scripts/sync/sync_direct_npu.sh build    # VM make（qwen-run / qwen-board-cpu / qwen-export）
+bash scripts/sync/sync_direct_npu.sh deploy   # VM → 板端（二进制；包已存在则跳过，FORCE=1 重传）
+bash scripts/sync/sync_direct_npu.sh check    # 板端数值自检 + 一次生成
+bash scripts/sync/sync_direct_npu.sh all
+```
+
+约定：
+- 相对路径在 repo 与 VM 完全一致（`research/direct-matmul-dec06/cpp`），
+  Makefile 里的 `../../../third_party/rknn/{include,lib}` 在两端都能解析；
+- 权重包（各 ~380 MB）、`build-local/`、`*.npy` 不入库（见 `.gitignore`）；
+- 原始实现仍在分支 `experiment/qwen-direct-matmul-dec06`（提交 `7daaeb8`），**不回改该分支**；
+  主线修改只发生在 `main` 的这份拷贝上，需要时再合并回去。
+
+---
+
+## 4. 边界与风险
+
+| 风险 | 说明 | 应对 |
+|---|---|---|
+| M=1 的 GEMV 效率 | 字符串里有 `need kernel tile for M=%d`，小 M 可能被 pad | P3 用 M=32 批处理，顺带解决 |
+| 注意力仍在 CPU | O(t) 标量，长上下文会变主导 | 上下文 ≥512 时再评估是否上 NPU |
+| 质量与性能耦合 | 激活 INT8 省带宽但掉点 | P5 用平滑；不行就退回 FP16 激活 |
+| 单一模型结构 | 目前只支持 Qwen2.5-0.5B 单轮贪心 | 先不做通用化，等性能达标 |
