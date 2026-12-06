@@ -46,3 +46,38 @@ make -j2 all qwen-board-cpu
 | KV 有效负载 | 同样 35 个缓存位置，FP32 860,160 B，INT8 含尺度 228,480 B。 |
 
 [板端原始 JSON](evidence/)；以上是短提示的功能验证，不是质量或性能基准。板端同一后端仍依赖 Rockchip 的运行库和驱动。
+
+---
+
+## 附录：本仓库后续改动（2026-12-06，主线优化）
+
+原始实现来自分支 `experiment/qwen-direct-matmul-dec06`（提交 `7daaeb8`）。此后在本仓库 `main` 上做了
+调度与性能优化，**数值等价性每次都跑 `qwen-run check`（304,128 个 int32）验证**。
+
+### 新增命令行开关
+
+| 开关 | 取值 | 作用 |
+|---|---|---|
+| `--head` | `cpu` / `w4` / `w8` | 词表头实现：CPU BF16 点积 / NPU INT4 / NPU INT8（默认 w8） |
+| `--prefill` | `token` / `batch` | 逐 token 前向 / 批量前向（默认 batch，M=64） |
+| `--kv` | `fp32` / `int8` | KV 缓存精度（速度不变，int8 省内存） |
+| `QWEN_PROFILE=1` | 环境变量 | 打印分相位耗时（`[profile]` 与 `[prefill]`），不设则零开销 |
+
+### 结构性改动
+
+1. **权重常驻**：每个 tile 一个持久 context，加载时上传一次并释放 host 副本；`run` 只写 A、读 C。
+2. **批量 prefill**：`Decoder::prefill(ids)` 按 `kBatch=64` 整块前向；attention 按行做因果掩码，
+   KV 按块写入。**关键技巧**：A 侧只支持 per-layer 量化，但每行可各自归一化、CPU 侧按行乘回 scale
+   —— 数学上等价 per-row 量化，因此 M 可以做到 64。
+3. **词表头**：默认从包内预量化 tile（`head.<i>.w8` / `.scale`）加载；旧包没有这些文件时回退到运行时
+   从 `embedding.bf16` 量化。`embedding.bf16` 改为 **mmap 只读映射**。
+4. **qkv 融合**：`Fused` 类把 q/k/v 载荷按 nb 块序拼接，一次调用算完（N=1152）；实测耗时中性，
+   但每层调用数 8 → 6。
+5. **包格式**：新包 `pkg9`（571 MB = 权重 178 MB + 词表 272 MB + 预量化头 136 MB）。旧包仍可用，
+   只是启动时会重新量化词表（多 ~1.3 s）。
+
+### 度量与探针
+
+- 分相位：`QWEN_PROFILE=1`；成本模型：单次调用 ≈ **70 µs + 权重字节 × 0.09 µs/KB（≈11 GB/s）**。
+- 探针源码在 `probes/`（微基准、M 扫描、间隙/DVFS、动态 shape、FP16 激活），各自对应一条结论。
+- 外部采样用仓库根目录的 `tools/bench_external.py`（TTFT/decode/RSS/HWM/NPU 频率与负载/温度）。

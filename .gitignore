@@ -62,3 +62,20 @@ research/direct-matmul-dec06/cpp/build-local/
 research/direct-matmul-dec06/**/*.npy
 research/direct-matmul-dec06/pkg/
 research/direct-matmul-dec06/pkg75/
+
+# ---- 直连 NPU：构建产物与烧录包不入库 ----
+research/direct-matmul-dec06/cpp/qwen-run
+research/direct-matmul-dec06/cpp/qwen-cpu
+research/direct-matmul-dec06/cpp/qwen-fp16
+research/direct-matmul-dec06/cpp/qwen-export
+research/direct-matmul-dec06/cpp/qwen-board-cpu
+research/direct-matmul-dec06/cpp/mm_bench
+research/direct-matmul-dec06/cpp/mm_bench_m
+research/direct-matmul-dec06/cpp/mm_bench_gap
+research/direct-matmul-dec06/cpp/mm_probe_dyn
+research/direct-matmul-dec06/cpp/mm_probe_f16
+research/direct-matmul-dec06/cpp/probes/mm_bench
+research/direct-matmul-dec06/cpp/probes/mm_bench_m
+research/direct-matmul-dec06/cpp/probes/mm_bench_gap
+research/direct-matmul-dec06/cpp/probes/mm_probe_dyn3
+research/direct-matmul-dec06/cpp/probes/mm_probe_f16

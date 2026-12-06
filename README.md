@@ -13,8 +13,10 @@
 
 > **当前主线（2026-12-06 起）：C++ 直连 NPU，不再依赖 `.rkllm`。**
 > HF 权重 → 自己的 INT4/INT8 量化 → `rknn_matmul`（`INT8×INT4`，即 W4A8）→ 自己的 KV/attention/解码。
-> 已完成：24 层数值正确（168 投影 / 304,128 个 int32 精确），板端可生成。
-> 现在的工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
+> 已完成：24 层数值正确（168 投影 / 304,128 个 int32 精确），板端可生成；
+> 权重常驻 + 批量 prefill（M=64）+ 词表头上 NPU，当前 **TTFT 601–620 ms / decode 14.5–16.4 tok/s /
+> RSS 626 MiB**（对照 rkllm：193 ms / 15.2 tok/s / 741 MiB）。
+> 工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
 > 代码在 [`research/direct-matmul-dec06/cpp`](research/direct-matmul-dec06/cpp)，
 > 路线图见 [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md)，
 > 首轮实测见 [docs/exp-direct-matmul-review.md](docs/exp-direct-matmul-review.md)。
@@ -229,6 +231,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/exp-direct-matmul-review.md](docs/exp-direct-matmul-review.md) | **审阅+实测**：C++17 直连 NPU 的流程正确性、板端指标、瓶颈分解与修法 | 判断自建 runtime 现在能不能用 |
 | [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md) | **主线路线图**：P1–P6 优化项、验收口径、代码与同步约定 | 接手优化工作时先看 |
 | [docs/debugging-methodology.md](docs/debugging-methodology.md) | **调试方法论**：TTFT 慢 5 倍的定位全过程（斜率→相位→微基准→证伪→strace） | 遇到"为什么慢"时按这套走 |
+| [results/README.md](results/README.md) | **实验索引**：每个 JSON 的主题与关键数字（含被否决的方案） | 想知道"某个改动值不值" |
 
 ## 8. 约定速查
 

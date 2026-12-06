@@ -1,45 +1,34 @@
-# results/
+# 实验结果索引
 
-实测指标归档。**JSON / Markdown 入库**，日志类（`*.log`）不入库。
+命名：`exp-YYYYMMDD-<主题>.json`。每个文件都含"改了什么 / 前后数字 / 结论"，可直接复算。
 
-## 文件命名
+## 直连 NPU 主线（HF → 自己的量化 → rknn_matmul）
 
-```
-<exp-id>_<metric>.json      例: exp-20261206-smoke_latency.json
-<exp-id>_report.md          例: exp-20261206-smoke_report.md
-```
+| 文件 | 主题 | 关键数字 |
+|---|---|---|
+| `exp-20261206-p1-headnpu.json` | 词表头上 NPU（CPU bf16 点积 → INT8×INT8） | decode 2.52 → **7.43 tok/s**；RSS 457 → 593 MiB |
+| `exp-20261206-p2-resident.json` | 权重常驻（每 tile 一个 context，上传后释放 host 副本） | 每步固定成本 ~100 → **38.7 ms**；decode 7.43 → 12.4 |
+| `exp-20261206-p2b-profile.json` | 微基准 + 分相位 | 单次调用 = 70 µs + 字节/11 GB/s；mlp 占 59% |
+| `exp-20261206-p4-tilemerge.json` | N 方向 tile 合并（288→192 调用） | **负收益**（P2 前 memcpy 主导）；K=4864 单 tile 被 NPU 拒绝 |
+| `exp-20261206-p5-tilemerge2.json` | 同上，P2 后重测 | **转正**：75.8 → 72.7 ms/token；mlp 35.5 → 27.7 ms |
+| `exp-20261206-mbatch-probe.json` | M>1 探针 | 896×4864：M=1 272 µs → M=32 **17.1 µs/token（15.9×）** |
+| `exp-20261206-p6-batch-prefill.json` | 批量 prefill（M=8） | TTFT 1725 → **683 ms**；decode 16.5（首超 rkllm 15.2） |
+| `exp-20261206-p7-batch-scale.json` | 按行归一绕过 per-layer 限制 | 调用/token 24 → **3**；prefill 15.5 → 14.87 ms/token |
+| `exp-20261206-p8-options-sweep.json` | 五个候选逐个实测 | attention 向量化 ✅（attn −40%）；融合 ❌；M=128 ❌；双缓冲 ⏸；attention 上 NPU ❌（t>470 才划算） |
+| `exp-20261206-p9-startup-mem.json` | 词表头预量化入包 + embedding mmap | 启动 5.49 → **4.19 s**；RSS 884 → **626 MiB** |
+| `exp-20261206-p10-fuse-qkv.json` | qkv 融合验证 | 输出逐字一致；耗时**中性**；每层调用 8 → 6 |
+| `exp-20261206-bottleneck-response.json` | 瓶颈清单 16/17 逐条核对 | 见文档 `docs/roadmap-direct-npu.md` 附录 |
 
-## 指标 JSON 建议结构
+## 量化工具体系（research/rkllm-codec）
 
-```json
-{
-  "exp_id": "exp-20261206-smoke",
-  "date": "2026-12-06",
-  "board": "TL3576-MiniEVM / RK3576",
-  "model": "n/a",
-  "precision": "n/a",
-  "runs": 100,
-  "metrics": {
-    "latency_ms_mean": 179.5,
-    "latency_ms_p50": 0,
-    "latency_ms_p99": 0,
-    "throughput_fps": 0,
-    "npu_util_pct": 0
-  },
-  "notes": "hello_env CPU 计时循环，非推理指标，仅作链路基线"
-}
-```
+| 文件 | 主题 | 关键数字 |
+|---|---|---|
+| `exp-20261206-own-quant.json` | 自研 int4 + 逐字节复现厂商产物 | rel-L2 11.4%，cos 0.9934；SHA 与厂商一致 |
+| `exp-20261206-own-quant-ppl_g128.json` | PPL 基准 | FP32 22.11 → 29.21（+32.2%） |
+| `exp-20261206-quant-methods.json` | 7 种 weight-only INT4 方法（控制变量） | mse 29.21 最优；lloyd 上界 28.83；pct99 崩溃；部署成本三者相同 |
 
-## 当前记录
+## 早期基线（rkllm 路线，保留作对照）
 
-| exp-id | 日期 | 内容 | 结论 |
-|---|---|---|---|
-| exp-20261206-smoke | 2026-12-06 | 三端链路冒烟测试 | 通过，20 M 次循环 179.5 ms（CPU 基线，非推理） |
-| exp-20261206-qwen05b | 2026-12-06 | Qwen2.5-0.5B 三档量化 + 板端推理 | W4A16 587 MiB / 17.3 tok/s；FP16 余量仅 40 MiB |
-
-## 归档流程
-
-```bash
-# [WIN] 从板端拉回 results/ 与 logs/
-bash scripts/sync/fetch_results.sh
-```
+`qwen05b_{fp16,w8a8,w4a16}_p{1_short,2_part,3_long}.json`：三档模型在三种 prompt 长度上的
+TTFT / prefill / decode / RSS / HWM。对照值：w4a16 decode 15.2 tok/s、RSS 741 MiB、TTFT 193 ms。
+`exp-20261206-qwen05b_conversion.json`、`exp-20261206-smoke_latency.json`：转换与冒烟记录。

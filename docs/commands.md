@@ -233,3 +233,29 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 > 约定：repo 与 VM 使用同一相对路径 `research/direct-matmul-dec06/cpp`，
 > 因此 Makefile 里的 `../../../third_party/rknn/{include,lib}` 两端都能解析；
 > 权重包、`build-local/`、`*.npy` 不入库。
+
+---
+
+## J. 直连 NPU 优化（2026-12-06 17:40–19:30，P1–P10）
+
+主线：HF → 自己的 INT4/INT8 量化 → `rknn_matmul`（INT8×INT4 = W4A8）→ 自建 KV/attention/解码，不用 `.rkllm`。
+全部改动的度量口径见 [debugging-methodology.md](debugging-methodology.md)；结果索引见 `results/README.md`。
+
+| 阶段 | 动作 | 验收/结果 |
+|---|---|---|
+| P0 | 源码入库 + `scripts/sync/sync_direct_npu.sh`（push/build/deploy/check） | 11 个源文件 repo↔VM sha 一致 |
+| P1 | 词表头从 CPU bf16 点积改为 NPU INT8×INT8（N 分 4096，38 次调用） | decode 2.52 → **7.43 tok/s**；RSS +136 MiB |
+| P2 | 每 tile 一个持久 context，权重上传一次后释放 host 副本 | 每步固定成本 **38.7 ms**；decode 12.4 |
+| — | 修 4 个坑：指针做键串号、设备缓冲耗尽 fd(1024)、上传后未释放 host 副本、A 按无符号读 | check 恢复 304,128 精确 |
+| P4 | `max_rows` 2048→8192 合并 gate/up tile（288→192 调用） | P2 前负收益、P2 后**转正**（72.7 ms/token） |
+| P6 | `Decoder::prefill` 批量前向（M=8 起步） | TTFT 1725 → 683 ms |
+| P7 | 按行归一 + 输出侧回乘，绕过"A 只能 per-layer 量化"；M=8→64 | 调用/token 24 → **3**；prefill 14.87 ms/token |
+| P8 | 五个候选项实测：attention 向量化 / 融合 / M=128 / 双缓冲 / attention 上 NPU | 只有 attention 向量化有效（attn −40%）；其余否决，理由见 results |
+| P9 | 导出时预量化词表头入包（`head.*.w8`）+ embedding mmap | 启动 5.49 → **4.19 s**；RSS 884 → **626 MiB** |
+| P10 | qkv 融合（`Fused`，N=1152 单 tile） | 输出逐字一致；耗时**中性**；每层调用 8 → 6 |
+
+关键数字（最终）：TTFT **601–620 ms**、decode **14.5–16.4 tok/s**（rkllm 15.2）、RSS **626 MiB**（rkllm 741）、
+启动 4.19 s、温度 43.5 °C。
+
+调试工具沉淀：`QWEN_PROFILE=1` 分相位、`probes/` 五个微基准、`tools/bench_external.py` 外部采样、
+`qwen-run check` 数值自检。
