@@ -216,6 +216,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/rkllm-format.md](docs/rkllm-format.md) | **.rkllm 字节格式规格**：目录/类型号/数据区布局/16×32 分块重排/FP16 全量复现验证 | 想自己打包模型、核对词表与权重落位 |
 | [docs/exp-own-quant.md](docs/exp-own-quant.md) | 自研转换与量化：fp16 写出器 SHA 一致、自研 int4 + PPL 评估、平滑变换证据 | 想自己改权重/换量化算法 |
 | [research/rkllm-codec/TUNING.md](research/rkllm-codec/TUNING.md) | **可插拔量化**：五层可改点、policy 用法、PPL 消融、硬限制 | 想换量化算法并出可上板模型 |
+| [docs/exp-quant-methods.md](docs/exp-quant-methods.md) | **控制变量实验**：7 种 weight-only INT4 方法的 PPL 与板端指标（含非线性上界） | 判断"换量化方法值不值" |
 
 ## 8. 约定速查
 

@@ -1,0 +1,98 @@
+{
+ "exp_id": "exp-20261206-quant-methods",
+ "date": "2026-12-06",
+ "control": {
+  "container": "rkllm 1.1.4 / plan_w4a16",
+  "bits": 4,
+  "group": 128,
+  "layout": "tile[N/16,K/32,16,32]+nibble lo/hi",
+  "activations": "FP16 (weight-only)",
+  "file_bytes": 615803828
+ },
+ "quality": {
+  "dataset": "wikitext test 2x128 token",
+  "ppl_fp32": 22.1051,
+  "variants": [
+   {
+    "name": "vendor_w4a16(=our baseline)",
+    "deployable": true,
+    "ppl": 31.0336,
+    "delta_pct": 40.36
+   },
+   {
+    "name": "pct99.9",
+    "deployable": true,
+    "ppl": 34.8144,
+    "delta_pct": 57.49
+   },
+   {
+    "name": "pct99.0",
+    "deployable": true,
+    "ppl": 184905.59,
+    "delta_pct": 836382.0,
+    "note": "崩溃"
+   },
+   {
+    "name": "gptq(g128 block-diag H)",
+    "deployable": true,
+    "ppl": 30.6369,
+    "delta_pct": 38.6
+   },
+   {
+    "name": "awq(a=0.5)+mse",
+    "deployable": true,
+    "ppl": 30.2345,
+    "delta_pct": 36.78
+   },
+   {
+    "name": "mse_clip",
+    "deployable": true,
+    "ppl": 29.2132,
+    "delta_pct": 32.16
+   },
+   {
+    "name": "lloyd_max_16(非线性上界)",
+    "deployable": false,
+    "ppl": 28.8317,
+    "delta_pct": 30.43
+   }
+  ]
+ },
+ "deployment": {
+  "board": "RK3576 / 1954MB",
+  "prompt_tokens": 32,
+  "max_new_tokens": 64,
+  "runs": [
+   {
+    "model": "vendor_w4a16",
+    "ttft_ms": 193.2,
+    "prefill_tok_s": 165.6,
+    "decode_tok_s": 15.2,
+    "inter_p50_ms": 66.04,
+    "inter_p99_ms": 68.72,
+    "rss_mib": 740.6,
+    "hwm_mib": 981.4
+   },
+   {
+    "model": "own_w4_mse",
+    "ttft_ms": 190.7,
+    "prefill_tok_s": 167.8,
+    "decode_tok_s": 15.4,
+    "inter_p50_ms": 65.4,
+    "inter_p99_ms": 69.01,
+    "rss_mib": 740.7,
+    "hwm_mib": 981.5
+   },
+   {
+    "model": "own_w4_gptq",
+    "ttft_ms": 174.9,
+    "prefill_tok_s": 182.9,
+    "decode_tok_s": 15.2,
+    "inter_p50_ms": 66.51,
+    "inter_p99_ms": 68.84,
+    "rss_mib": 740.7,
+    "hwm_mib": 981.4
+   }
+  ]
+ }
+}

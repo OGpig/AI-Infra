@@ -1,0 +1,1 @@
+{ "default": "pct", "rules": [ { "match": ".", "strategy": "pct", "pct": 99.0 } ] }

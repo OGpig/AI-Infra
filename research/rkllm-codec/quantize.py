@@ -26,6 +26,7 @@ class QuantCtx:
     strategy: str = "baseline"                 # baseline|mse|awq|gptq
     alpha: float = 0.5                         # awq 平滑指数
     grid: Sequence[float] = (0.5, 1.0, 0.05)    # mse 裁剪搜索区间 (lo, hi, step)
+    pct: float = 99.9                          # pct 策略的百分位裁剪
     smooth: Optional[np.ndarray] = None        # awq 的逐输入通道系数（乘到权重上）
     act_absmax: Optional[np.ndarray] = None    # 校准：逐输入通道 |x| 最大值
     hess_groups: Optional[np.ndarray] = None   # 校准：每组 H = X^T X，形状 [K//128, 128, 128]
@@ -35,6 +36,12 @@ class QuantCtx:
 # ---------------------------------------------------------------- W4A16
 def _scales_absmax(xg):
     return np.max(np.abs(xg), axis=2) / np.float32(7)
+
+
+def _scales_pct(xg, pct):
+    """按 |x| 的分位数定尺度（抗离群），再交给统一舍入。"""
+    q = np.percentile(np.abs(xg), pct, axis=2)
+    return np.maximum(q / np.float32(7), np.float32(1e-12))
 
 
 def _mse_clip(xg, grid):
@@ -71,6 +78,8 @@ def quantize_w4(x, ctx: QuantCtx):
         scales = _scales_absmax(xg)
     elif ctx.strategy == "mse":
         scales = _mse_clip(xg, ctx.grid)
+    elif ctx.strategy == "pct":
+        scales = _scales_pct(xg, ctx.pct)
     elif ctx.strategy == "gptq":
         if ctx.hess_groups is None:
             raise ValueError("gptq 需要 hess_groups：%s" % (ctx.name,))

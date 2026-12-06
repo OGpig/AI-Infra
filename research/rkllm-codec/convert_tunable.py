@@ -212,6 +212,7 @@ def main():
                         ctx = QuantCtx(name=key, strategy=rule["strategy"],
                                        alpha=float(rule.get("alpha", 0.5)),
                                        grid=tuple(rule.get("grid", (0.5, 1.0, 0.05))),
+                                       pct=float(rule.get("pct", 99.9)),
                                        smooth=smooth.get((layer, g)) if g else None,
                                        act_absmax=stats.get("absmax|" + module_of(key)),
                                        hess_groups=stats.get("hess|" + module_of(key)))
