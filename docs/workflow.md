@@ -111,9 +111,23 @@ bash scripts/board/remote_run.sh "cat /sys/kernel/debug/rknpu/version; df -h /us
 
 ## 5. Git 与 GitHub
 
-- 远端：`https://github.com/OGpig/AI-Infra`（主分支 `main`）
+- 远端：`git@github.com:OGpig/AI-Infra.git`（**SSH**，不是 HTTPS）
+- 主分支：`main`
 - 身份：`OGpig <3170756265@qq.com>`（已全局配置）
 - commit 信息：`<type>(<scope>): <subject>`
+
+> **网络说明**：本机对 `github.com:443` 的 HTTPS CONNECT 被代理返回 `502`，HTTPS 推送不可用。
+> 已在 `~/.ssh/config` 配置 GitHub 官方 SSH 443 通道，`git` 走 SSH 即可正常 fetch/push：
+>
+> ```
+> Host github.com
+>     HostName ssh.github.com
+>     Port 443
+>     User git
+> ```
+>
+> 校验：`ssh -T git@github.com` → `Hi OGpig! You've successfully authenticated...`
+
 
 | type | 用途 |
 |---|---|

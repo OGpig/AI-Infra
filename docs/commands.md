@@ -93,8 +93,12 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 |---|---|---|---|---|---|
 | T27 | 09:02 | WIN | 编辑 `~/.ssh/config`，新增 `Host vm-ai` | 统一 VM 登录别名 | `ssh vm-ai` 可用（`vm-ai-ok`） |
 | T28 | 09:03 | WIN | `ssh -o BatchMode=yes vm-ai "hostname"; ssh -o BatchMode=yes rk3576 "hostname"` | 双别名复验 | `tronlong-virtual-machine` / `RK3576-Tronlong` |
-| T29 | 09:06 | WIN | `git init; git remote add origin https://github.com/OGpig/AI-Infra` | 建仓库并挂远端 | 见仓库 `README` |
-| T30 | 09:07 | WIN | `git add -A; git commit -m "chore(env): 统一三端环境口径与目录结构"; git push -u origin main` | 首次提交推送 | 远端 main 可见 |
+| T29 | 09:06 | WIN | `git init; git config core.autocrlf false; git add -A; git commit -m "chore(env): …"` | 建仓库 + 首次提交 | commit `ccbfb1c`，21 个文件；`.gitattributes` 强制 LF |
+| T30 | 09:08 | WIN | `git push -u origin main`（origin=https://github.com/…） | HTTPS 推送 | **失败** `CONNECT tunnel failed, response 502`（代理拦截 github.com:443） |
+| T31 | 09:09 | WIN | `ssh -T -p 443 git@ssh.github.com` | 验证 SSH 443 通道 | `Hi OGpig! You've successfully authenticated` |
+| T32 | 09:09 | WIN | `~/.ssh/config` 增加 `Host github.com → ssh.github.com:443`；`git remote set-url origin git@github.com:OGpig/AI-Infra.git` | 改走 SSH | `ssh -T git@github.com` 通过 |
+| T33 | 09:10 | WIN | `git push -u origin main` | 推送 | `* [new branch] main -> main`，已跟踪 |
+| T34 | 09:10 | WIN | `curl https://api.github.com/repos/OGpig/AI-Infra/commits?per_page=1` | 远端核对 | commit `ccbfb1ca54e…`，根目录 `.gitattributes/.gitignore/README.md/assets/docs/models/results/scripts/src` 全部就位 |
 
 ---
 

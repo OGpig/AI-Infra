@@ -128,6 +128,7 @@ RKNPU driver: v0.9.8
 | ssh / scp / tar | `/usr/bin/` | OpenSSH / GNU tar |
 | Python（含 paramiko） | `C:/Users/ADMIN/AppData/Local/Programs/Python/Python312/python.exe` | 3.12.10，paramiko 5.1.0（仅用于首次密码登录） |
 | 缺失 | `rsync` | — 故同步用 tar-over-ssh |
+| Git 远端 | `git@github.com:OGpig/AI-Infra.git` | 走 **SSH 443**：`~/.ssh/config` 中 `Host github.com → ssh.github.com:443`。**HTTPS 推送被代理 502，勿改回** |
 
 ---
 
