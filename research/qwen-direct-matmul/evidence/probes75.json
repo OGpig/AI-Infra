@@ -1,0 +1,6 @@
+{
+  "one_hot_columns": 9,
+  "exact_projections": 168,
+  "exact_dense_values": 304128,
+  "tile_calls": 297
+}
