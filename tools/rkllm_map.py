@@ -9,6 +9,7 @@ tools/rkllm_map.py —— 为 .rkllm 里每个 2-D 权重定位真实载荷偏�
 用法（VM）:
     python tools/rkllm_map.py fp16  <x.rkllm> [--json out.json]
     python tools/rkllm_map.py order <x.rkllm>     # 只打印权重区内的落位顺序
+    python tools/rkllm_map.py layout <x.rkllm>    # 打印区段划分（合并自原 probe）
 """
 import json
 import math
@@ -66,9 +67,29 @@ def tile_bytes(u16, k_chunk=4096):
     return bytes(out)
 
 
+def cmd_layout(path):
+    """打印区段划分（原 rkllm_probe.py layout 子命令，已合并到此）。"""
+    from rkllm_fmt import parse
+    info = parse(path)
+    recs = info["records"]
+    f32 = [r for r in recs if r["type"] == 0]
+    emb = [r for r in recs if r["name"] == "token_embd.weight"][0]
+    one_d = sum(math.prod(r["dims"]) * 4 for r in f32)
+    print(f"文件         {path}")
+    print(f"  大小       {info['bytes']:,}   数据基址 {info['data_base']:,}")
+    print(f"  emb(rel)   {emb['rel']:,} .. {emb['rel'] + math.prod(emb['dims']) * 2:,}"
+          f"  ({math.prod(emb['dims']) * 2:,} B)")
+    e = emb['rel'] + math.prod(emb['dims']) * 2
+    print(f"  1-D(rel)   {e:,} .. {e + one_d:,}  ({len(f32)} 个, {one_d:,} B)")
+    w = emb['rel'] + math.prod(emb['dims']) * 2 + one_d
+    print(f"  权重区(rel) {w:,} .. {info['bytes'] - info['data_base']:,}   （= abs {info['data_base'] + w:,} .. {info['bytes']:,}）")
+
+
 def main():
     mode = sys.argv[1]
     path = sys.argv[2]
+    if mode == "layout":
+        return cmd_layout(path)
     out_json = None
     if "--json" in sys.argv:
         out_json = sys.argv[sys.argv.index("--json") + 1]

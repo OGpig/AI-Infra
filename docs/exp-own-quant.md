@@ -7,6 +7,11 @@
   ② 用**自己的量化算法**量化权重，同样在板端跑起来，并给出可量化的质量指标。
 
 > 前置：容器格式见 [rkllm-format.md](rkllm-format.md)；量化原理见 [quantization.md](quantization.md)。
+>
+> **注意**：本文记录的是"先打通链路"的阶段成果。其中的自研量化/评估脚本
+> （原 `tools/rkllm_quant.py`、`tools/eval_quant.py`）已迁移并升级为
+> [research/rkllm-codec](../research/rkllm-codec/) 下的 `quantize.py` / `sim_eval.py`；
+> 下文命令保留原样以对应当时的实验记录。
 
 ---
 
@@ -67,7 +72,7 @@
 
 ### 2.1 算法
 
-`tools/rkllm_quant.py`：分组对称仿射量化 + 裁剪搜索
+`research/rkllm-codec/quantize.py`（原 `tools/rkllm_quant.py`）：分组对称仿射量化 + 裁剪搜索
 
 ```
 s_g = α_g · max|x_g| / 7            (4bit)
@@ -183,5 +188,5 @@ sh /userdata/ai-infra/scripts/run_qwen_bench.sh   # 或单条 llm_bench
 | `results/exp-20261206-own-quant.json` | 168 个张量的逐张量误差明细（rmse / rel_l2 / cos） |
 | `results/exp-20261206-own-quant-ppl_g128.json` | PPL 评估结果与每层误差 |
 | `tools/rkllm_write.py` | 自研写出器（可复现 fp16 容器） |
-| `tools/rkllm_quant.py` | 自研量化器（分组 + 裁剪搜索） |
-| `tools/eval_quant.py` | PPL 评估（量化质量的客观尺子） |
+| `research/rkllm-codec/quantize.py` | 自研量化器（baseline/mse/awq/gptq） |
+| `research/rkllm-codec/sim_eval.py` | PPL 评估（量化质量的客观尺子） |

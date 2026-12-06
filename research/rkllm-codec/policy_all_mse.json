@@ -1,0 +1,1 @@
+{ "default": "mse", "rules": [ { "match": ".", "strategy": "mse", "grid": [0.5, 1.0, 0.05] } ] }

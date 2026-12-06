@@ -151,7 +151,9 @@ pyarrow 读出: 4358 行，列 ['text']
 > 所以"没有 token_embd"只对算子表成立；目录里 `token_embd.weight` 明确存在。
 > 下面 679/504/记录大小等数字描述的是算子表，不是存储目录。
 
-用 `tools/rkllm_dump.py` 扫描三档文件（扫描器只看明文张量名，不依赖闭源解析）：
+> 原 `tools/rkllm_dump.py` 已删除：它扫的是运行时算子表的明文名，不是存储目录，
+> 结论在下方"重要更正"里已校正。目录请用 `tools/rkllm_fmt.py`。
+> 下表的 679/504/记录大小等数字仍成立，但描述对象是**算子表**。
 
 ```
 头部: magic = 0x36b3eeda   version = 3
@@ -204,9 +206,8 @@ pyarrow 读出: 4358 行，列 ['text']
 
 ```bash
 # 扫描任意 .rkllm 的张量表（纯标准库，VM/板端均可跑）
-python3 tools/rkllm_dump.py models/qwen2.5-0.5b_w4a16.rkllm
-python3 tools/rkllm_dump.py models/qwen2.5-0.5b_w4a16.rkllm --list        # 逐层张量
-python3 tools/rkllm_dump.py models/qwen2.5-0.5b_w4a16.rkllm --json /tmp/x.json
+python3 tools/rkllm_fmt.py models/qwen2.5-0.5b_w4a16.rkllm     # 291 条目录 + 类型号
+python3 tools/rkllm_map.py layout models/qwen2.5-0.5b_w4a16.rkllm   # 区段划分
 ```
 
 输出字段：头部 magic/version、名字条目数、唯一张量数、名字区跨度、平均记录大小、按种类统计、逐层清单。

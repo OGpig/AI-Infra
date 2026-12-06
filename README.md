@@ -74,15 +74,16 @@ AI-Infra/
 │       ├── remote_run.sh        # [WIN] 在板上执行任意命令
 │       ├── run_smoke.sh         # [BOARD] 冒烟测试
 │       └── run_infer.sh         # [BOARD] 推理入口（模板）
-├── tools/
+├── tools/                       # 容器格式工具（3 个；其余已合并或迁至 research/）
 │   ├── rkllm_fmt.py             # 解析头部/元数据/291 条目录（XOR 解名、类型号、dims）
-│   ├── rkllm_map.py             # 内容检索定位每个权重的真实载荷偏移
-│   ├── rkllm_probe.py           # 验证 16×32 分块重排 / 打印区段划分
-│   ├── rkllm_rebuild.py         # 从 HF 重建 FP16 数据区并逐字节校验
-│   ├── rkllm_write.py           # 自研写出器：生成可加载的完整 .rkllm（fp16，SHA 一致）
-│   ├── rkllm_quant.py           # 自研量化：分组对称 int4/int8 + MSE 裁剪搜索
-│   ├── eval_quant.py            # 量化质量：wikitext 上的 PPL 对比
-│   └── rkllm_dump.py            # 扫运行时算子表（679 个唯一张量名）
+│   ├── rkllm_map.py             # 内容检索定位权重偏移；layout 打印区段划分
+│   └── rkllm_write.py           # 从 HF 写出完整 fp16 .rkllm（SHA 与厂商一致）
+├── research/rkllm-codec/        # 可插拔量化：HF → .rkllm，量化算法可替换
+│   ├── quantize.py              # baseline|mse|awq|gptq（量化与打包分离）
+│   ├── calib.py                 # 逐通道 |x| 与分组 X^T X（AWQ/GPTQ 用）
+│   ├── convert_tunable.py       # 主程序：按 policy 逐张量选策略写整文件
+│   ├── sim_eval.py              # 不上板先看 PPL
+│   └── run_pipeline.sh          # 一键：自检 → 生成 → 校验 → PPL
 ├── third_party/rkllm/           # RKLLM C API 头文件 + aarch64 运行库（.so 不入库）
 ├── models/                      # .onnx / .rknn / .rkllm（大文件不入库，见 .gitignore）
 ├── build/out/bin/               # 编译产物（VM 交叉编译 → 取回 WIN）
@@ -214,6 +215,7 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/rkllm-internals.md](docs/rkllm-internals.md) | RKLLM 内部：可读源码边界、量化器还原、ggml 血缘、优化空间 | 想调量化参数/换校准集/读懂运行时 |
 | [docs/rkllm-format.md](docs/rkllm-format.md) | **.rkllm 字节格式规格**：目录/类型号/数据区布局/16×32 分块重排/FP16 全量复现验证 | 想自己打包模型、核对词表与权重落位 |
 | [docs/exp-own-quant.md](docs/exp-own-quant.md) | 自研转换与量化：fp16 写出器 SHA 一致、自研 int4 + PPL 评估、平滑变换证据 | 想自己改权重/换量化算法 |
+| [research/rkllm-codec/TUNING.md](research/rkllm-codec/TUNING.md) | **可插拔量化**：五层可改点、policy 用法、PPL 消融、硬限制 | 想换量化算法并出可上板模型 |
 
 ## 8. 约定速查
 

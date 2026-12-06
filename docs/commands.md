@@ -200,3 +200,20 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 | T84 | 12:32 | VM | `tools/eval_quant.py --group 128` | PPL | 22.11 → **29.21（+32.2%）** |
 | T85 | 12:35 | VM | `--group 64 / 32 / --no-clip` | 消融 | g64 +23.3%、g32 +23.3%、g128 纯 RTN +40.4% |
 | T86 | 12:37 | VM | 对比厂商 1-D 张量与 HF 比值 | 查差距根因 | 比值 0.55–1.81、std 0.12–0.19 → **逐通道平滑变换**（SmoothQuant 类） |
+
+---
+
+## H. 工具归并（2026-12-06 15:30，清理冗余）
+
+为避免同一功能多处实现，做了如下整理（历史条目不动）：
+
+| 原文件 | 去向 |
+|---|---|
+| `tools/rkllm_probe.py` | 合并进 `tools/rkllm_map.py`（`layout` 子命令） |
+| `tools/rkllm_rebuild.py` | 删除；重建/校验由 `tools/rkllm_write.py` 覆盖 |
+| `tools/rkllm_dump.py` | 删除（扫的是运行时算子表，前提已被 `rkllm_fmt.py` 校正） |
+| `tools/rkllm_w4.py` | 删除；编解码并入 `research/rkllm-codec/quantize.py` |
+| `tools/rkllm_quant.py` | 迁移并升级为 `research/rkllm-codec/quantize.py` |
+| `tools/eval_quant.py` | 迁移并升级为 `research/rkllm-codec/sim_eval.py` |
+
+保留：`rkllm_fmt.py`（目录解析）、`rkllm_map.py`（偏移定位/区段划分）、`rkllm_write.py`（整文件写出）。

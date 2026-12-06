@@ -209,7 +209,7 @@ norm 权重与 V bias 正是这类变换的落点。
 | 字节打包 | 每字节 2 个元素：**低半字节 = 偶位置，高半字节 = 奇位置**；**4bit 二进制补码**（0..7 正 / 8..15 负） |
 | 载荷位置 | 7 个张量的 nibble 从 `0x309DA20` 起**连续排布**，总长 73 728 B |
 
-### 自检（tools/rkllm_w4.py selftest）
+### 自检（research/rkllm-codec/quantize.py，原 tools/rkllm_w4.py 已并入）
 
 ```
 q_proj  N=128 K=128 载荷=8192B  编码字节一致=True  存储 scale 与未舍入 scale 相对偏差=3.18e-04
@@ -270,15 +270,14 @@ SELFTEST: PASS
 |---|---|
 | `tools/rkllm_fmt.py` | 解析头部/元数据/291 条目录（XOR 解码名字、类型号、dims） |
 | `tools/rkllm_map.py` | 用内容检索定位每个 2-D 权重的**真实**载荷偏移 |
-| `tools/rkllm_probe.py` | `locate` 验证重排公式；`layout` 打印区段划分 |
-| `tools/rkllm_rebuild.py` | 从 HF 权重重建 FP16 数据区并逐字节校验（`--verify`） |
+| `tools/rkllm_map.py` | `fp16/order` 定位权重真实偏移；`layout` 打印区段划分（已合并原 probe/rebuild） |
 
 ```bash
 # VM 上（需要 numpy + 三个模型文件）
 python tools/rkllm_fmt.py   build/rkllm/qwen2.5-0.5b_fp16.rkllm
-python tools/rkllm_probe.py layout build/rkllm/qwen2.5-0.5b_fp16.rkllm
+python tools/rkllm_map.py layout build/rkllm/qwen2.5-0.5b_fp16.rkllm
 python tools/rkllm_map.py   fp16   build/rkllm/qwen2.5-0.5b_fp16.rkllm
-python tools/rkllm_rebuild.py build/rkllm/qwen2.5-0.5b_fp16.rkllm --verify
+python tools/rkllm_write.py --template <厂商fp16> --hf <hf> --out x.rkllm   # 生成并比对 SHA
 ```
 
 ---
