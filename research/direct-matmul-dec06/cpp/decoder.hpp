@@ -20,7 +20,8 @@ class Decoder {
     int head_bits;   // 0 = CPU BF16 点积；4/8 = NPU 词表头位宽
     std::unique_ptr<Head> head;
     std::vector<Layer> blocks;
-    std::vector<uint16_t> embed;
+    Mapped embed_map;
+    const uint16_t *embed = nullptr;
     Vec final_norm, last_state;
     float epsilon, theta;
     int limit;

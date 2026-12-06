@@ -1,0 +1,55 @@
+{
+ "exp_id": "exp-20261206-p9-startup-mem",
+ "date": "2026-12-06",
+ "items": [
+  {
+   "item": "1+4 词表头预量化入包 + embedding mmap",
+   "result": "✅ 采用",
+   "before": {
+    "startup_wall_s": 5.49,
+    "rss_mib": 884,
+    "package_mb": 441
+   },
+   "after": {
+    "startup_wall_s": 4.19,
+    "rss_mib": 626,
+    "package_mb": 571
+   },
+   "delta": {
+    "startup_s": -1.3,
+    "rss_mib": -258
+   },
+   "bug_found": "预量化 tile 必须按 NPU 的 NATIVE 布局打包（[nb][kb] 的 32x32 块），第一次写成行优先 → 输出乱码（权重本身没问题：--head cpu 正常）"
+  },
+  {
+   "item": "2 attention 按 head 多线程",
+   "result": "❌ 负收益，已回退",
+   "measured": {
+    "attn_ms_per_chunk": {
+     "serial": 254.4,
+     "parallel": 584.2
+    },
+    "ttft_ms": {
+     "serial": 611,
+     "parallel": 897
+    },
+    "decode_tok_s": {
+     "serial": 15.1,
+     "parallel": 14.5
+    }
+   },
+   "why": "8 核同时跑满受内存带宽与功耗/温度限制；且每层 spawn 7 线程的固定开销在 m=64 时被放大"
+  },
+  {
+   "item": "3 缓冲复用",
+   "result": "⏸ 暂不做",
+   "why": "实测 norm 相位（含分配）仅 0.32ms/步，不构成成本"
+  }
+ ],
+ "final": {
+  "ttft_ms": 620,
+  "decode_tok_s": 14.7,
+  "rss_mib": 626,
+  "startup_wall_s": 4.19
+ }
+}

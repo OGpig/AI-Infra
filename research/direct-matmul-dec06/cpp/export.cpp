@@ -87,7 +87,42 @@ void export_model(const fs::path &model, const fs::path &out, float clip) {
         std::transform(w.begin(), w.end(), f.begin(), bf16);
         save(out / (key + ".f32"), f);
     };
-    save(out / "embedding.bf16", hf.read("model.embed_tokens.weight", {vocab, hidden}));
+    auto table = hf.read("model.embed_tokens.weight", {vocab, hidden});
+    save(out / "embedding.bf16", table);
+    // 词表头预量化（int8，每 4096 行一个 tile）：省掉每次启动 ~1.5s 的重新量化
+    {
+        constexpr int rows_per_tile = 4096;
+        for (int i = 0; i < vocab; i += rows_per_tile) {
+            const int rows = std::min(rows_per_tile, vocab - i);
+            std::vector<int8_t> codes(size_t(rows) * hidden);
+            std::vector<float> scales(size_t(rows), 0.f);
+            for (int r = 0; r < rows; ++r) {
+                const uint16_t *row = table.data() + size_t(i + r) * hidden;
+                float peak = 0;
+                for (int c = 0; c < hidden; ++c) {
+                    peak = std::max(peak, std::abs(bf16(row[c])));
+                }
+                scales[size_t(r)] = peak == 0 ? 1.f : peak / 127.f;
+            }
+            // 必须按 NPU 的 NATIVE 布局打包：[nb][kb] 的 32x32 块、块内行优先
+            size_t pos = 0;
+            for (int nb = 0; nb < rows; nb += 32) {
+                for (int kb = 0; kb < hidden; kb += 32) {
+                    const int rr = std::min(32, rows - nb), cc = std::min(32, hidden - kb);
+                    for (int r = 0; r < rr; ++r) {
+                        const uint16_t *row = table.data() + size_t(i + nb + r) * hidden + kb;
+                        const float sc = scales[size_t(nb + r)];
+                        for (int c = 0; c < cc; ++c) {
+                            codes[pos++] = static_cast<int8_t>(
+                                std::clamp(std::nearbyint(bf16(row[c]) / sc), -127.f, 127.f));
+                        }
+                    }
+                }
+            }
+            save(out / ("head." + std::to_string(i) + ".w8"), codes);
+            save(out / ("head." + std::to_string(i) + ".scale"), scales);
+        }
+    }
     for (int l = 0; l < layers; ++l) {
         auto base = prefix(l);
         vector(base + "input_layernorm.weight", hidden);

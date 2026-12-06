@@ -84,8 +84,8 @@ class Head {
 
   public:
     // bits: 8 = INT8 权重（每 token 读 136 MB），4 = INT4（68 MB，质量略降）
-    Head(const std::vector<uint16_t> &table, int vocab_size, int hidden, int bits,
-         Backend &backend);
+    Head(const uint16_t *table, int vocab_size, int hidden, int bits, Backend &backend);
+    Head(const fs::path &dir, int vocab_size, int hidden, int bits, Backend &backend);  // 预量化包
     Vec forward(Backend &backend, const Vec &x) const;
     size_t bytes() const;
 };

@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <sys/mman.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <fstream>
 #include <limits>
 #include <nlohmann/json.hpp>
@@ -20,6 +23,27 @@ constexpr int hidden = 896, inner = 4864, layers = 24, heads = 14, kv_heads = 2,
               vocab = 151936;
 // tile 上限：实测 K=4864 单 tile 会被 NPU 拒绝（integer 校验不一致），N 方向放大也无收益
 constexpr int max_rows = 8192, max_cols = 4096;
+// 只读映射：272 MB 的 BF16 词表不再整块读进匿名内存（降低 RSS，加快启动）
+struct Mapped {
+    int fd = -1;
+    void *ptr = nullptr;
+    size_t bytes = 0;
+    Mapped() = default;
+    Mapped(const Mapped &) = delete;
+    Mapped &operator=(const Mapped &) = delete;
+    void open(const fs::path &p, size_t expect) {
+        fd = ::open(p.c_str(), O_RDONLY);
+        if (fd < 0) throw std::runtime_error("cannot open " + p.string());
+        bytes = expect;
+        ptr = ::mmap(nullptr, bytes, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (ptr == MAP_FAILED) throw std::runtime_error("mmap failed: " + p.string());
+    }
+    ~Mapped() {
+        if (ptr) ::munmap(ptr, bytes);
+        if (fd >= 0) ::close(fd);
+    }
+};
+
 inline void require(bool ok, const std::string &message) {
     if (!ok) {
         throw std::runtime_error(message);

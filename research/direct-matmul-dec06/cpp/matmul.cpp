@@ -258,6 +258,27 @@ Fused::Fused(const fs::path &dir, const std::vector<std::pair<std::string, Proje
     acc.resize(size_t(kBatch) * n);
 }
 
+Head::Head(const fs::path &dir, int vocab_size, int hidden_size, int bits_, Backend &backend)
+    : n(vocab_size), k(hidden_size), bits(bits_) {
+    require(bits == 8, "预量化词表头仅支持 int8");
+    for (int i = 0; i < n; i += rows_per_tile) {
+        const int rows = std::min(rows_per_tile, n - i);
+        Block b;
+        b.tile = {i, 0, rows, k};
+        b.id = next_block_id();
+        auto codes = read_array<int8_t>(dir / ("head." + std::to_string(i) + ".w8"),
+                                        size_t(rows) * k);
+        b.scales = read_array<float>(dir / ("head." + std::to_string(i) + ".scale"), rows);
+        backend.upload(b.id, b.tile, codes.data(), size_t(rows) * k, 8, 1);
+        b.codes.assign(codes.begin(), codes.end());
+#ifndef QWEN_CPU
+        b.codes.clear();
+        b.codes.shrink_to_fit();
+#endif
+        blocks.push_back(std::move(b));
+    }
+}
+
 void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> &out) const {
     require(m <= kBatch, "batch too large");
     std::vector<float> row_scale(size_t(kBatch), 1.f);
@@ -338,17 +359,17 @@ Vec Linear::forward(Backend &backend, const Vec &x) const {
     return y;
 }
 
-Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, int head_bits,
+Head::Head(const uint16_t *table, int vocab_size, int hidden_size, int head_bits,
            Backend &backend)
     : n(vocab_size), k(hidden_size), bits(head_bits) {
-    require(table.size() == size_t(n) * k, "vocabulary table size mismatch");
+
     for (int i = 0; i < n; i += rows_per_tile) {
         Block b;
         b.tile = {i, 0, std::min(rows_per_tile, n - i), k};
         b.id = next_block_id();
         b.scales.resize(b.tile.n);
         for (int r = 0; r < b.tile.n; ++r) {
-            const uint16_t *row = table.data() + size_t(i + r) * k;
+            const uint16_t *row = table + size_t(i + r) * k;
             float peak = 0;
             for (int c = 0; c < k; ++c) {
                 peak = std::max(peak, std::abs(bf16(row[c])));
@@ -364,7 +385,7 @@ Head::Head(const std::vector<uint16_t> &table, int vocab_size, int hidden_size, 
             for (int kb = 0; kb < k; kb += 32) {
                 const int rows = std::min(32, b.tile.n - nb), cols = std::min(32, k - kb);
                 for (int r = 0; r < rows; ++r) {
-                    const uint16_t *row = table.data() + size_t(i + nb + r) * k + kb;
+                    const uint16_t *row = table + size_t(i + nb + r) * k + kb;
                     const float s = b.scales[nb + r];
                     if (bits == 4) {
                         for (int c = 0; c < cols; c += 2) {

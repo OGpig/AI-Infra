@@ -63,11 +63,16 @@ Decoder::Decoder(const fs::path &dir, bool int8, int bits) : kv8(int8), head_bit
     epsilon = c.at("rms_norm_eps");
     theta = c.at("rope_theta");
     limit = c.at("max_position_embeddings");
-    embed = read_array<uint16_t>(dir / "embedding.bf16", size_t(vocab) * hidden);
+    embed_map.open(dir / "embedding.bf16", size_t(vocab) * hidden * sizeof(uint16_t));
+    embed = static_cast<const uint16_t *>(embed_map.ptr);
     final_norm = read_array<float>(dir / "model.norm.weight.f32", hidden);
     if (head_bits > 0) {
         // 把 BF16 词表按行量化成 INT8/INT4，交给 NPU 做 GEMV（一次性，约 1.4 亿次量化）
-        head = std::make_unique<Head>(embed, vocab, hidden, head_bits, backend);
+        if (fs::exists(dir / "head.0.w8")) {
+            head = std::make_unique<Head>(dir, vocab, hidden, head_bits, backend);
+        } else {
+            head = std::make_unique<Head>(embed, vocab, hidden, head_bits, backend);
+        }
     }
     for (int l = 0; l < layers; ++l) {
         Layer b;
