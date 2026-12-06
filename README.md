@@ -227,7 +227,8 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/exp-quant-methods.md](docs/exp-quant-methods.md) | **控制变量实验**：7 种 weight-only INT4 方法的 PPL 与板端指标（含非线性上界） | 判断"换量化方法值不值" |
 | [docs/npu-matmul-api.md](docs/npu-matmul-api.md) | **直接驱动 NPU**：rknn_matmul 的 11 种 dtype 组合（含 W4A8）、对齐/布局/量化约束、自建 runtime 路径 | 想绕开 rkllm 自己定义格式 |
 | [docs/exp-direct-matmul-review.md](docs/exp-direct-matmul-review.md) | **审阅+实测**：C++17 直连 NPU 的流程正确性、板端指标、瓶颈分解与修法 | 判断自建 runtime 现在能不能用 |
-| [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md) | **主线路线图**：P1–P5 优化项、验收口径、代码与同步约定 | 接手优化工作时先看 |
+| [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md) | **主线路线图**：P1–P6 优化项、验收口径、代码与同步约定 | 接手优化工作时先看 |
+| [docs/debugging-methodology.md](docs/debugging-methodology.md) | **调试方法论**：TTFT 慢 5 倍的定位全过程（斜率→相位→微基准→证伪→strace） | 遇到"为什么慢"时按这套走 |
 
 ## 8. 约定速查
 

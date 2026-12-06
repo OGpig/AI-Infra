@@ -6,16 +6,30 @@
 namespace {
 struct Profile {
     double norm = 0, qkv = 0, attn = 0, proj = 0, mlp = 0, head = 0;
-    size_t steps = 0, heads = 0;
+    double pf_norm = 0, pf_qkv = 0, pf_rope = 0, pf_attn = 0, pf_proj = 0, pf_mlp = 0;
+    double pf_silu = 0;
+    size_t steps = 0, heads = 0, pf_chunks = 0, pf_tokens = 0, pf_calls = 0;
     ~Profile() {
-        if (!std::getenv("QWEN_PROFILE") || steps == 0) {
+        if (!std::getenv("QWEN_PROFILE")) {
             return;
         }
-        std::fprintf(stderr,
+        if (steps == 0 && pf_chunks == 0) {
+            return;
+        }
+        if (steps > 0) std::fprintf(stderr,
                      "[profile] steps=%zu per-step(ms): norm=%.2f qkv=%.2f attn=%.2f "
                      "o_proj=%.2f mlp=%.2f head=%.2f\n",
                      steps, norm / steps, qkv / steps, attn / steps, proj / steps,
                      mlp / steps, head / steps);
+        if (pf_chunks > 0) {
+            std::fprintf(stderr,
+                         "[prefill] chunks=%zu tokens=%zu per-chunk(ms): norm=%.2f qkv=%.2f "
+                         "rope=%.2f attn=%.2f o_proj=%.2f mlp=%.2f (其中 silu %.2f) => %.2f ms/token\n",
+                         pf_chunks, pf_tokens, pf_norm / pf_chunks, pf_qkv / pf_chunks,
+                         pf_rope / pf_chunks, pf_attn / pf_chunks, pf_proj / pf_chunks,
+                         pf_mlp / pf_chunks, pf_silu / pf_chunks,
+                         (pf_norm + pf_qkv + pf_rope + pf_attn + pf_proj + pf_mlp) / pf_tokens);
+        }
     }
 };
 Profile prof;
@@ -164,6 +178,8 @@ void Decoder::prefill(const std::vector<int> &ids) {
     int last_rows = 0;
     while (done < ids.size()) {
         const int m = int(std::min<size_t>(kBatch, ids.size() - done));
+        ++prof.pf_chunks;
+        prof.pf_tokens += size_t(m);
         std::fill(x.begin(), x.end(), 0.f);
         for (int r = 0; r < m; ++r) {
             for (int d = 0; d < hidden; ++d) {
@@ -171,15 +187,20 @@ void Decoder::prefill(const std::vector<int> &ids) {
             }
         }
         for (auto &layer : blocks) {
+            auto tp = std::chrono::steady_clock::now();
             std::copy(x.begin(), x.end(), h.begin());
             norm_rows(h.data(), m, layer.attention_norm, epsilon);
+            prof.pf_norm += since(tp);
+            tp = std::chrono::steady_clock::now();
             std::fill(q.begin(), q.end(), 0.f);
             std::fill(k.begin(), k.end(), 0.f);
             std::fill(v.begin(), v.end(), 0.f);
             layer.linear[Query].forward_batch(backend, h.data(), m, q.data());
             layer.linear[Key].forward_batch(backend, h.data(), m, k.data());
             layer.linear[Value].forward_batch(backend, h.data(), m, v.data());
+            prof.pf_qkv += since(tp);
             const size_t base = layer.cache.size();
+            tp = std::chrono::steady_clock::now();
             for (int r = 0; r < m; ++r) {
                 Vec cs(dim / 2), sn(dim / 2);
                 const double pos = double(base + size_t(r));
@@ -198,13 +219,19 @@ void Decoder::prefill(const std::vector<int> &ids) {
                 layer.cache.emplace_back(CachedTensor(std::move(krow), kv8),
                                          CachedTensor(std::move(vr), kv8));
             }
+            prof.pf_rope += since(tp);
+            tp = std::chrono::steady_clock::now();
             std::fill(att.begin(), att.end(), 0.f);
             for (int r = 0; r < m; ++r) {
                 Vec qrow(q.begin() + size_t(r) * hidden, q.begin() + size_t(r + 1) * hidden);
                 Vec a = attend_upto(qrow, layer, base + size_t(r) + 1);
                 std::copy(a.begin(), a.end(), att.begin() + size_t(r) * hidden);
             }
+            prof.pf_attn += since(tp);
+            tp = std::chrono::steady_clock::now();
             layer.linear[AttentionOutput].forward_batch(backend, att.data(), m, h.data());
+            prof.pf_proj += since(tp);
+            tp = std::chrono::steady_clock::now();
             for (size_t i = 0; i < size_t(m) * hidden; ++i) {
                 x[i] += h[i];
             }
@@ -212,14 +239,17 @@ void Decoder::prefill(const std::vector<int> &ids) {
             norm_rows(h.data(), m, layer.mlp_norm, epsilon);
             layer.linear[Gate].forward_batch(backend, h.data(), m, tmp.data());
             layer.linear[Up].forward_batch(backend, h.data(), m, up.data());
+            auto ts = std::chrono::steady_clock::now();
             for (size_t i = 0; i < size_t(m) * inner; ++i) {
                 const float g = std::clamp(tmp[i], -80.f, 80.f);
                 tmp[i] = g / (1.f + std::exp(-g)) * up[i];
             }
+            prof.pf_silu += since(ts);
             layer.linear[Down].forward_batch(backend, tmp.data(), m, h.data());
             for (size_t i = 0; i < size_t(m) * hidden; ++i) {
                 x[i] += h[i];
             }
+            prof.pf_mlp += since(tp);
         }
         done += size_t(m);
         last_rows = m;
