@@ -1,0 +1,32 @@
+{
+ "exp_id": "exp-20261206-p4-tilemerge",
+ "date": "2026-12-06",
+ "change": "把 model.hpp 的 tile 上限从 max_rows=2048,max_cols=4096 放大，重导包",
+ "variants": [
+  {
+   "tiles": "2048/4096（原）",
+   "pkg": "pkg",
+   "tile_calls_per_token": 230,
+   "decode_tok_s": 7.43,
+   "per_token_ms": 134.5,
+   "check": "144 exact projections? 288 tile_calls OK"
+  },
+  {
+   "tiles": "8192/8192",
+   "pkg": "pkg8k",
+   "result": "失败：model.layers.0.mlp.down_proj integer reference mismatch",
+   "原因": "K=4864 放进单个 tile 被 NPU 拒绝（原实现按 4096 切 K 正是为此）"
+  },
+  {
+   "tiles": "8192/4096",
+   "pkg": "pkg8n",
+   "tile_calls_per_token": 230,
+   "decode_tok_s": 6.86,
+   "per_token_ms": 145.7,
+   "ttft_ms": 4008,
+   "exact_values": 304128,
+   "tile_calls_check": 192
+  }
+ ],
+ "conclusion": "合并 N 方向 tile（288→192 次调用）没有提速，反而慢 8%：说明瓶颈不是 per-call 开销，而是每次调用都要 memcpy 权重并做两次 memcpy sync（单 token 约 110 MB）。因此 P4 降级，优先做 P2（权重常驻）。"
+}

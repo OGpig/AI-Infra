@@ -33,9 +33,9 @@ prefill 逐 token（无批处理）。
 | # | 阶段 | 做什么 | 验收（在同一 prompt 上） | 预估收益 |
 |---|---|---|---|---|
 | **P1** ✅ 已完成 | 词表头上 NPU | `lm_head` 走 `rknn_matmul`（INT8×INT8，N 分块 4096 → 38 次调用）；BF16 词表在启动时按行量化成 INT8 | **decode 2.52 → 7.43 tok/s（2.95×）**，TTFT 4523 → 4277 ms；RSS 457 → 593 MiB | 396.6 → 134.5 ms/token |
-| **P2** | 权重常驻 | 每个 (k,n) context 建好后只拷贝一次；run 时只 sync A/C | 单 token 的 `memcpy(B)` 归零（用 `strace -c` 或计数打点验证）；decode +10–15% | 20–40 ms/token |
+| **P2** ⬆️ 下一项 | 权重常驻 | 每个 tile 一个持久 context：加载时上传一次权重，run 只写 A、读 C；host 侧副本可释放 | 单 token 的 `memcpy(B)` 归零；decode ≥ **15 tok/s** | 145 → 50–60 ms（估算：110 MB/token 的拷贝 + 230×2 次 sync） |
 | **P3** | prefill 批处理 | `rknn_matmul_create_dynamic_shape`，M=32/64 跑 prompt | TTFT ≤ **1 s**（44 token）；首 token 与逐 token 版本一致 | 6.7 s → <1 s |
-| **P4** | 调用合并 | K 方向 tile 合并（K ≤ 10240 一次提交）；统计 `tile_calls` 从 288 降到 ≤200 | 相同输出；NPU 占空比 ≥15% | 降低 per-call 开销 |
+| **P4** ⚠️ 已试并降级 | 调用合并 | N 方向 tile 放大（288→192 次调用） | — | **实测更慢（7.43→6.86 tok/s）**：瓶颈不在调用次数，在字节搬运；K=4864 单 tile 还会被 NPU 拒绝 |
 | **P5** | 量化质量 | 激活侧：通道平滑（SmoothQuant/AWQ）后再 INT8；或退回 FP16 激活（枚举 7/8 = W4A16） | 同题文本与 rkllm 可比；wikitext PPL ≤ 30 | 质量达标 |
 
 P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用"。

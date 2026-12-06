@@ -18,6 +18,7 @@ using Json = nlohmann::json;
 using Vec = std::vector<float>;
 constexpr int hidden = 896, inner = 4864, layers = 24, heads = 14, kv_heads = 2, dim = 64,
               vocab = 151936;
+// tile 上限：实测 K=4864 单 tile 会被 NPU 拒绝（integer 校验不一致），N 方向放大也无收益
 constexpr int max_rows = 2048, max_cols = 4096;
 inline void require(bool ok, const std::string &message) {
     if (!ok) {
