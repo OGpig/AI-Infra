@@ -1,0 +1,9 @@
+{
+  "_comment": "策略按 rk 张量名正则匹配，第一条命中生效；default 兜底。strategy ∈ baseline|mse|awq|gptq。awq/gptq 需要 --stats。",
+  "default": "baseline",
+  "rules": [
+    { "match": "attn_q|attn_k", "strategy": "mse", "grid": [0.5, 1.0, 0.05] },
+    { "match": "attn_v|attn_output", "strategy": "baseline" },
+    { "match": "ffn_gate|ffn_up|ffn_down", "strategy": "mse", "grid": [0.6, 1.0, 0.05] }
+  ]
+}

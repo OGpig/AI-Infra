@@ -1,0 +1,8 @@
+{
+  "default": "baseline",
+  "rules": [
+    { "match": "attn_q|attn_k|attn_v", "strategy": "awq", "alpha": 0.5 },
+    { "match": "ffn_gate|ffn_up", "strategy": "awq", "alpha": 0.5 },
+    { "match": "attn_output|ffn_down", "strategy": "mse", "grid": [0.6, 1.0, 0.05] }
+  ]
+}
