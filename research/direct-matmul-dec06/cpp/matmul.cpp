@@ -217,21 +217,29 @@ std::vector<int32_t> Linear::integer(Backend &backend, const std::vector<int8_t>
 }
 void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) const {
     require(m <= kBatch, "batch too large");
-    // 注意：A 只支持 per-layer 量化，整批共用一个 scale（这是当前批处理的精度代价）
-    float peak = 0;
-    for (size_t i = 0; i < size_t(m) * k; ++i) {
-        peak = std::max(peak, std::abs(x[i]));
-    }
-    const float s = peak == 0 ? 1.f : peak / 127.f;
+    // A 侧只能 per-layer 量化，但 scale 不必共享：按行各自归一，NPU 出原始累加，
+    // 再由 CPU 按行乘回自己的 scale —— 数学上等价于 per-row 量化。
+    std::vector<float> row_scale(size_t(kBatch), 1.f);
     std::vector<int8_t> q(size_t(kBatch) * k, 0);
-    for (size_t i = 0; i < size_t(m) * k; ++i) {
-        q[i] = code(x[i], s, 127);
+    for (int r = 0; r < m; ++r) {
+        const float *xr = x + size_t(r) * k;
+        float peak = 0;
+        for (int j = 0; j < k; ++j) {
+            peak = std::max(peak, std::abs(xr[j]));
+        }
+        const float s = peak == 0 ? 1.f : peak / 127.f;
+        row_scale[size_t(r)] = s;
+        int8_t *qr = q.data() + size_t(r) * k;
+        for (int j = 0; j < k; ++j) {
+            qr[j] = code(xr[j], s, 127);
+        }
     }
     std::vector<int32_t> acc(size_t(kBatch) * n, 0);
     for (auto &b : blocks) {
         backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), kBatch, n, k);
     }
     for (int r = 0; r < m; ++r) {
+        const float s = row_scale[size_t(r)];
         for (int i = 0; i < n; ++i) {
             out[size_t(r) * n + i] =
                 float(acc[size_t(r) * n + i]) * s * scales[i] + (bias.empty() ? 0.f : bias[i]);

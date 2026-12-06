@@ -78,7 +78,24 @@ P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用
 | 批大小 | **M=8**；M=32 会退化（A 只能 per-layer 量化，整批共用一个 scale） |
 | 已修 bug | 偏移重复（tile.row/col）、Up 输出越界、末块 last_state 取补零行、K 切块需行跨度 |
 
-### P6 遗留（P7）
+### P7 已完成：批大小从 8 提到 64（关键突破）
+
+**绕过"A 只能 per-layer 量化"**：NPU 只要求 A 侧有一个 scale，但**这个 scale 不必共享**——
+每行各自归一化，NPU 出原始累加，CPU 再按行乘回各自的 scale，数学上等价于 per-row 量化。
+于是不需要 FP16 激活（那条路径本来也没调通）。
+
+| 批大小 | ms/token | 文本质量 | 备注 |
+|---:|---:|---|---|
+| 8（共享 scale） | 18.78 | 一般 | 旧方案 |
+| 32（per-row） | 15.50 | 好 | — |
+| **64（per-row）** | **14.87** | 好 | 采用 |
+
+- **每 token NPU 调用：24 → 3**（192 次/64 token），与 rkllm 的 ~2.6 持平；
+- TTFT 1 725 → **620 ms**；decode 16.96 tok/s；RSS 619 → 884 MiB（两套 context + C 缓冲 M×N×4）；
+- **瓶颈转移**：attention 410 ms/chunk（50%，O(t²) 标量）、SiLU 104 ms（13%，标量 exp）。
+  NPU 调用已不是瓶颈。
+
+### P6 遗留（P7 原计划）
 
 1. **F16 激活（type 7）数值不对**：同输入与 int8 路径差异过大，未定位；修好后可放大 M、且无共享 scale 问题。
 2. **两套 context 重复占权重**：需用 `create_dynamic_shape` 让 M=1 与 M=8 共享 B，或 prefill 后卸载 M=8 再装载 M=1。

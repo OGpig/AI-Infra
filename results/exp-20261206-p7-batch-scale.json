@@ -1,0 +1,43 @@
+{
+ "exp_id": "exp-20261206-p7-batch-scale",
+ "date": "2026-12-06",
+ "insight": "NPU 只要求 A 侧一个 scale，但我们可以按行归一后由 CPU 回乘各自 scale —— 数学上等价 per-row 量化，于是批大小不再受 'A 只能 per-layer' 限制，也就不需要 FP16 激活",
+ "kBatch_sweep": {
+  "8(共享scale)": {
+   "ms_per_token": 18.78,
+   "text": "当然，以下是五句话，但不涉及…"
+  },
+  "32(per-row)": {
+   "ms_per_token": 15.5,
+   "text": "当然，以下是五句话的介绍，包括了“边缘计算”的概念、应用、挑战…"
+  },
+  "64(per-row)": {
+   "ms_per_token": 14.87,
+   "text": "当然，以下是五句话的介绍，包括了“边缘”…"
+  }
+ },
+ "calls_per_token": {
+  "prefill_M24": 24,
+  "prefill_M64": 3,
+  "rkllm_est": 2.6
+ },
+ "metrics": {
+  "ttft_ms": 620,
+  "decode_tok_s": 16.96,
+  "rss_mib": 884,
+  "hwm_mib": 884,
+  "temp_c": 43.5,
+  "npu_load_pct": 0.0
+ },
+ "phase_ms_per_chunk_M64": {
+  "norm": 6.1,
+  "qkv": 47.12,
+  "rope": 11.23,
+  "attn": 410.52,
+  "o_proj": 20.9,
+  "mlp": 314.36,
+  "silu_in_mlp": 103.72
+ },
+ "new_bottleneck": "attention 占 50%（O(t²) 标量）、SiLU 占 13%（标量 exp）；NPU 调用已不再是瓶颈",
+ "space_cost": "M=1 与 M=64 两套 context：权重各 178MB + C 缓冲(M×N×4) → RSS 619→884 MiB"
+}

@@ -5,7 +5,7 @@
 #include <tuple>
 
 namespace qwen {
-constexpr int kBatch = 8;   // prefill 批大小（A 只能 per-layer 量化，批越大共享 scale 越伤）
+constexpr int kBatch = 64;  // prefill 批大小（A 的 scale 由 CPU 按行回乘，不再受 per-layer 限制）
 // bits = 4: RKNN_INT8_MM_INT4_TO_INT32（权重 4bit + 激活 8bit）
 // bits = 8: RKNN_INT8_MM_INT8_TO_INT32（权重 8bit + 激活 8bit，用于词表头）
 class Backend {
