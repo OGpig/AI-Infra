@@ -232,7 +232,8 @@ loop        : 20000000 iters in 179.5 ms (acc=99999995000000)
 | [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md) | **主线路线图**：P1–P6 优化项、验收口径、代码与同步约定 | 接手优化工作时先看 |
 | [docs/debugging-methodology.md](docs/debugging-methodology.md) | **调试方法论**：TTFT 慢 5 倍的定位全过程（斜率→相位→微基准→证伪→strace） | 遇到"为什么慢"时按这套走 |
 | [results/README.md](results/README.md) | **实验索引**：每个 JSON 的主题与关键数字（含被否决的方案） | 想知道"某个改动值不值" |
-| [docs/walkthrough-hf-to-npu.md](docs/walkthrough-hf-to-npu.md) | **端到端走查**：HF 结构 → 拆解分块 → CPU+NPU 分工 → 一句 prompt 逐函数逐维走完 | 想读懂实现细节 |
+| [docs/walkthrough-hf-to-npu.md](docs/walkthrough-hf-to-npu.md) | **端到端走查（Markdown）**：HF 结构 → 拆解分块 → CPU+NPU 分工 → 一句 prompt 逐函数逐维走完 | 想读懂实现细节 |
+| [docs/walkthrough-hf-to-npu.html](docs/walkthrough-hf-to-npu.html) | **同上，单页 HTML**：公式用 LaTeX（MathJax 渲染），变量出现处就地解释，无大表格 | 浏览器直接阅读/打印 |
 
 ## 8. 约定速查
 

@@ -25,12 +25,14 @@ safetensors BF16
   -> greedy 选择下一个 token
 ~~~
 
-Notebook 在 Python/NumPy 中模拟 NPU 的整数 MatMul，不需要板端动态库；真实板端对应的位置是 rknn_matmul_run()。模型维度仍然是真实 Qwen2.5-0.5B-Instruct。
+打开即可阅读已保存的实测输出。要重新执行，请选择能读取本地 HF 模型的 Python 内核，在本项目 Linux VM 中为 RKLLM-Toolkit 环境（NumPy、Transformers 4.45）。也可以设置环境变量 QWEN_MODEL_DIR 后在其他机器 Run All。转换结果为内存中的模型包，不生成 .rkllm，不会改原模型。
+
+主线选择 C++ 支持的逐 token prefill（M=1）、INT8 KV 和 W8 Head，便于跟踪同一位置。NumPy 模拟 rknn_matmul_run() 的数学运算，不测板端性能，不保证跨浮点实现逐值相同。另有一格演示当前源码的 M=64 补齐和融合 QKV，区分数学计算与设备调度。
 """),
 py("""
 from dataclasses import dataclass
 from pathlib import Path
-import json, math, struct, time
+import json, math, os, struct, time
 import numpy as np
 from transformers import AutoTokenizer
 
@@ -38,6 +40,8 @@ CANDIDATES = [
     Path("/home/tronlong/Desktop/AI Infra/models/Qwen2.5-0.5B-Instruct"),
     Path(r"F:/ToolsForFuture/AI Infra/models/Qwen2.5-0.5B-Instruct"),
 ]
+if "QWEN_MODEL_DIR" in os.environ:
+    CANDIDATES.insert(0, Path(os.environ["QWEN_MODEL_DIR"]))
 MODEL_DIR = next((p for p in CANDIDATES if (p / "model.safetensors").exists()), None)
 if MODEL_DIR is None:
     raise FileNotFoundError("请把 MODEL_DIR 改为模型目录")
@@ -46,7 +50,7 @@ PROMPT = "你好"
 CLIP = 1.0
 KV_MODE = "int8"       # 改为 fp32 可观察 KV 量化误差
 HEAD_BITS = 8          # 0=BF16 CPU，4=W4A8，8=W8A8
-MAX_NEW_TOKENS = 1
+MAX_NEW_TOKENS = 2     # 第一个输出来自 prefill；第二个输出需要一次 decode
 
 config = json.loads((MODEL_DIR / "config.json").read_text(encoding="utf-8"))
 L, D, I = config["num_hidden_layers"], config["hidden_size"], config["intermediate_size"]
@@ -96,6 +100,7 @@ print("k_proj BF16 bits:", sample_bits.shape, sample_bits.dtype)
 print("k_proj FP32 view:", sample_f32.shape, sample_f32.dtype)
 print("first row:", sample_f32[0, :8])
 print("tensor count:", sum(k != "__metadata__" for k in reader.header))
+print("BF16 位模式 -> FP32:", hex(int(sample_bits[0,0])), "->", float(sample_f32[0,0]))
 """),
 md("""
 ## 2. 权重量化和 NPU native 分块
@@ -147,6 +152,7 @@ print("logical:", q.shape, "scale:", scale.shape, "packed bytes:", packed.nbytes
 print("scale head:", scale[:8])
 print("packed head:", packed[:8])
 print("roundtrip exact:", True)
+print("首对权重 -> 有符号码 -> [高:低] 打包:", sample_f32[0,:2], q[0,:2], hex(int(packed[0])))
 
 for name, shape in {"q_proj": (896,896), "k_proj": (128,896),
                     "gate_proj": (4864,896), "down_proj": (896,4864)}.items():
@@ -261,7 +267,7 @@ md("""
 | norm/bias | *.f32 |
 | TileWeights.codes | Notebook 解包后的 NPU 逻辑 INT4 |
 
-为了避免第一次运行占用几百 MB，Notebook 默认把转换结果保存在内存中；每个 TileWeights 已经同时包含实际 packed bytes 和用于 CPU 模拟的 codes。
+这里不占用额外模型文件的磁盘空间；为了教学会同时持有 packed bytes 和用于 CPU 点积的解包码，内存占用高于板端。
 """),
 md("""
 ## 3. Tokenizer：文本到 token ID
@@ -304,10 +310,21 @@ def describe(name, x, count=8):
     x = np.asarray(x)
     print(f"{name:18s} shape={str(x.shape):14s} dtype={str(x.dtype):8s} head={x.reshape(-1)[:count]}")
 
-embedding0 = bf16_to_f32(package["embed_bits"][chat_ids[0]])
+trace_pos = next((i for i, t in enumerate(chat_ids) if raw_ids and t == raw_ids[0]), len(chat_ids)-1)
+embedding0 = bf16_to_f32(package["embed_bits"][chat_ids[trace_pos]])
 k_linear = package["layers"][0]["linear"]["self_attn.k_proj"]
+print("观察聊天模板内的位置:", trace_pos, "token:", tokenizer.decode([chat_ids[trace_pos]]))
 describe("embedding", embedding0)
-k_out = k_linear.forward(embedding0)
+h0 = embedding0 / np.sqrt(np.mean(embedding0**2) + config["rms_norm_eps"]) * package["layers"][0]["input_norm"]
+describe("RMSNorm", h0)
+sa = np.float32(np.max(abs(h0)) / 127) or np.float32(1)
+qa = np.rint(h0/sa).clip(-127,127).astype(np.int8)
+wrow = k_linear.tiles[0].codes[0]
+dot = wrow.astype(np.int32) @ qa.astype(np.int32)
+describe("INT8 activation", qa)
+print("输出行 0: INT32 点积, sA, sW, bias =", dot, sa, k_linear.scale[0], k_linear.bias[0])
+k_out = k_linear.forward(h0)
+np.testing.assert_allclose(k_out[0], np.float32(dot)*sa*k_linear.scale[0]+k_linear.bias[0], atol=1e-5)
 describe("k_proj output", k_out)
 print("tile count:", len(k_linear.tiles), "packed head:", k_linear.tiles[0].packed[:12])
 """),
@@ -359,7 +376,7 @@ class QuantizedKV:
     def nbytes(self):
         return self.value.nbytes + (0 if self.scales is None else self.scales.nbytes)
 
-def attention(q, cache):
+def attention(q, cache, trace=False):
     q = q.reshape(H, DH)
     out = np.zeros((H, DH), dtype=np.float32)
     for q_head in range(H):
@@ -367,8 +384,15 @@ def attention(q, cache):
         keys = np.stack([item[0].get(kv_head) for item in cache])
         values = np.stack([item[1].get(kv_head) for item in cache])
         scores = keys @ q[q_head] / math.sqrt(DH)
+        if trace and q_head == 0:
+            describe("QK/sqrt(64)", scores)
         scores = np.exp(scores - np.max(scores))
         scores /= np.sum(scores)
+        if trace and q_head == 0:
+            describe("softmax", scores)
+            print("head 0 读取 KV head 0，历史位置 0..", len(cache)-1,
+                  "；最大权重位置 / 权重:", int(scores.argmax()), float(scores.max()))
+            np.testing.assert_allclose(scores.sum(), 1., atol=1e-6)
         out[q_head] = scores @ values
     return out.reshape(D)
 
@@ -404,21 +428,44 @@ class NumpyDecoder:
         if trace:
             describe("embedding", x)
         for layer_id, layer in enumerate(self.package["layers"]):
+            show = trace and layer_id == 0
             h = rms_norm(x, layer["input_norm"], config["rms_norm_eps"])
             q = layer["linear"]["self_attn.q_proj"].forward(h)
             k = layer["linear"]["self_attn.k_proj"].forward(h)
             v = layer["linear"]["self_attn.v_proj"].forward(h)
+            if show:
+                for name, arr in (("norm",h),("Q",q.reshape(H,DH)),("K",k.reshape(HKV,DH)),("V",v.reshape(HKV,DH))):
+                    describe(name,arr)
             q, k = rotate_rope(q, cos, sin), rotate_rope(k, cos, sin)
             self.cache[layer_id].append((QuantizedKV(k, self.kv_mode),
                                          QuantizedKV(v, self.kv_mode)))
-            x = x + layer["linear"]["self_attn.o_proj"].forward(
-                attention(q, self.cache[layer_id])
-            )
+            if show:
+                describe("Q after RoPE", q.reshape(H,DH))
+                describe("K after RoPE", k.reshape(HKV,DH))
+                cached = self.cache[layer_id][-1][0]
+                describe("cached K", cached.value)
+                if cached.scales is not None: describe("cached K scales", cached.scales)
+            attended = attention(q, self.cache[layer_id], show)
+            projected = layer["linear"]["self_attn.o_proj"].forward(attended)
+            x = x + projected
+            if show:
+                for name,arr in (("attention",attended),("o_proj",projected),("residual 1",x)):
+                    describe(name,arr)
             h = rms_norm(x, layer["post_norm"], config["rms_norm_eps"])
             gate = layer["linear"]["mlp.gate_proj"].forward(h)
             up = layer["linear"]["mlp.up_proj"].forward(h)
-            gate = gate / (1.0 + np.exp(-np.clip(gate, -80.0, 80.0)))
-            x = x + layer["linear"]["mlp.down_proj"].forward(gate * up)
+            swiglu = gate / (1.0 + np.exp(-np.clip(gate, -80.0, 80.0))) * up
+            down = layer["linear"]["mlp.down_proj"]
+            y = down.forward(swiglu)
+            x = x + y
+            if show:
+                for name,arr in (("post norm",h),("gate",gate),("up",up),("SiLU(gate)*up",swiglu),("down",y),("residual 2",x)):
+                    describe(name,arr)
+                sa = np.float32(np.max(abs(swiglu))/127) or np.float32(1)
+                qa = np.rint(swiglu/sa).clip(-127,127).astype(np.int32)
+                partials = [t.codes[0].astype(np.int32) @ qa[t.col:t.col+t.codes.shape[1]] for t in down.tiles]
+                print("down_proj 输出行 0: 两个 K 块的 INT32 和 =", partials, "合计 =", sum(partials))
+                np.testing.assert_allclose(y[0], np.float32(sum(partials))*sa*down.scale[0], atol=1e-5)
             if trace and layer_id in (0, L-1):
                 print("layer", layer_id, "cache length:", len(self.cache[layer_id]))
         out = rms_norm(x, self.package["final_norm"], config["rms_norm_eps"])
@@ -430,9 +477,36 @@ class NumpyDecoder:
         return sum(k.nbytes + v.nbytes for cache in self.cache for k, v in cache)
 """),
 md("""
-## 6. Prompt prefill、词表 logits 和 greedy 输出
+## 6. 同一组权重，换一种调度：批量 QKV
 
-当前 notebook 为了让数据依赖清楚，使用 M=1 的 token prefill。C++ 默认还提供 M=32 的 batch prefill；那一版会用一个 batch activation scale，这个差异应单独做实验。
+在第 0 层把三份权重沿输出行拼接：[896+128+128,896]。每个真实 token 仍单独求激活尺度。补齐到 64 行不意味着创建 64 个 token；无效行不进入 KV。下格比较同一位置的融合与分开执行结果。
+"""),
+py("""
+m = min(64, len(chat_ids))
+x = bf16_to_f32(package["embed_bits"][chat_ids[:m]])
+norm = package["layers"][0]["input_norm"]
+x = x / np.sqrt(np.mean(x*x, axis=1, keepdims=True) + config["rms_norm_eps"]) * norm
+srows = np.max(abs(x), axis=1, keepdims=True) / np.float32(127)
+srows[srows == 0] = 1.
+qa = np.zeros((64, D), dtype=np.int8)
+qa[:m] = np.rint(x/srows).clip(-127,127).astype(np.int8)
+linears = package["layers"][0]["linear"]
+parts = [linears["self_attn."+p+"_proj"] for p in ("q","k","v")]
+weights = np.concatenate([p.tiles[0].codes for p in parts])
+ws, biases = np.concatenate([p.scale for p in parts]), np.concatenate([p.bias for p in parts])
+acc = qa.astype(np.int32) @ weights.T.astype(np.int32)
+fused = acc[:m].astype(np.float32) * srows * ws + biases
+r = min(trace_pos, m-1)
+split = np.concatenate([p.forward(x[r]) for p in parts])
+np.testing.assert_allclose(fused[r], split, rtol=1e-6, atol=1e-5)
+print("有效输入、补齐激活、融合权重、整数输出:", x.shape, qa.shape, weights.shape, acc.shape)
+print("切回 Q/K/V:", [a.shape for a in np.split(fused, [D,D+HKV*DH], axis=1)])
+print("该位置融合与单行最大绝对差:", float(np.max(abs(fused[r]-split))))
+"""),
+md("""
+## 7. Prompt prefill、词表 logits 和 greedy 输出
+
+主线用 M=1，记录“你好”所在位置穿过第 0 层的中间数据，实际执行全部 24 层。当前目录优化版的 batch 分支是 M=64、激活逐行 scale，不是早期版本的 M=32 共享 scale。
 
 最后一个 prompt token 的 hidden state 是 [896]。Head 权重是 [151936,896]，因此 logits 是 [151936]。argmax 得到下一个 token ID，再把这个 ID 送回 Decoder::step()。
 """),
@@ -444,7 +518,7 @@ print("prompt length:", len(chat_ids), "KV:", KV_MODE)
 start = time.perf_counter()
 hidden = None
 for index, token_id in enumerate(chat_ids):
-    hidden = model.step(int(token_id), trace=(index == 0))
+    hidden = model.step(int(token_id), trace=(index == trace_pos))
     if index in (0, len(chat_ids)-1):
         print("prompt index:", index, "token:", token_id, "cache bytes:", model.cache_bytes())
 
@@ -455,10 +529,13 @@ for step in range(MAX_NEW_TOKENS):
     )
     next_id = int(np.argmax(logits))
     generated.append(next_id)
+    best = np.argsort(logits)[-3:][::-1]
+    print("分数最高的 3 项 (ID, token, logit):", [(int(j),tokenizer.decode([int(j)]),round(float(logits[j]),4)) for j in best])
     print("generation step:", step, "logits:", logits.shape,
           "next ID:", next_id, "piece:", repr(tokenizer.decode([next_id])))
-    if next_id == config["eos_token_id"]:
+    if next_id == config["eos_token_id"] or step+1 == MAX_NEW_TOKENS:
         break
+    print("decode: 只输入新 ID", next_id, "；复用历史长度", len(model.cache[0]))
     hidden = model.step(next_id)
 
 print("generated IDs:", generated)
@@ -467,7 +544,7 @@ print("elapsed seconds:", round(time.perf_counter()-start, 2))
 print("final KV payload bytes:", model.cache_bytes())
 """),
 md("""
-## 7. 如何继续研究
+## 8. 如何继续研究
 
 可以直接修改以下位置：
 
@@ -485,11 +562,13 @@ notebook = {
     "cells": cells,
     "metadata": {
         "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
-        "language_info": {"name": "python", "version": "3.11"},
+        "language_info": {"name": "python"},
     },
     "nbformat": 4,
     "nbformat_minor": 5,
 }
+for i, cell in enumerate(cells):
+    cell["id"] = f"qwen-stage-{i:02d}"
 out = Path(__file__).with_name("qwen_w4a8_end_to_end_walkthrough.ipynb")
 out.write_text(json.dumps(notebook, ensure_ascii=False, indent=1), encoding="utf-8")
 print(out)

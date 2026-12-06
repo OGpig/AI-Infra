@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>从 Hugging Face 权重到 RK3576 NPU · Qwen2.5-0.5B 端到端走查</title>
+
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], tags: 'none' },
+  svg: { fontCache: 'global' },
+  options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+};
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+
+<style>
+  :root {
+    --ink: #1a1c1f;
+    --ink-soft: #4b5157;
+    --ink-faint: #7b838b;
+    --line: #e3e6ea;
+    --bg: #fbfbfa;
+    --card: #ffffff;
+    --accent: #0b6b5b;
+    --accent-soft: #e8f3f0;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --serif: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", Georgia, serif;
+    --sans: -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans); font-size: 16px; line-height: 1.78;
+  }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 56px 28px 96px; }
+
+  header.hero { border-bottom: 1px solid var(--line); padding-bottom: 28px; margin-bottom: 36px; }
+  .kicker { font-size: 12.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  h1 { font-family: var(--serif); font-size: 33px; line-height: 1.35; margin: 12px 0 10px; font-weight: 700; letter-spacing: -.01em; }
+  .sub { color: var(--ink-soft); font-size: 15.5px; margin: 0; }
+  .meta { margin-top: 18px; font-size: 13px; color: var(--ink-faint); display: flex; gap: 18px; flex-wrap: wrap; }
+  .meta b { color: var(--ink-soft); font-weight: 600; }
+
+  h2 { font-family: var(--serif); font-size: 23px; margin: 54px 0 6px; padding-top: 26px; border-top: 1px solid var(--line); font-weight: 700; }
+  h2 .num { color: var(--accent); font-size: 15px; font-family: var(--mono); margin-right: 10px; vertical-align: 2px; }
+  h3 { font-size: 17px; margin: 30px 0 8px; font-weight: 650; color: var(--ink); }
+  p { margin: 10px 0; }
+  a { color: var(--accent); text-decoration: none; border-bottom: 1px solid #bfe0d8; }
+
+  /* 变量就地解释 */
+  var { font-family: var(--mono); font-style: normal; font-size: .93em; background: #f2f4f6; padding: 1px 5px; border-radius: 4px; color: #24282c; }
+  .def { color: var(--ink-soft); }
+  .def::before { content: "（"; }
+  .def::after { content: "）"; }
+  .def em { font-style: normal; color: var(--accent); font-weight: 600; }
+
+  /* 小卡片：函数/维数/步骤，替代大表格 */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin: 16px 0; }
+  .card > .head { font-size: 13px; color: var(--ink-faint); display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
+  .card > .head .tag { font-family: var(--mono); font-size: 11.5px; background: var(--accent-soft); color: var(--accent); padding: 2px 7px; border-radius: 999px; letter-spacing: .02em; }
+  .card > .head .fn { font-family: var(--mono); font-size: 13.5px; color: var(--ink); }
+
+  .step { display: grid; grid-template-columns: 34px 1fr; gap: 14px; margin: 22px 0; }
+  .step .no { font-family: var(--mono); font-size: 13px; color: #fff; background: var(--accent); width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin-top: 2px; }
+  .step .body { min-width: 0; }
+  .step h4 { margin: 0 0 4px; font-size: 16px; font-weight: 650; }
+  .step .where { font-family: var(--mono); font-size: 12.5px; color: var(--ink-faint); margin-bottom: 6px; }
+
+  pre { background: #f6f7f8; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px;
+        padding: 12px 14px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.62; color: #22262a; }
+  code { font-family: var(--mono); font-size: .93em; background: #f2f4f6; padding: 1px 5px; border-radius: 4px; }
+  pre code { background: none; padding: 0; }
+
+  .dims { margin: 10px 0 2px; font-size: 14.5px; color: var(--ink-soft); border-left: 2px solid var(--accent-soft); padding-left: 12px; }
+  .dims b { color: var(--accent); font-weight: 600; font-family: var(--mono); font-size: 12.5px; letter-spacing: .03em; }
+
+  .note { background: var(--accent-soft); border-radius: 8px; padding: 12px 16px; font-size: 14.5px; color: #14453d; margin: 18px 0; }
+  .note b { color: #0b5347; }
+
+  .chain { font-family: var(--mono); font-size: 13px; color: var(--ink-soft); background: #f6f7f8;
+           border: 1px dashed var(--line); border-radius: 8px; padding: 14px 16px; line-height: 2; overflow-x: auto; white-space: pre; }
+
+  ul.plain { margin: 10px 0; padding-left: 20px; }
+  ul.plain li { margin: 6px 0; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .stat .k { font-size: 12px; color: var(--ink-faint); letter-spacing: .04em; }
+  .stat .v { font-family: var(--mono); font-size: 20px; margin-top: 4px; color: var(--ink); }
+  .stat .u { font-size: 12px; color: var(--ink-faint); margin-left: 4px; }
+
+  .files { font-family: var(--mono); font-size: 13px; line-height: 1.95; }
+  .files .d { color: var(--ink-faint); }
+
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--ink-faint); }
+
+  @media (max-width: 640px) {
+    .wrap { padding: 32px 18px 64px; }
+    h1 { font-size: 26px; }
+    h2 { font-size: 20px; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { max-width: none; padding: 0; }
+    h2 { page-break-after: avoid; }
+    pre, .card, .step { page-break-inside: avoid; }
+  }
+  #mathjax-fail { display: none; margin: 18px 0; padding: 12px 16px; background: #fff4e5; border-radius: 8px; color: #7a4b00; font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">End-to-end walkthrough · RK3576</div>
+  <h1>从 Hugging Face 权重到 NPU 推理：<br>Qwen2.5-0.5B 的拆解、分块与一次「你好」的完整旅程</h1>
+  <p class="sub">这份文档沿着真实代码走一遍：HF 的张量怎么被拆开、哪些交给 NPU、哪些留在 CPU，
+  以及一句话从字符变成 token、再变成 logits 的每一步，每一步都标注张量维数与每一维的含义。</p>
+  <div class="meta">
+    <span><b>模型</b> Qwen2.5-0.5B-Instruct（bf16）</span>
+    <span><b>开发板</b> RK3576，NPU 6 TOPS</span>
+    <span><b>代码</b> <code>research/direct-matmul-dec06/cpp</code></span>
+    <span><b>量化包</b> <code>pkg9</code>（571 MB，格式 <code>qwen-w4a8-cpp-v1</code>）</span>
+  </div>
+</header>
+
+<div id="mathjax-fail">公式未能加载（离线时会发生）。LaTeX 源码仍可读：行内是 <code>\( … \)</code>，独立公式是 <code>\[ … \]</code>。</div>
+
+<div class="note">
+  <b>先更正一处前提。</b>你提到「CPU + GPU 协同」。这块板<strong>没有可用于大模型推理的 GPU</strong>：
+  Mali-G52 只负责显示，RKNN 的 LLM 后端只走 NPU。所以真实的异构是 <strong>CPU + NPU</strong>。
+  下文全部按事实写；如果把 NPU 换成 GPU，数据流结构不变，只是矩阵乘的执行者换了。
+</div>
+
+<div class="note">
+  <b>关于符号。</b>为了少写数字，下文用几个固定记号：<var>H</var><span class="def">隐藏维 <em>896</em></span>、
+  <var>I</var><span class="def">FFN 中间维 <em>4864</em></span>、<var>L</var><span class="def">层数 <em>24</em></span>、
+  <var>T</var><span class="def">token 数（序列长度）</span>、<var>V</var><span class="def">词表大小 <em>151936</em></span>、
+  <var>D</var><span class="def">单头维度 <em>64</em></span>。它们在本节定义一次，后文直接使用。
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="num">01</span>Hugging Face 里到底有什么</h2>
+
+<p>打开 <code>models/Qwen2.5-0.5B-Instruct/</code>，只有四个真正重要的文件。逐个说清楚：</p>
+
+<div class="card">
+  <div class="head"><span class="tag">文件</span><span class="fn">config.json</span></div>
+  结构超参。它不存权重，只存"模型长什么样"。我们真正用到的是其中七个字段，其余忽略。
+</div>
+
+<div class="card">
+  <div class="head"><span class="tag">文件</span><span class="fn">model.safetensors</span></div>
+  <p style="margin:0">全部权重，bfloat16。文件结构是：前 8 字节是 JSON 头的长度，接着是 JSON 头，
+  再往后是连续的张量数据区；每个张量在头里记录 <code>dtype</code>、<code>shape</code>、
+  <code>data_offsets</code>（相对数据区起点的偏移）。<strong>正因为它是"头 + 连续数据"，才能被 mmap 直接映射</strong>，
+  我们的导出工具 <code>qwen-export</code> 正是按偏移直接读张量，不经过 Python。</p>
+</div>
+
+<div class="card">
+  <div class="head"><span class="tag">文件</span><span class="fn">tokenizer.json</span></div>
+  分词器：<code>model.vocab</code> 是"字符串 → id"的字典；<code>model.merges</code> 是 BPE 的合并规则
+  （每条形如 <code>[左, 右] → 新 id</code>，位置越靠前优先级越高）；<code>added_tokens</code> 是
+  特殊符号（<code>&lt;|im_start|&gt;</code> 等），它们不参与 BPE，必须先被整体切出来。
+</div>
+
+<div class="card">
+  <div class="head"><span class="tag">文件</span><span class="fn">tokenizer_config.json</span></div>
+  里面有 <code>chat_template</code>（ChatML）。我们只实现单轮分支：模板指纹不匹配就直接报错，不猜。
+</div>
+
+<h3>1.1 config.json 的七个字段，各自决定了什么尺寸</h3>
+
+<p>不用表格，逐条念一遍，每条都说清"它决定了哪个维"：</p>
+
+<ul class="plain">
+  <li><code>hidden_size = 896</code> → 残差流的宽度 <var>H</var>；所有 RMSNorm 的长度、所有线性层的<strong>输入维</strong>都是它。</li>
+  <li><code>intermediate_size = 4864</code> → FFN 的中间宽度 <var>I</var>；<code>gate_proj</code>/<code>up_proj</code> 的输出维、
+    <code>down_proj</code> 的输入维。</li>
+  <li><code>num_hidden_layers = 24</code> → 重复的层数 <var>L</var>；它决定了 KV cache 有多少份、权重有多少套。</li>
+  <li><code>num_attention_heads = 14</code> → 查询头数；于是单头维度 \(D = H/14 = 64\)。</li>
+  <li><code>num_key_value_heads = 2</code> → KV 头数，比查询头少，即 GQA：<strong>7 个查询头共享 1 个 KV 头</strong>。</li>
+  <li><code>vocab_size = 151936</code> → 词表行数 <var>V</var>；embedding 的行数、最终 logits 的长度。</li>
+  <li><code>rms_norm_eps = 1e-6</code> → RMSNorm 分母里的稳定项；<code>rope_theta = 1e6</code> → RoPE 的基频 \(\Theta\)。</li>
+</ul>
+
+<h3>1.2 权重张量：形状与它代表的东西</h3>
+
+<p>每个线性层的权重在 HF 里都是 <code>[输出维, 输入维]</code>（PyTorch 的 <code>nn.Linear</code> 约定，
+即 \(y = xW^\top + b\)）。因此读形状时要反过来想：<strong>行数是它"产出多少"，列数是它"吃进多少"</strong>。</p>
+
+<ul class="plain">
+  <li><code>model.embed_tokens.weight</code> \([V, H]\)：<var>V</var>=151936 行（每个词一行），<var>H</var>=896 列。
+    由于 <code>tie_word_embeddings = true</code>，<strong>它同时就是词表头</strong>——查表和输出共用同一张矩阵。</li>
+  <li><code>self_attn.q_proj.weight</code> \([H, H]\)：896 行 896 列。因为它要产出 14 个头 × 64 维 = 896。</li>
+  <li><code>self_attn.k_proj.weight</code>、<code>v_proj.weight</code> \([128, H]\)：只有 128 行，因为只产出 2 个 KV 头 × 64 = 128。</li>
+  <li><code>self_attn.o_proj.weight</code> \([H, H]\)：把 14 个头拼回 896。</li>
+  <li><code>mlp.gate_proj</code>、<code>up_proj</code> \([I, H]\) = 4864 × 896；<code>mlp.down_proj</code> \([H, I]\) = 896 × 4864。</li>
+  <li>两个 <code>layernorm.weight</code> \([H]\) 与 <code>model.norm.weight</code> \([H]\)：都是逐元素的增益 \(w\)，不是矩阵。</li>
+</ul>
+
+<p>把参数量算一遍（这决定后面所有的内存账）：</p>
+
+\[
+\underbrace{24}_{L}\times\underbrace{\big(2\cdot H^2 + 2\cdot 128 H + 3\cdot H I\big)}_{\text{每层}}
+\;+\;\underbrace{VH}_{\text{词表}} \;=\; 493{,}962{,}112 \;\approx\; 0.494\text{ B}
+\]
+
+<div class="dims"><b>维数</b> 每层 \(2H^2\) 来自 q/o 两个 896×896；\(2\cdot128H\) 来自 k/v；\(3HI\) 来自 gate/up/down。
+按 bf16 存，约 988 MB。</div>
+
+<h3>1.3 PyTorch 的前向，用维数写出来</h3>
+
+<div class="chain">input_ids        [T]                  T 个 token 的词表下标
+  │ 查表
+x                [T, H]               每行一个 token 的「残差流」向量
+  │ × L 层
+  │   h = RMSNorm(x)                  [T, H]
+  │   q = h·Wqᵀ + bq                  [T, H]    （14 头 × 64）
+  │   k = h·Wkᵀ + bk                  [T, 128]  （2 头 × 64）
+  │   v = h·Wvᵀ + bv                  [T, 128]
+  │   q, k ← RoPE(pos)                按位置旋转
+  │   att = softmax(q·kᵀ/√D)·v         [T, H]
+  │   x = x + att·Woᵀ                 [T, H]
+  │   h = RMSNorm(x)
+  │   g = silu(h·Wgᵀ) ⊙ (h·Wuᵀ)       [T, I]
+  │   x = x + g·Wdᵀ                   [T, H]
+  │ RMSNorm
+logits           [T, V]               取最后一行 → argmax → 下一个 token</div>
+
+<div class="dims"><b>维数</b> 注意 \(q\cdot k^\top\) 的形状是 \([T,T]\)：<strong>第 (i, j) 个元素是"第 i 个 token 对第 j 个 token 的注意力打分"</strong>。
+这也是长上下文时计算量随 \(T^2\) 增长的原因。</div>
+
+<!-- ============================================================ -->
+<h2><span class="num">02</span>我们怎么把它拆开用</h2>
+
+<h3>2.1 三类算子，三种命运</h3>
+
+<p>拆解的第一原则不是"哪些能跑在 NPU 上"，而是<strong>"搬过去的代价是否小于收益"</strong>。
+实测一次 NPU 调用的价格是 \(70\,\mu s\) 固定开销加上权重字节数除以 11 GB/s（板载 LPDDR4X 带宽）。</p>
+
+<ul class="plain">
+  <li><strong>大矩阵乘 → NPU。</strong>七个投影（q/k/v/o/gate/up/down）加上词表头，占参数量的 99.9%，
+    它们每次都要把上百 MB 权重从 DRAM 读一遍，只有 NPU 的带宽通道能吃下。</li>
+  <li><strong>逐元素与小算子 → CPU。</strong>RMSNorm、RoPE、softmax、SiLU、残差加、argmax。
+    它们的输入只有 896 或 4864 个数，搬去 NPU 的 70 µs 固定开销比计算本身还贵。</li>
+  <li><strong>状态 → CPU 内存。</strong>KV cache 每步都在追加，留在本地最省；激活缓冲同理。</li>
+</ul>
+
+<h3>2.2 每个 HF 张量被改写成什么</h3>
+
+<ul class="plain">
+  <li><code>embed_tokens.weight</code> 被<strong>存两份</strong>：一份保持 bf16 供 CPU 查表（<code>embedding.bf16</code>，272 MB，mmap 只读）；
+    一份逐行量化成 int8 供 NPU 做词表头（<code>head.&lt;i&gt;.w8</code> + <code>head.&lt;i&gt;.scale</code>，136 MB）。</li>
+  <li>七个投影被量化成 <strong>int4</strong>，每个输出行一个 fp16 scale，按 NPU 的块序打包成
+    <code>model.layers.&lt;i&gt;.&lt;proj&gt;.&lt;row&gt;.&lt;col&gt;.w4</code>，配套 <code>.scale</code> 与（仅 q/k/v 有的）<code>.bias.f32</code>。</li>
+  <li>三处 RMSNorm 的增益被转成 fp32（<code>.f32</code>），不量化——它们只有 896 个数，量化得不偿失。</li>
+  <li>导出时还会顺手算一份整数参考输出 <code>.ref</code>，供板端 <code>check</code> 逐值对拍（168 个投影共 304,128 个 int32）。</li>
+</ul>
+
+<h3>2.3 量化公式：两处 scale 分别留在谁手里</h3>
+
+<p>权重侧，逐输出行取绝对最大值：</p>
+
+\[
+s^{\text{w}}_{i} = \frac{\max_j |W_{i,j}|}{7},\qquad
+q_{i,j} = \operatorname{clamp}\!\left(\operatorname{round}\!\left(\frac{W_{i,j}}{s^{\text{w}}_{i}}\right), -8, 7\right)
+\]
+
+<p>激活侧，逐 token（逐行）取绝对最大值：</p>
+
+\[
+s^{\text{a}}_{r} = \frac{\max_k |x_{r,k}|}{127},\qquad
+\hat{x}_{r,k} = \operatorname{clamp}\!\left(\operatorname{round}\!\left(\frac{x_{r,k}}{s^{\text{a}}_{r}}\right), -127, 127\right)
+\]
+
+<p>而 NPU 只负责整数累加，<strong>两个 scale 都留给我们自己在 CPU 上乘</strong>：</p>
+
+\[
+y_{r,i} \;=\; \Big(\sum_{k} \hat{x}_{r,k}\, q_{k,i}\Big)\cdot s^{\text{a}}_{r}\cdot s^{\text{w}}_{i}
+\]
+
+<div class="note">
+  <b>这一步是整个批处理能成立的关键。</b>RKNN 的 A 侧只允许「每层一个 scale」，看似堵死了批量推理；
+  但既然乘回 scale 的动作在我们手里，就可以<strong>每行各自归一化、出结果再按行乘回各自的 \(s^{\text{a}}_r\)</strong>。
+  这在数学上等价于 per-row 量化，于是 \(M\) 可以一次做 64 个 token，而不是被迫一个。
+</div>
+
+<h3>2.4 分块：为什么是 32×32，而不是按行连续</h3>
+
+<p>NPU 的权重不是"一行接一行"存的，而是按 <strong>32 行 × 32 列的子矩阵块</strong>排布：块序先行块后列块，
+块内再行优先；两个 4 bit 权重挤进一个字节，低半字节放偶列、高半字节放奇列。</p>
+
+\[
+\text{tile 的字节数} \;=\; \frac{n\cdot k}{2}
+\]
+
+<div class="dims"><b>为什么是 32</b> 硬件 tile 粒度决定。API 同时要求对齐：int4 时 K 需按 32 字节、N 需按 64 字节。
+\(896\times4\text{bit}=448\text{ B}\)、\(4864\times4\text{bit}=2432\text{ B}\)，都满足。</div>
+
+<p>切块用 <code>tiles(n, k)</code>，上限 <code>max_rows = 8192</code>、<code>max_cols = 4096</code>。于是：</p>
+
+<ul class="plain">
+  <li>q/o（896×896）、k/v（128×896）、gate/up（4864×896）都只有<strong>一块</strong>，文件名是 <code>.0.0.w4</code>。</li>
+  <li><code>down_proj</code>（896×4864）的 K 超过 4096，被切成两块：<code>.0.0.w4</code> 与 <code>.0.4096.w4</code>。</li>
+  <li>词表头按 4096 行一块，共 38 块——因为 \(151936 = 37\times4096 + 384\)，最后一块只有 384 行。</li>
+</ul>
+
+<div class="note">
+  <b>为什么 down 必须切、别的不用。</b>这不是"凑巧对齐"：把 \(K=4864\) 放进单个 tile 时，NPU 返回的整数结果
+  与参考不一致（板端报 <code>integer reference mismatch</code>）；切成 \(4096+768\) 后逐一相等。
+  这是实测出来的硬约束，写进了导出规则里。
+</div>
+
+<!-- ============================================================ -->
+<h2><span class="num">03</span>四个公式，逐符号对照代码</h2>
+
+<h3>3.1 RMSNorm <span style="font-weight:400;color:var(--ink-faint);font-size:14px">· <code>Decoder::norm</code> / <code>norm_rows</code></span></h3>
+
+\[
+\operatorname{RMSNorm}(x)_i \;=\; \frac{x_i}{\sqrt{\tfrac{1}{H}\sum_{j=1}^{H} x_j^2 + \varepsilon}}\; w_i
+\]
+
+<ul class="plain">
+  <li><var>x</var><span class="def">输入向量，长度 <em>H = 896</em></span></li>
+  <li><var>w</var><span class="def">逐元素增益，长度 <em>H</em>，从 <code>*.weight.f32</code> 读出</span></li>
+  <li><var>ε</var><span class="def">稳定项 <em>1e-6</em>，来自 manifest 的 <code>rms_norm_eps</code></span></li>
+  <li>输出仍是长度 <var>H</var> 的向量；批处理时对每行独立做（<code>norm_rows</code>，输入 \([m,H]\)）。</li>
+</ul>
+
+<h3>3.2 RoPE <span style="font-weight:400;color:var(--ink-faint);font-size:14px">· <code>rotate</code></span></h3>
+
+<p>在每个头的 64 维内部，把第 \(i\) 维与第 \(i+32\) 维当作一对做旋转：</p>
+
+\[
+\theta_i = \mathrm{pos}\cdot\Theta^{-2i/D},\qquad
+\begin{aligned}
+q'_{i} &= q_{i}\cos\theta_i - q_{i+D/2}\sin\theta_i\\[2pt]
+q'_{i+D/2} &= q_{i+D/2}\cos\theta_i + q_{i}\sin\theta_i
+\end{aligned}
+\qquad i \in [0, D/2)
+\]
+
+<ul class="plain">
+  <li><var>pos</var><span class="def">当前位置，<em>0…32767</em>；等于该层 KV cache 已有的长度</span></li>
+  <li><var>Θ</var><span class="def">基频 <em>1e6</em>（<code>rope_theta</code>）</span></li>
+  <li><var>D</var><span class="def">单头维度 <em>64</em>；因此 \(i\) 取 0…31，\(\cos,\sin\) 各只需 32 个数</span></li>
+  <li>q 与 k 都要转，v 不转。14 个头共用同一组 \(\cos/\sin\)，因为位置相同。</li>
+</ul>
+
+<h3>3.3 GQA 注意力 <span style="font-weight:400;color:var(--ink-faint);font-size:14px">· <code>attend_head</code></span></h3>
+
+\[
+a_{h,t} = \frac{q_h^\top k_{g(h),t}}{\sqrt{D}},\qquad
+p_{h,t} = \frac{e^{a_{h,t}}}{\sum_{\tau\le \mathrm{pos}} e^{a_{h,\tau}}},\qquad
+o_h = \sum_{t\le \mathrm{pos}} p_{h,t}\, v_{g(h),t}
+\]
+
+<ul class="plain">
+  <li><var>q_h</var><span class="def">第 <em>h</em> 个查询头的向量，长度 <em>D=64</em>；h 取 0…13</span></li>
+  <li><var>g(h)</var><span class="def">查询头到 KV 头的映射 <em>h / 7</em>（整数除法）→ 只有 0 或 1</span></li>
+  <li><var>k, v</var><span class="def">KV cache 里第 <em>t</em> 个位置的 K/V，各长 <em>64</em>（一个 KV 头）</span></li>
+  <li><var>a, p</var><span class="def">打分与概率，长度都等于 <em>pos+1</em>（含当前 token）</span></li>
+  <li>14 个 \(o_h\) 按头拼接，得到一行长度 <var>H</var> 的注意力输出。</li>
+</ul>
+
+<h3>3.4 SwiGLU <span style="font-weight:400;color:var(--ink-faint);font-size:14px">· <code>step</code> 内联</span></h3>
+
+\[
+u = W_{\text{up}}h,\quad g = W_{\text{gate}}h,\qquad
+a = \operatorname{silu}(g)\odot u,\qquad
+\text{out} = W_{\text{down}}a
+\]
+
+<ul class="plain">
+  <li><var>h</var><span class="def">RMSNorm 之后的输入，长度 <em>H</em></span></li>
+  <li><var>u, g</var><span class="def">两个中间向量，长度 <em>I = 4864</em>；\(\odot\) 是逐元素乘</span></li>
+  <li><var>a</var><span class="def">合并后的中间表示，长度 <em>I</em>，随后被 <code>down</code> 投回 <em>H</em></span></li>
+  <li>\(\operatorname{silu}(v) = v/(1+e^{-v})\)，我们在 CPU 上按元素算，实测它是 prefill 里第二大的 CPU 开销。</li>
+</ul>
+
+<h3>3.5 一次 NPU 调用 <span style="font-weight:400;color:var(--ink-faint);font-size:14px">· <code>Backend::multiply</code></span></h3>
+
+\[
+C = A_{\text{int8}}\cdot B_{\text{int4}}\in\mathbb{Z}^{M\times N},\qquad
+y_{r,i} = C_{r,i}\cdot s^{\text{a}}_r \cdot s^{\text{w}}_i + b_i
+\]
+
+<p>调用是同步的，没有异步队列，所以序列固定为：</p>
+
+<pre><code>memcpy(A 缓冲, 本行激活)
+rknn_mem_sync(A, TO_DEVICE)      // 把 A 刷到设备
+rknn_matmul_run()                // NPU 计算
+rknn_mem_sync(C, FROM_DEVICE)    // 把结果拉回
+读 C → 乘两个 scale → 加 bias</code></pre>
+
+<ul class="plain">
+  <li><var>M</var><span class="def">本次算几个 token：<em>decode 时 1</em>，<em>prefill 时 64</em></span></li>
+  <li><var>K</var><span class="def">该层输入维（896 或 4864）</span></li>
+  <li><var>N</var><span class="def">该层输出维（896 / 128 / 4864 / 1152 / 151936）</span></li>
+</ul>
+
+<!-- ============================================================ -->
+<h2><span class="num">04</span>一句话的旅程：输入「你好」</h2>
+
+<p>下面按真实执行顺序走一遍。<strong>每一步都写清楚：在哪个文件哪个函数、做了什么、张量是什么形状、每一维代表什么。</strong></p>
+
+<h3>4.1 分词：字符串 → 30 个整数</h3>
+
+<div class="step">
+  <div class="no">1</div>
+  <div class="body">
+    <h4>套 ChatML 模板</h4>
+    <div class="where">tokenizer.cpp · <code>Tokenizer::encode(text, raw=false)</code></div>
+    <p>把用户输入包进对话模板，得到一段固定格式的字符串。模板本身也占 token，这是"很短的一句话却有 30 个 token"的原因。</p>
+<pre><code>&lt;|im_start|&gt;system\nYou are Qwen, created by Alibaba Cloud. You are a helpful
+assistant.&lt;|im_end|&gt;\n&lt;|im_start|&gt;user\n你好&lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant\n</code></pre>
+    <div class="dims"><b>维数</b> 字符串，无维数概念；但它决定后面 <var>T</var> 的大小。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">2</div>
+  <div class="body">
+    <h4>先切特殊 token，再切普通文本</h4>
+    <div class="where">tokenizer.cpp · <code>Tokenizer::encode</code> 的扫描循环</div>
+    <p>在所有 <code>added_tokens</code> 里找最早出现的那个（同位置取更长的），它之前的普通文本交给下一步；
+    特殊串本身直接换成它的 id。<strong>顺序很关键</strong>：特殊串不能被 BPE 拆开，否则 id 就错了。</p>
+    <div class="dims"><b>维数</b> 交替得到「普通片段」与「特殊 id」；本句里有 4 个特殊 token。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">3</div>
+  <div class="body">
+    <h4>NFC 归一 + 正则分片</h4>
+    <div class="where">tokenizer.cpp · <code>encode_normal</code>（GLib 的 <code>g_utf8_normalize</code> 与 <code>g_regex_match</code>）</div>
+    <p>先把组合字符统一成 NFC（避免"é 写成 e+́"这种歧义），再用 Qwen 的分片正则切成词块：
+    中文一个字一块、英文按词、数字成组、符号单独。代码里要求分片<strong>完全覆盖</strong>输入，缺一块就报错，绝不静默丢字。</p>
+    <div class="dims"><b>维数</b> 片段列表；「你好」在这里通常是 2 个片段。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">4</div>
+  <div class="body">
+    <h4>字节映射</h4>
+    <div class="where">tokenizer.cpp · <code>encode_piece</code> 开头</div>
+    <p>把每个 UTF-8 <strong>字节</strong>映射成一个初始符号 id（<code>byte_id[]</code>）。所以一个中文字会是 3 个符号，
+    这也是 BPE 需要"合并"的前提。</p>
+    <div class="dims"><b>维数</b> 「你好」→ 3+3 = 6 个初始符号。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">5</div>
+  <div class="body">
+    <h4>BPE 合并到收敛</h4>
+    <div class="where">tokenizer.cpp · <code>encode_piece</code> 的 while 循环</div>
+    <p>每轮在相邻对里找<strong>优先级最高（rank 最小）</strong>的那一对，合并成一个新符号，重复直到没有可合并的对。
+    这与 HF 的实现一致，所以同一段文本在 C++ 与 Python 里得到的 id 完全相同（32 例回归测试通过）。</p>
+    <div class="dims"><b>维数</b> 6 个字节符号 → 2 个词 id（「你好」在 Qwen 词表里通常是一个整体）。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">6</div>
+  <div class="body">
+    <h4>得到 input_ids</h4>
+    <div class="where">main.cpp · <code>run()</code></div>
+    <p>把特殊 id 与普通 id 拼起来，得到完整的输入序列。</p>
+    <div class="dims"><b>维数</b> <var>ids</var> ∈ \([30]\)（板端实测 <code>prompt_ids</code> 长度 = 30）。
+      每一维的含义：第 \(i\) 个 token 在 151936 词表里的下标。</div>
+  </div>
+</div>
+
+<h3>4.2 装载：把 315 MB 权重放到 NPU 上</h3>
+
+<div class="step">
+  <div class="no">7</div>
+  <div class="body">
+    <h4>读结构、映射词表</h4>
+    <div class="where">decoder.cpp · <code>Decoder::Decoder</code></div>
+    <p>读 <code>manifest.json</code> 校验格式并取出 \(ε\)、\(Θ\)、<code>eos_token_id</code>；
+    用 <code>Mapped</code> 把 <code>embedding.bf16</code> 以只读方式 mmap，<strong>不整块读进内存</strong>，
+    只有被查到的行才会驻留。</p>
+    <div class="dims"><b>维数</b> <var>embed</var> ∈ \([151936, 896]\) bf16；每行是一个词的向量。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">8</div>
+  <div class="body">
+    <h4>逐层建线性层并上传</h4>
+    <div class="where">matmul.cpp · <code>Fused::Fused</code>、<code>Linear::Linear</code>、<code>Backend::upload</code></div>
+    <p>每层建 6 个可调用的块：qkv 融合块 1 个、o 1 个、gate 1 个、up 1 个、down 2 个（K 被切开）。
+    每个块建<strong>两套</strong> context（\(M=1\) 与 \(M=64\)），权重各上传一份，随后释放 host 副本。</p>
+    <div class="dims"><b>维数</b> 24 层 × 6 块 × 2 档 + 词表头 38 块 = <b>326 个 context</b>，
+      设备侧权重因此占两份（约 356 MB），这是当前 RSS 626 MiB 的主要来源。</div>
+  </div>
+</div>
+
+<h3>4.3 批量 prefill：30 个 token 一次算完</h3>
+
+<p>因为 \(30 < 64\)，整段 prompt 落在<strong>一个 chunk</strong> 里，\(m=30\)（不足 64 的行补零，不参与输出）。
+先把 id 变成激活矩阵：</p>
+
+\[
+x_{r,d} = \operatorname{bf16}\!\big(\text{embed}[\text{ids}[r],\,d]\big),\qquad r=0\ldots 29,\ d=0\ldots 895
+\]
+
+<div class="dims"><b>维数</b> \(x\in\mathbb{R}^{64\times 896}\)：行 = 第 \(r\) 个 token，列 = 该 token 的隐藏维分量。</div>
+
+<p>然后对 24 层重复下面 8 步。每步都标了维数——注意<strong>第一维始终是 token，第二维才是特征</strong>。</p>
+
+<div class="step">
+  <div class="no">9</div>
+  <div class="body">
+    <h4>注意力前 RMSNorm</h4>
+    <div class="where">decoder.cpp · <code>norm_rows(h, m, layer.attention_norm, eps)</code></div>
+    <p>对每一行独立做 3.1 的 RMSNorm，增益来自该层的 <code>input_layernorm.weight.f32</code>。</p>
+    <div class="dims"><b>维数</b> \(h \in \mathbb{R}^{64\times 896}\) → 同形状原地覆盖。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">10</div>
+  <div class="body">
+    <h4>QKV 融合投影（一次 NPU 调用）</h4>
+    <div class="where">matmul.cpp · <code>Fused::forward</code> → <code>Backend::multiply</code></div>
+    <p>q、k、v 三个投影吃的是<strong>同一个 \(h\)</strong>，所以把它们的权重沿输出维拼成一个 1152 列的矩阵，
+    一次调用就能算完，省掉两次固定开销。</p>
+\[
+[q\,|\,k\,|\,v] = h\cdot W_{\text{qkv}}^\top,\qquad W_{\text{qkv}}\in\mathbb{R}^{1152\times 896}
+\]
+    <div class="dims"><b>维数</b> 输入 \(h:[64,896]\)，权重 \(B:[896,1152]\)，输出 \([64,1152]\)；
+      1152 = 896（q）+ 128（k）+ 128（v）。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">11</div>
+  <div class="body">
+    <h4>拆回 q / k / v 三段</h4>
+    <div class="where">decoder.cpp · <code>prefill</code> 里的 <code>std::copy</code></div>
+    <p>按列偏移切开：前 896 列是 q，接着 128 列是 k，最后 128 列是 v。</p>
+    <div class="dims"><b>维数</b> \(q:[64,896]\)（14 头 × 64）、\(k:[64,128]\)、\(v:[64,128]\)（各 2 头 × 64）。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">12</div>
+  <div class="body">
+    <h4>RoPE，逐行用各自的位置</h4>
+    <div class="where">decoder.cpp · <code>rotate(qrow, cs, sn)</code></div>
+    <p>第 \(r\) 行的位置是 \(\mathrm{base}+r\)（<code>base</code> 是该层 cache 已有长度）。批处理时<strong>每行位置不同</strong>，
+    所以 \(\cos/\sin\) 必须逐行重算——这是批量 prefill 里最容易写错的地方。</p>
+    <div class="dims"><b>维数</b> 每行 \(q:[896]\)、\(k:[128]\)；\(\cos,\sin\) 各 \([32]\)。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">13</div>
+  <div class="body">
+    <h4>写入 KV cache</h4>
+    <div class="where">decoder.cpp · <code>layer.cache.emplace_back(CachedTensor(k), CachedTensor(v))</code></div>
+    <p>把这一行的 k/v 追加进该层的缓存。<code>CachedTensor</code> 有两种存法：fp32 原值，或 int8 码 + 每头一个 scale。
+    KV 只影响内存（86 MB → 23 MB），对速度无影响。</p>
+    <div class="dims"><b>维数</b> 每个位置存 \(k:[128]\)、\(v:[128]\)；30 个 token 后 cache 有 30 个位置。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">14</div>
+  <div class="body">
+    <h4>因果注意力（逐行，各自只能看到自己及之前）</h4>
+    <div class="where">decoder.cpp · <code>attend_upto(qrow, layer, base + r + 1)</code> → <code>attend_head</code></div>
+    <p>第 \(r\) 行只能看前 \(\mathrm{base}+r+1\) 个位置。<strong>这个上界就是因果掩码</strong>，
+    它同时保证了"同一 chunk 里后面的 token 不会泄漏给前面的 token"。</p>
+\[
+a_{h,t}=\frac{q_h^\top k_{g(h),t}}{\sqrt{64}},\quad
+p_{h,t}=\operatorname{softmax}_t(a_{h,t}),\quad
+o_h=\sum_{t} p_{h,t} v_{g(h),t}
+\]
+    <div class="dims"><b>维数</b> 每行输出 \(o:[896]\)（14 头 × 64）→ 整个 chunk 得到 \(att:[64,896]\)。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">15</div>
+  <div class="body">
+    <h4>输出投影 + 残差</h4>
+    <div class="where">decoder.cpp · <code>layer.linear[0].forward_batch</code></div>
+    <p>把注意力输出投回隐藏维，然后加回残差流。</p>
+\[
+x \leftarrow x + \operatorname{att}\cdot W_o^\top
+\]
+    <div class="dims"><b>维数</b> \([64,896]\times[896,896]^\top\to[64,896]\)，与 \(x\) 同形，可逐元素相加。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">16</div>
+  <div class="body">
+    <h4>FFN：norm → gate/up → SiLU → down → 残差</h4>
+    <div class="where">decoder.cpp · <code>norm_rows</code> + <code>linear[1]/[2]</code> + 内联 SiLU + <code>linear[3]</code></div>
+    <p>先再 norm 一次，然后并行算 gate 与 up 两个 4864 维的向量，逐元素做 \(\operatorname{silu}(g)\odot u\)，
+    再由 down 投回 896 维并加残差。SiLU 在 CPU 上算，实测每次 prefill 里有约 15% 的时间花在这里。</p>
+\[
+g=W_{\text{gate}}h,\quad u=W_{\text{up}}h,\quad
+a=\operatorname{silu}(g)\odot u,\quad
+x\leftarrow x + a\,W_{\text{down}}^\top
+\]
+    <div class="dims"><b>维数</b> \(g,u,a:[64,4864]\)；\(W_{\text{down}}:[4864,896]\)；回到 \([64,896]\)。</div>
+  </div>
+</div>
+
+<h3>4.4 取最后一个 token 的状态，算 logits</h3>
+
+<div class="step">
+  <div class="no">17</div>
+  <div class="body">
+    <h4>最终 RMSNorm</h4>
+    <div class="where">decoder.cpp · <code>norm(row, final_norm)</code></div>
+    <p>只对<strong>最后一个有效行</strong>做（第 \(m-1\) 行），因为只有它需要预测下一个词。</p>
+    <div class="dims"><b>维数</b> \([896]\)，即 <code>last_state</code>。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">18</div>
+  <div class="body">
+    <h4>词表头：896 → 151936（38 次 NPU 调用）</h4>
+    <div class="where">matmul.cpp · <code>Head::forward</code></div>
+    <p>把隐藏向量逐行量化成 int8，然后对 38 个 4096 行的块各做一次矩阵乘。
+    <strong>这就是"每 token 要读 136 MB 词表"的地方</strong>，也是 decode 的主要成本。</p>
+\[
+\text{logits}_v = \Big(\sum_{d} \hat{x}_d\, q_{d,v}\Big)\cdot s^{\text{a}}\cdot s^{\text{w}}_v
+\]
+    <div class="dims"><b>维数</b> 输入 \([896]\)，权重 \(B:[896,4096]\)（每块），输出累积成 \(\text{logits}\in\mathbb{R}^{151936}\)。</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="no">19</div>
+  <div class="body">
+    <h4>贪心选词</h4>
+    <div class="where">main.cpp · <code>std::max_element(row.begin(), row.end())</code></div>
+    <p>取分数最大的下标作为下一个 token；若等于 <code>eos_id</code>（151645）或达到步数上限则停止。</p>
+    <div class="dims"><b>维数</b> 标量 id ∈ [0, 151936)。</div>
+  </div>
+</div>
+
+<h3>4.5 后续每个 token：同一套流程，但 M = 1</h3>
+
+<p><code>Decoder::step(id)</code> 与 prefill 的 8 步完全同构，只是把 \(m\) 从 64 换成 1：
+每个张量的第一维变成 1，KV cache 每次多一个位置，<code>positions()</code> 从 30 递增。
+<strong>唯一的差别是 attention 的上界变成了整个 cache 的长度</strong>，所以长上下文时这一步会越来越贵
+（注意力开销 \(\propto T\)，但 logits 与权重读取不变）。</p>
+
+<!-- ============================================================ -->
+<h2><span class="num">05</span>账本：这些数字从哪来</h2>
+
+<div class="stats">
+  <div class="stat"><div class="k">每 token 必读字节</div><div class="v">315<span class="u">MB</span></div>
+    <div class="k">178.9（int4 权重）+ 136.1（int8 词表）</div></div>
+  <div class="stat"><div class="k">DRAM 带宽</div><div class="v">11<span class="u">GB/s</span></div>
+    <div class="k">由微基准反解</div></div>
+  <div class="stat"><div class="k">理论下界</div><div class="v">28.6<span class="u">ms/token</span></div>
+    <div class="k">315 MB ÷ 11 GB/s</div></div>
+  <div class="stat"><div class="k">实测 decode</div><div class="v">14.5–16.4<span class="u">tok/s</span></div>
+    <div class="k">60–68 ms/token</div></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="k">单次 NPU 调用</div><div class="v">70<span class="u">µs</span> + 字节/带宽</div>
+    <div class="k">含约 20 个 ioctl</div></div>
+  <div class="stat"><div class="k">prefill 调用</div><div class="v">2.25<span class="u">次/token</span></div>
+    <div class="k">144 次 / 64 token</div></div>
+  <div class="stat"><div class="k">RSS</div><div class="v">626<span class="u">MiB</span></div>
+    <div class="k">含两份权重 + 词表头</div></div>
+  <div class="stat"><div class="k">启动</div><div class="v">4.19<span class="u">s</span></div>
+    <div class="k">读包 + mmap + 上传</div></div>
+</div>
+
+<p>把账算成一句话：<strong>decode 的瓶颈不是算力，而是带宽</strong>。每生成一个 token 都要把
+178.9 MB 权重与 136.1 MB 词表从 DRAM 读一遍，11 GB/s 下就是 28.6 ms 的下限；
+实测 60–68 ms，多出来的部分是 182 次调用的固定开销（约 13 ms）与 CPU 侧的注意力/SiLU。</p>
+
+<div class="note">
+  <b>为什么不再提高批大小。</b>prefill 已经是 \(M=64\)（每 token 2.25 次调用，与 rkllm 的 ~2.6 持平）；
+  把 \(M\) 提到 128 反而更慢——短 prompt 会被补零行浪费 3.5 倍计算。批大小要匹配实际长度。
+</div>
+
+<footer>
+  文档对应提交 <code>7e54ec5</code>；代码在 <code>research/direct-matmul-dec06/cpp</code>；
+  数字来自 <code>results/</code> 下的实测 JSON，成本模型来自 <code>cpp/probes/mm_bench.cpp</code>。
+  本文为静态单页，公式由 MathJax 渲染；离线时仍可读 LaTeX 源码。
+</footer>
+
+</div>
+
+<script>
+  // MathJax 加载失败时给出提示（离线场景）
+  setTimeout(function () {
+    if (!window.MathJax || !MathJax.startup || !MathJax.startup.document) {
+      var el = document.getElementById('mathjax-fail');
+      if (el) el.style.display = 'block';
+    }
+  }, 4000);
+</script>
+</body>
+</html>
