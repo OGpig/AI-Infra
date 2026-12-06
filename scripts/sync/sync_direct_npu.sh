@@ -46,7 +46,7 @@ deploy_board() {
     ssh "${BOARD_SSH}" "mkdir -p '${BOARD_DST}/cpp'"
     scp -q "${VM_SSH}:${VM_DIR}/${REL}/staging/qwen-run" \
         "${VM_SSH}:${VM_DIR}/${REL}/staging/qwen-board-cpu" "${BOARD_SSH}:${BOARD_DST}/cpp/"
-    for p in pkg pkg75; do
+    for p in pkg pkg75 pkg8n; do
         if ssh "${VM_SSH}" "test -d '${VM_DIR}/${REL}/${p}'"; then
             echo "  - 同步 ${p}"
             if [ "${FORCE:-0}" != "1" ] && ssh "${BOARD_SSH}" "test -f '${BOARD_DST}/${p}/manifest.json'"; then

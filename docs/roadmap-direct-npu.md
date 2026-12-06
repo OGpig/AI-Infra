@@ -63,10 +63,19 @@ P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用
 | 168 个线性投影 | **已在 NPU** | — | — |
 | 词表头 | **已在 NPU**（int8） | 136 M MAC ≈ 300 ms | 已赚到 2.95× |
 | Attention 的 QKᵀ / PV | 672 次调用/步 × 70 µs ≈ **47 ms** | ≈ 0.1 ms × 上下文（t=176 时 17.6 ms） | **盈亏平衡 t≈470**，短上下文搬过去是亏的 |
-| Prefill 批处理（M=32） | 一次算 32 token，固定 70 µs 被摊薄 | 逐 token，M=1 | **该做**：TTFT 1.9 s → <0.5 s |
+| Prefill 批处理（M=32） | **实测 M=32 可行**：4864 矩阵 272→17.1 µs/token（15.9×），896 矩阵 64.8→5.1 µs/token（12.7×） | 逐 token，M=1 | **该做**：TTFT 1.9 s → ~0.3 s，NPU 占空比 6% → 30%+ |
 
 结论：**"把矩阵交给 NPU"的正确形态不是把 attention 也塞进去，而是把 M 做大**（prefill 批量），
 因为单次调用有 70 µs 固定成本，M=1 的 GEMV 无法摊薄它。
+
+### P6 设计（prefill 批处理）
+
+| 步骤 | 内容 | 风险 |
+|---|---|---|
+| 1 | `Backend` 增加 M 参数与 `upload_batch/run_batch`；A 改 FP16（type 7 `F16×INT4`），避免"A 只能 per-layer 量化"的粒度冲突 | 需确认 type 7 在本平台可用（探针里未测 A=FP16 组合） |
+| 2 | `Decoder::prefill(ids)`：按 32 切块，块内做带因果掩码的注意力，写入 KV | 批量 attention 要正确处理块内因果 + 历史 KV |
+| 3 | 数值校验：与逐 token prefill 的 KV 比对（应逐位一致，除 fp16 A 的舍入差） | 若 A 改 FP16，KV 会有微小差异，需要接受或改用 int8 整批 scale |
+| 4 | 测 TTFT 与 NPU 占空比 | — |
 
 ---
 

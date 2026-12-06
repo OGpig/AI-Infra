@@ -1,0 +1,64 @@
+{
+ "exp_id": "exp-20261206-mbatch-probe",
+ "date": "2026-12-06",
+ "question": "rknn_matmul 支持 M>1 吗？单次调用成本能被摊薄多少？",
+ "results": [
+  {
+   "k": 896,
+   "n": 4864,
+   "bits": 4,
+   "M": 1,
+   "us_per_call": 272.4,
+   "us_per_token": 272.4
+  },
+  {
+   "k": 896,
+   "n": 4864,
+   "bits": 4,
+   "M": 8,
+   "us_per_call": 327.2,
+   "us_per_token": 40.9
+  },
+  {
+   "k": 896,
+   "n": 4864,
+   "bits": 4,
+   "M": 32,
+   "us_per_call": 548.2,
+   "us_per_token": 17.1
+  },
+  {
+   "k": 896,
+   "n": 896,
+   "bits": 4,
+   "M": 1,
+   "us_per_call": 64.8,
+   "us_per_token": 64.8
+  },
+  {
+   "k": 896,
+   "n": 896,
+   "bits": 4,
+   "M": 8,
+   "us_per_call": 70.6,
+   "us_per_token": 8.8
+  },
+  {
+   "k": 896,
+   "n": 896,
+   "bits": 4,
+   "M": 32,
+   "us_per_call": 162.5,
+   "us_per_token": 5.1
+  }
+ ],
+ "verdict": {
+  "speedup_per_token": {
+   "gateup_4864": 15.9,
+   "qkv_896": 12.7
+  },
+  "implication": "M=32 时单个矩阵的每 token 成本降到 5-17µs；prefill 从 36×60ms=2.2s 可降到 ~0.3s，NPU 占空比从 6% 升到 30%+",
+  "blocker": "A 侧量化只支持 per-layer；M=32 需改 A 为 FP16(type 7 F16×INT4) 或整批共享 scale",
+  "memory": "批处理 context 与 M=1 context 不能共用 B（M 在建 context 时固定）→ prefill 期间临时多占 178MB，用完即 destroy"
+ }
+}
