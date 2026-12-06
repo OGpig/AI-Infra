@@ -94,6 +94,8 @@ def main():
     ap.add_argument("--policy")
     ap.add_argument("--stats")
     ap.add_argument("--report", help="对匹配的张量打印量化相对误差")
+    ap.add_argument("--allow-control", action="store_true",
+                    help="允许输入就是控制检查点（仅用于复现/回归比对）")
     a = ap.parse_args()
 
     policy = load_policy(a.policy)
@@ -106,8 +108,8 @@ def main():
         if config_id(a.checkpoint) != s["config"]:
             raise ValueError("configuration or tokenizer mismatch")
         input_hash = digest(h)
-        if input_hash == s["control_weights_sha256"]:
-            raise ValueError("expected an independent checkpoint")
+        if input_hash == s["control_weights_sha256"] and not a.allow_control:
+            raise ValueError("expected an independent checkpoint（要复现请加 --allow-control）")
         hn, = struct.unpack_from("<Q", h)
         hm = json.loads(h[8:8 + hn])
 
