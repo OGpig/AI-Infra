@@ -63,7 +63,7 @@ def main():
     )
 
     print("[VM  ] load_onnx ...")
-    ret = rknn.load_onnx(model=a.onnx, inputs=[a.input_name] if a.input_name else None)
+    ret = rknn.load_onnx(model=a.onnx, input_name_list=[a.input_name] if a.input_name else None)
     if ret != 0:
         sys.exit(f"[ERROR] load_onnx 失败: {ret}")
 

@@ -21,15 +21,12 @@
 
 | 模型 | 来源 | 输入 | 精度 | 大小 | 备注 |
 |---|---|---|---|---|---|
-| mobilenetv2-12_fp16.rknn | VM 自带 `/home/tronlong/rknn_model_zoo/examples/mobilenet/model/mobilenetv2-12.onnx` | mobilenetv2-12.onnx | FP16 | 7,640,625 B | 已转换并部署；未测 NPU 推理或分类精度 |
+| _（待填）_ | — | — | — | — | 首个模型接入时登记 |
 
 ## 校验和
 
 转换后建议记录，便于确认"板上跑的就是这个文件"：
 
 ```bash
-sha256sum models/*.rknn     # [VM] 或 [BOARD]，各自从项目根目录执行
+md5sum models/*.rknn        # [VM] 或 [BOARD]
 ```
-
-2026-12-06：输入 ONNX 的 SHA-256 为 `10c7eccc10d48a50265ed7904e00673690d56d1653a8e1e90a4b2b69e5add47a`；
-输出 RKNN 的 SHA-256 为 `382ca68fb2005a0ee9c521d9fdc1438ccf5fd7f454626a1c3c71600deae310a4`（三端一致）。
