@@ -59,7 +59,7 @@ make -j2 all qwen-board-cpu
 | 开关 | 取值 | 作用 |
 |---|---|---|
 | `--head` | `cpu` / `w4` / `w8` | 词表头实现：CPU BF16 点积 / NPU INT4 / NPU INT8（默认 w8） |
-| `--prefill` | `token` / `batch` | 逐 token 前向 / 批量前向（默认 batch，M=64） |
+| `--prefill` | `token` / `batch` | 逐 token 前向 / 批量前向（默认 batch；总输入 ≤32 用 M=32，否则 M=64） |
 | `--kv` | `fp32` / `int8` | KV 缓存精度（速度不变，int8 省内存） |
 | `QWEN_PROFILE=1` | 环境变量 | 打印分相位耗时（`[profile]` 与 `[prefill]`），不设则零开销 |
 
@@ -81,3 +81,4 @@ make -j2 all qwen-board-cpu
 - 分相位：`QWEN_PROFILE=1`；成本模型：单次调用 ≈ **70 µs + 权重字节 × 0.09 µs/KB（≈11 GB/s）**。
 - 探针源码在 `probes/`（微基准、M 扫描、间隙/DVFS、动态 shape、FP16 激活），各自对应一条结论。
 - 外部采样用仓库根目录的 `tools/bench_external.py`（TTFT/decode/RSS/HWM/NPU 频率与负载/温度）。
+- 2026-12-07：[同输入 TTFT 对照、Linux 采样和回归验证](../../../docs/ttft-rk3576-dec07.md)。短输入交叠释放批处理资源，长输入按 query 行并行 attention；板端 `qwen-run` 需 `libgomp.so.1`。

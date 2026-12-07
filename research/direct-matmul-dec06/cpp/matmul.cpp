@@ -1,4 +1,8 @@
 #include "matmul.hpp"
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 #ifndef QWEN_CPU
 #include "rknn_matmul_api.h"
 #endif
@@ -58,7 +62,42 @@ struct Backend::Context {
 #else
 struct Backend::Context {};
 #endif
-Backend::Backend() = default;
+// Only the inference thread touches resident. Once sync C has completed on the
+// final chunk, move that independent context to a single teardown worker.
+struct Backend::Reclaimer {
+    std::mutex mutex;
+    std::condition_variable wake;
+    std::deque<std::unique_ptr<Context>> queue;
+    bool stopping = false;
+    std::thread worker{[this] {
+        for (;;) {
+            std::unique_lock<std::mutex> lock(mutex);
+            wake.wait(lock, [this] { return stopping || !queue.empty(); });
+            if (queue.empty()) return;
+            auto retired = std::move(queue.front());
+            queue.pop_front();
+            lock.unlock();
+            retired.reset();
+        }
+    }};
+    void push(std::unique_ptr<Context> ctx) {
+        { std::lock_guard<std::mutex> lock(mutex); queue.push_back(std::move(ctx)); }
+        wake.notify_one();
+    }
+    ~Reclaimer() {
+        { std::lock_guard<std::mutex> lock(mutex); stopping = true; }
+        wake.notify_one();
+        worker.join();
+    }
+};
+void Backend::begin_last_chunk() {
+#ifndef QWEN_CPU
+    if (!std::getenv("QWEN_SERIAL_RECLAIM")) reclaim = std::make_unique<Reclaimer>();
+#endif
+}
+Backend::Backend(int rows) : batch_rows(rows) {
+    require(rows == 32 || rows == kBatch, "unsupported prefill row count");
+}
 Backend::~Backend() = default;
 
 static uint32_t next_block_id() {
@@ -112,6 +151,10 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
         for (int j = 0; j < t.n; ++j) {
             row[j] += src[j];
         }
+    }
+    if (reclaim && m > 1) {
+        reclaim->push(std::move(it->second));
+        resident.erase(it);
     }
 #else
     (void)wbytes;
@@ -180,6 +223,7 @@ void Backend::multiply_f16(uint32_t id, const Tile &t, const __fp16 *x, float *y
 }
 
 void Backend::drop_batches() {
+    reclaim.reset(); // Join here: no teardown debt in decode or shutdown.
     for (auto it = resident.begin(); it != resident.end();) {
         if (it->first.second > 1) {
             it = resident.erase(it);
@@ -198,7 +242,7 @@ Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p,
     for (auto t : tiles(n, k)) {
         Block b{t, next_block_id(), read_array<uint8_t>(dir / tile_name(key, t), t.n * t.k / 2)};
         backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, 1);
-        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, kBatch);
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, backend.batch_rows);
 #ifndef QWEN_CPU
         b.bytes.clear();          // 常驻设备后释放 host 副本（容量保留，避免反复分配）
         b.bytes.shrink_to_fit();
@@ -249,13 +293,13 @@ Fused::Fused(const fs::path &dir, const std::vector<std::pair<std::string, Proje
         b.bytes.assign(payload.begin() + off, payload.begin() + off + size_t(t.n) * k / 2);
         off += size_t(t.n) * k / 2;
         backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, 1);
-        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, kBatch);
+        backend.upload(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, backend.batch_rows);
         b.bytes.clear();
         b.bytes.shrink_to_fit();
         blocks.push_back(std::move(b));
     }
     require(off == payload.size(), "fused payload size mismatch");
-    acc.resize(size_t(kBatch) * n);
+    acc.resize(size_t(backend.batch_rows) * n);
 }
 
 Head::Head(const fs::path &dir, int vocab_size, int hidden_size, int bits_, Backend &backend)
@@ -280,7 +324,7 @@ Head::Head(const fs::path &dir, int vocab_size, int hidden_size, int bits_, Back
 }
 
 void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> &out) const {
-    require(m <= kBatch, "batch too large");
+    require(m <= backend.batch_rows, "batch too large");
     std::vector<float> row_scale(size_t(kBatch), 1.f);
     std::vector<int8_t> q(size_t(kBatch) * k, 0);
     for (int r = 0; r < m; ++r) {
@@ -297,7 +341,7 @@ void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> 
         }
     }
     // m==1（decode）用单行 context，避免把 1 个 token 按 kBatch 行计算
-    const int mm = (m == 1) ? 1 : kBatch;
+    const int mm = (m == 1) ? 1 : backend.batch_rows;
     std::fill(acc.begin(), acc.end(), 0);
     for (auto &b : blocks) {
         backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), mm, n, k);
@@ -313,7 +357,7 @@ void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> 
 }
 
 void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) const {
-    require(m <= kBatch, "batch too large");
+    require(m <= backend.batch_rows, "batch too large");
     // A 侧只能 per-layer 量化，但 scale 不必共享：按行各自归一，NPU 出原始累加，
     // 再由 CPU 按行乘回自己的 scale —— 数学上等价于 per-row 量化。
     std::vector<float> row_scale(size_t(kBatch), 1.f);
@@ -333,7 +377,7 @@ void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) 
     }
     std::vector<int32_t> acc(size_t(kBatch) * n, 0);
     for (auto &b : blocks) {
-        backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), kBatch, n, k);
+        backend.multiply(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, q.data(), acc.data(), backend.batch_rows, n, k);
     }
     for (int r = 0; r < m; ++r) {
         const float s = row_scale[size_t(r)];

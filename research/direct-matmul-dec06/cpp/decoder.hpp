@@ -29,7 +29,7 @@ class Decoder {
     Vec norm(const Vec &x, const Vec &w) const;
 
   public:
-    Decoder(const fs::path &dir, bool int8, int head_bits = 8);
+    Decoder(const fs::path &dir, bool int8, int head_bits = 8, int rows = kBatch);
     Vec step(int id);
     void prefill(const std::vector<int> &ids);   // 批量 prefill（M=kBatch）
     Vec logits(const Vec &x);

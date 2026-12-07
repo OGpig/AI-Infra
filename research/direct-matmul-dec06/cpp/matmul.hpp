@@ -10,12 +10,15 @@ constexpr int kBatch = 64;  // prefill 批大小（A 的 scale 由 CPU 按行回
 // bits = 8: RKNN_INT8_MM_INT8_TO_INT32（权重 8bit + 激活 8bit，用于词表头）
 class Backend {
     struct Context;
+    struct Reclaimer;
+    std::unique_ptr<Reclaimer> reclaim;
     // 每块权重一个自增 id：只建一次 context、只上传一次（P2 权重常驻）。
     // 不能用指针做键——Linear 在 check 里会被销毁重建，堆地址会复用。
     std::map<std::pair<uint32_t, int>, std::unique_ptr<Context>> resident;   // (block id, M)
 
   public:
-    Backend();
+    explicit Backend(int rows = kBatch);
+    const int batch_rows;
     ~Backend();
     size_t calls = 0;
     size_t uploaded = 0;   // 累计上传到设备的权重字节（P2 后应只有首轮）
@@ -28,6 +31,7 @@ class Backend {
     void multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
                   const int8_t *x, int32_t *result, int m = 1, int n_total = 0, int k_total = 0);
     void drop_batches();   // 释放 m>1 的 context（prefill 用完立刻还内存）
+    void begin_last_chunk();
 };
 // 融合线性层：把输入相同、K 相同的若干权重沿 N 拼接，一次 NPU 调用算完。
 // 不重导包——各张量的载荷本来就是 [nb][kb] 的 32 行块序，沿 nb 直接首尾相接即可。

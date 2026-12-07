@@ -10,7 +10,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/env.sh"
 
 echo "[WIN ] push  src/ scripts/  ->  [VM] ${VM_DIR}"
 
-tar -czf - -C "${PROJECT_ROOT}" src scripts \
+tar -czf - -C "${PROJECT_ROOT}" src scripts tools/ttft_phase.hpp \
   | ssh -o BatchMode=yes "${VM_SSH}" \
       "mkdir -p '${VM_DIR}' && tar -xzf - -C '${VM_DIR}' && echo '[VM  ] 已解包到 ${VM_DIR}'"
 

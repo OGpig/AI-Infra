@@ -1,4 +1,5 @@
 #include "decoder.hpp"
+#include "../../../tools/ttft_phase.hpp"
 #include "tokenizer.hpp"
 #include <chrono>
 #include <iostream>
@@ -111,7 +112,9 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
     }
     require(cmd == "generate" && !ids.empty(), "unknown command or empty model input");
     auto c = json_file(dir / "manifest.json");
-    Decoder model(dir, o.kv8, o.head_bits);
+    const int rows = ids.size() <= 32 ? 32 : kBatch;
+    Decoder model(dir, o.kv8, o.head_bits, rows);
+    ttft_phase("ready");
     Vec hidden_state;
     std::vector<int> generated;
     auto start = std::chrono::steady_clock::now();
@@ -130,6 +133,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
         }
         int next = std::max_element(row.begin(), row.end()) - row.begin();
         generated.push_back(next);
+        if (i == 0) ttft_phase("first");
         if (next == c.at("eos_token_id").get<int>() || i + 1 == o.steps) {
             break;
         }
@@ -154,6 +158,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
 }
 } // namespace qwen
 int main(int argc, char **argv) {
+    ttft_phase("main");
     qwen::raise_fd_limit();
     try {
         qwen::require(argc >= 3,

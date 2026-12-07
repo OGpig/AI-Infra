@@ -1,0 +1,27 @@
+{
+  "": {
+    "close": 10,
+    "munmap": 3
+  },
+  "main": {
+    "close": 563,
+    "munmap": 6,
+    "ioctl": 11746
+  },
+  "ready": {
+    "ioctl": 1008
+  },
+  "prefill_math_done": {
+    "munmap": 720,
+    "close": 720,
+    "ioctl": 864
+  },
+  "cleanup_done": {
+    "ioctl": 266
+  },
+  "first": {
+    "munmap": 912,
+    "close": 913,
+    "ioctl": 1092
+  }
+}

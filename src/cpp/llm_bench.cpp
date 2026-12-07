@@ -23,6 +23,7 @@
 #include <cstdint>
 
 #include <rkllm.h>
+#include "../../tools/ttft_phase.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -326,6 +327,7 @@ void on_result(RKLLMResult* result, void* userdata, LLMCallState state) {
             double t = now_ms() - ctx->run_t0_ms;
             bool first = false;
             if (!ctx->first_seen.exchange(true)) {
+                ttft_phase("first");
                 first = true;
                 ctx->first_token_ms = t;
                 if (ctx->sampler) ctx->sampler->set_phase(PH_DECODE);
@@ -407,6 +409,7 @@ void usage(const char* prog) {
         "用法: %s --model <x.rkllm> [选项]\n"
         "  --model PATH          .rkllm 模型路径（必填）\n"
         "  --prompt TEXT         输入 prompt（默认内置中文短句）\n"
+        "  --ids I,J,...         bypass text tokenization; IDs include any template\n"
         "  --prompt-tokens N     该 prompt 的 token 数（由 tokenizer 预先算好，用于 prefill 吞吐）\n"
         "  --max-new-tokens N    最多生成 token 数（默认 128）\n"
         "  --max-context-len N   上下文上限（默认 2048）\n"
@@ -447,12 +450,14 @@ int self_test() {
 }
 
 int main(int argc, char** argv) {
+    ttft_phase("main");
     std::signal(SIGINT, on_signal);
     if (argc == 2 && std::strcmp(argv[1], "--selftest") == 0) return self_test();
 
     std::string model_path, prompt =
         "请用三句话解释什么是边缘计算，以及它与云计算的区别。";
     std::string tag, out_json, out_csv;
+    std::vector<int32_t> ids;
     int prompt_tokens = -1;
     int max_new_tokens = 128;
     int max_context_len = 2048;
@@ -470,6 +475,18 @@ int main(int argc, char** argv) {
         };
         if (a == "--model") model_path = need("--model");
         else if (a == "--prompt") prompt = need("--prompt");
+        else if (a == "--ids") {
+            std::string value = need("--ids");
+            std::stringstream ss(value);
+            std::string field;
+            if (value.empty() || value.back()==',') return 2;
+            while (std::getline(ss, field, ',')) {
+                int id; char extra;
+                std::stringstream item(field);
+                if (!(item >> id) || id < 0 || (item >> extra)) return 2;
+                ids.push_back(id);
+            }
+        }
         else if (a == "--prompt-tokens") prompt_tokens = std::atoi(need("--prompt-tokens"));
         else if (a == "--max-new-tokens") max_new_tokens = std::atoi(need("--max-new-tokens"));
         else if (a == "--max-context-len") max_context_len = std::atoi(need("--max-context-len"));
@@ -488,7 +505,8 @@ int main(int argc, char** argv) {
         tag = (p == std::string::npos) ? model_path : model_path.substr(p + 1);
     }
 
-    const std::string user_prompt = prompt;
+    const std::string user_prompt = ids.empty() ? prompt : "";
+    if (!ids.empty()) { use_chat_template=false; prompt_tokens=static_cast<int>(ids.size()); }
     if (use_chat_template) prompt = apply_qwen_chat_template(user_prompt);
 
     // 模型文件大小
@@ -542,6 +560,11 @@ int main(int argc, char** argv) {
     RKLLMInput input{};
     input.input_type = RKLLM_INPUT_PROMPT;
     input.prompt_input = prompt.c_str();
+    if (!ids.empty()) {
+        input.input_type = RKLLM_INPUT_TOKEN;
+        input.token_input.input_ids = ids.data();
+        input.token_input.n_tokens = ids.size();
+    }
 
     RKLLMInferParam infer{};
     std::memset(&infer, 0, sizeof(infer));
@@ -562,6 +585,7 @@ int main(int argc, char** argv) {
     g_ctx.run_t0_ms = now_ms();
     sampler.set_phase(PH_PREFILL);
 
+    ttft_phase("ready");
     ret = rkllm_run(handle, &input, &infer, &g_ctx);
     sampler.set_phase(PH_DONE);
 
@@ -665,6 +689,11 @@ int main(int argc, char** argv) {
     o << "  \"model_path\": \"" << json_escape(model_path) << "\",\n";
     o << "  \"model_bytes\": " << model_bytes << ",\n";
     o << "  \"user_prompt\": \"" << json_escape(user_prompt) << "\",\n";
+    if (!ids.empty()) {
+        o << "  \"prompt_ids\": [";
+        for (size_t i = 0; i < ids.size(); ++i) o << (i ? "," : "") << ids[i];
+        o << "],\n";
+    }
     o << "  \"chat_template\": " << (use_chat_template ? "true" : "false") << ",\n";
     o << "  \"prompt_tokens\": " << prompt_tokens << ",\n";
     o << "  \"max_new_tokens\": " << max_new_tokens << ",\n";

@@ -25,7 +25,8 @@ ACTION="${1:-all}"
 
 push_src() {
     echo "[WIN → VM] 源码: ${SRC}  ->  ${VM_CPP}"
-    ssh "${VM_SSH}" "mkdir -p '${VM_CPP}'"
+    ssh "${VM_SSH}" "mkdir -p '${VM_CPP}' '${VM_DIR}/tools'"
+    scp -q "${PROJECT_ROOT}/tools/ttft_phase.hpp" "${VM_SSH}:${VM_DIR}/tools/"
     scp -q "${SRC}"/*.cpp "${SRC}"/*.hpp "${SRC}"/Makefile "${SRC}"/README.md "${SRC}"/commands.md \
         "${VM_SSH}:${VM_CPP}/"
     echo "[WIN → VM] 已同步 $(ls "${SRC}"/*.cpp "${SRC}"/*.hpp | wc -l) 个源文件"

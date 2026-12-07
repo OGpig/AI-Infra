@@ -1,4 +1,5 @@
 #include "decoder.hpp"
+#include "../../../tools/ttft_phase.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -56,7 +57,8 @@ CachedTensor::CachedTensor(Vec x, bool int8) {
 float CachedTensor::at(int i) const { return codes.empty() ? fp[i] : codes[i] * scales[i / dim]; }
 size_t CachedTensor::bytes() const { return (fp.size() + scales.size()) * sizeof(float) + codes.size(); }
 
-Decoder::Decoder(const fs::path &dir, bool int8, int bits) : kv8(int8), head_bits(bits) {
+Decoder::Decoder(const fs::path &dir, bool int8, int bits, int rows)
+    : backend(rows), kv8(int8), head_bits(bits) {
     auto c = json_file(dir / "manifest.json");
     validate_config(c);
     require(c.at("format") == "qwen-w4a8-cpp-v1", "unknown package");
@@ -220,7 +222,8 @@ void Decoder::prefill(const std::vector<int> &ids) {
     size_t done = 0;
     int last_rows = 0;
     while (done < ids.size()) {
-        const int m = int(std::min<size_t>(kBatch, ids.size() - done));
+        const int m = int(std::min<size_t>(backend.batch_rows, ids.size() - done));
+        if (ids.size() <= 32) backend.begin_last_chunk();
         ++prof.pf_chunks;
         prof.pf_tokens += size_t(m);
         std::fill(x.begin(), x.end(), 0.f);
@@ -270,6 +273,11 @@ void Decoder::prefill(const std::vector<int> &ids) {
             prof.pf_rope += since(tp);
             tp = std::chrono::steady_clock::now();
             std::fill(att.begin(), att.end(), 0.f);
+#ifdef _OPENMP
+            // KV is complete for this chunk. Each row reads only its causal prefix
+            // and writes a disjoint output; no floating-point reduction is reordered.
+#pragma omp parallel for schedule(static) num_threads(4) if(base + size_t(m) >= 96 && m >= 8)
+#endif
             for (int r = 0; r < m; ++r) {
                 Vec qrow(q.begin() + size_t(r) * hidden, q.begin() + size_t(r + 1) * hidden);
                 Vec a = attend_upto(qrow, layer, base + size_t(r) + 1);
@@ -309,7 +317,9 @@ void Decoder::prefill(const std::vector<int> &ids) {
                 x.begin() + size_t(last_rows) * hidden);
         last_state = norm(row, final_norm);
     }
+    ttft_phase("prefill_math_done");
     backend.drop_batches();
+    ttft_phase("cleanup_done");
 }
 
 Vec Decoder::step(int id) {
@@ -327,7 +337,6 @@ Vec Decoder::step(int id) {
         sn[i] = std::sin(angle);
     }
     for (auto &layer : blocks) {
-        auto project = [&](int i, const Vec &v) { return layer.linear[i].forward(backend, v); };
         auto t0 = std::chrono::steady_clock::now();
         Vec h = norm(x, layer.attention_norm);
         prof.norm += since(t0);

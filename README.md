@@ -14,8 +14,9 @@
 > **当前主线（2026-12-06 起）：C++ 直连 NPU，不再依赖 `.rkllm`。**
 > HF 权重 → 自己的 INT4/INT8 量化 → `rknn_matmul`（`INT8×INT4`，即 W4A8）→ 自己的 KV/attention/解码。
 > 已完成：24 层数值正确（168 投影 / 304,128 个 int32 精确），板端可生成；
-> 权重常驻 + 批量 prefill（M=64）+ 词表头上 NPU，当前 **TTFT 601–620 ms / decode 14.5–16.4 tok/s /
+> 12 月 6 日基线：权重常驻 + 批量 prefill（M=64）+ 词表头上 NPU，**TTFT 601–620 ms / decode 14.5–16.4 tok/s /
 > RSS 626 MiB**（对照 rkllm：193 ms / 15.2 tok/s / 741 MiB）。
+> [12 月 7 日同输入板测](docs/ttft-rk3576-dec07.md)：30-token 完整模板自研 TTFT 533 → 421 ms（RKLLM 441 ms）；229 个相同 token ID 为 4.14 → 3.33 s（RKLLM 2.29 s）。均不含模型加载，不能跨模板直接比较。
 > 工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
 > 代码在 [`research/direct-matmul-dec06/cpp`](research/direct-matmul-dec06/cpp)，
 > 路线图见 [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md)，
