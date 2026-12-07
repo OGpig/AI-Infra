@@ -324,3 +324,71 @@ scp rk3576:/userdata/ai-infra/results/compare-dec07-*.jsonl results/compare-dec0
 
 结论：直连 TTFT 与 rkllm 同量级、decode 更高、RSS 更低，但三组 prompt 的文本质量均明显弱于
 rkllm 三档；优先修量化质量而非继续压调度。详见汇总 JSON。
+
+---
+
+## M. P5 量化质量尝试（2026-12-07 11:30–12:00）
+
+> 目标：验证 FP16 激活与激活裁剪能否改善直连输出质量。结论：**两条均否决并回退**。
+> 原始记录 `results/exp-20261207-p5-quant-quality.json`。
+
+### M1. FP16 激活（type 7）数值探针
+
+```bash
+# WIN → VM：编译数值探针
+scp research/direct-matmul-dec06/cpp/probes/mm_f16_numeric.cpp "vm-ai:/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/cpp/probes/"
+ssh vm-ai "cd '/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/cpp/probes' && \
+  aarch64-linux-gnu-g++ -std=c++17 -O2 -Wall -Wextra \
+  -I'/home/tronlong/Desktop/AI Infra/third_party/rknn/include' mm_f16_numeric.cpp \
+  -L'/home/tronlong/Desktop/AI Infra/third_party/rknn/lib/aarch64' -lrknnrt -o mm_f16_numeric"
+scp "vm-ai:/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/cpp/probes/mm_f16_numeric" \
+  rk3576:/userdata/ai-infra/research/direct-matmul-dec06/cpp/probes/
+ssh rk3576 'cd /userdata/ai-infra/research/direct-matmul-dec06/cpp/probes && ./mm_f16_numeric'
+```
+
+合成数据输出：
+
+```
+i8xi4 pat=11  C[0..3]=896 896 896 896
+f16xi4 pat=11  C[0..3]=896 896 896 896
+f16xi4 pat=88  C[0..3]=-7168 ...
+f16 rows AC_layout=0 C[0..3]=896 1792 2688 3584
+f16 rows AC_layout=1 C[0..3]=896 896 896 896
+i8xi4 onehot k=0/1/31/32/63/64/895 与 f16xi4 逐值一致
+i8xi4 inv=1: -2907 -693 -2895 ...
+f16xi4 inv=1/0.0625/0.015625: 同上
+```
+
+真实 q_proj tile（`RAW=1` 同一整数 A）：
+
+```
+vs export .ref (row 0): int8 max_abs=0 rel_L2=0 | f16 max_abs=21021.0 rel_L2=1.48
+ref sample: 4356 3606 2343 ...
+i8  sample: 4356 ...
+f16 sample: -4053 ...
+```
+
+排除 A 布局、缩放、B 编码、M 大小后，判定 type 7 在真实权重上不可用。
+
+### M2. 激活裁剪扫描
+
+```bash
+# 改 model.hpp/matmul.cpp：QWEN_ACT_CLIP，scale=peak*clip/127
+bash scripts/sync/sync_direct_npu.sh push
+bash scripts/sync/sync_direct_npu.sh build
+bash scripts/sync/sync_direct_npu.sh deploy
+scp tools/p5_clip_board.py rk3576:/userdata/ai-infra/research/p5_clip_board.py
+ssh rk3576 'python3 /userdata/ai-infra/research/p5_clip_board.py'
+```
+
+输出：
+
+```
+clip=1.0  cloud='以下是 10 个关于云计算的解释，...'  poem='好的，給我再提供一個, 諸：...'
+clip=0.85 cloud='**\n**解释：**\n**解释：**...'      poem='写给秋天的诗：\n秋天悄悄接近...'
+clip=0.7  cloud=':\n*C+:D\n*C date: 00:00...'       poem='mistery-m/*:1000000000000000000'
+clip=0.5  cloud='pace. \\ =--.环.ạé...'             poem='.M.\n。\n如果你%...'
+```
+
+耗时均约 2 s，无效率收益；质量从 clip<1 起崩塌。已回退改动并重新部署基线，
+`./qwen-run check pkg9` 恢复 `exact_values=304128`。

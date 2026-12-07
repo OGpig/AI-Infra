@@ -1,0 +1,65 @@
+{
+  "exp_id": "exp-20261207-p5-quant-quality",
+  "date": "2026-12-07",
+  "goal": "P5 量化质量：尝试 FP16 激活（type 7）与激活裁剪，判断能否改善直连 W4A8 的输出质量。",
+  "background": "同输入对比显示直连文本明显弱于 rkllm 三档（results/exp-20261207-implementation-comparison.json），怀疑激活 INT8 单 scale 压平离群通道。",
+  "attempts": [
+    {
+      "id": "P5a-fp16-activation",
+      "result": "否决：本平台 rknn_matmul type 7 在真实 W4 权重上数值不可用",
+      "change": "新增探针 csrc/probes/mm_f16_numeric.cpp 与 mm_f16_synth.cpp；未改运行时（原 multiply_f16 本就未接入）",
+      "evidence": {
+        "synthetic": "合成 B（覆盖全部 16 种 nibble）与 A：type 11 与 type 7 输出逐值一致。N=128/4864、K=896、M=1/4 均一致；onehot k=0/1/31/32/63/64/895 时两路径读到的 B 值完全相同；A 的 normal 布局正确、native 布局错误。",
+        "real_weight": "用 q_proj 真实 tile + RAW=1（同一整数 A）：type 11 输出 C[0]=4356，与导出 .ref 完全一致（rel_L2=0）；type 7 输出 C[0]=-4053，rel_L2=1.48。gate_proj tile 上 rel_L2=1.40。",
+        "ruled_out": [
+          "A 布局：normal 与 native 都错",
+          "累加缩放：A 乘 1/8、1/16、1/32、1/64 并把输出乘回，rel_L2 仍约 1.0–1.4",
+          "B 编码/布局：onehot 逐列对比两路径一致",
+          "M 大小：M=1 与 M=32 同样错误"
+        ],
+        "conclusion": "合成数据正确、真实权重错误，说明不是调用方式或布局问题；该驱动/库组合下 type 7 不可作为 P5 路径。上游 roadmap 中'F16 激活数值不对'的记录得到独立复现。"
+      }
+    },
+    {
+      "id": "P5b-activation-clipping",
+      "result": "否决：质量显著恶化",
+      "change": "model.hpp 增加 QWEN_ACT_CLIP 环境变量，把线性层激活 scale 从 peak/127 改为 peak*clip/127，使离群通道饱和；覆盖 Fused/Linear/Head 全部激活量化点。",
+      "measured": [
+        {
+          "clip": 1.0,
+          "cloud": "以下是 10 个关于云计算的解释，可以为用户提供一个清晰、全面、实用、有效的视角，",
+          "poem": "好的，給我再提供一個, 諸： 冬日的寒冷， 送给我温暖的秋",
+          "seconds": "2.09 / 2.15"
+        },
+        {
+          "clip": 0.85,
+          "cloud": "**\\n**解释：**\\n**解释：**\\n******\\n****\\n****\\n****\\n****\\n****\\n",
+          "poem": "写给秋天的诗：\\n秋天悄悄接近，寒冷的影子也隐没在了。但是，冬天并没有",
+          "seconds": "2.06 / 2.03"
+        },
+        {
+          "clip": 0.7,
+          "cloud": ":\\n*C+:D\\n*C date: 00:00\\n`\\n:\\n:\\n:\\n:\\n:\\n:\\n:\\n:\\n:\\n",
+          "poem": "mistery-m/*:1000000000000000000",
+          "seconds": "2.07 / 1.99"
+        },
+        {
+          "clip": 0.5,
+          "cloud": "pace. \\\\ =--.环.\\xa0ạé.[\\nKD11 H21.3800",
+          "poem": ".M.\\n。\\n如果你%\\\"\\nết):\\n。\\r\\n`\\\\\\r\\n。\\r\\n<// ...).\\r\\n(E\\ufffd tof~n \\r\\n.\\r\\nSIM",
+          "seconds": "2.11 / 2.02"
+        }
+      ],
+      "analysis": "只要 clip<1，原本的语义结构立刻崩塌；耗时基本不变。说明问题不是'峰值太大导致分辨率不足'，而是按行单一 scale 的信息损失本身；继续压峰值只会丢更多信息。"
+    }
+  ],
+  "decision": {
+    "verdict": "两条快速路径均回退；P5 仍未解决",
+    "next_step": "真正可行的是带校准的 SmoothQuant 或 AWQ：需要先用 CPU 参考在若干 prompt 上采集逐层逐通道激活统计，生成平滑向量；把 s_j 折进上一层权重的逐行 scale（免费），推理时对当前层激活按通道除以 s_j（CPU 逐元素，几乎免费），并扩展包格式存 s 向量。AWQ 则需按 group=128 重导权重并改 tile 拆分。两者都比本轮改动大一个量级，需单独实验。"
+  },
+  "artifacts": [
+    "research/direct-matmul-dec06/cpp/probes/mm_f16_numeric.cpp",
+    "research/direct-matmul-dec06/cpp/probes/mm_f16_synth.cpp",
+    "tools/p5_clip_board.py"
+  ]
+}
