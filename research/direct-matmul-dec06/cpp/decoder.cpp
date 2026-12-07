@@ -124,26 +124,38 @@ static void rotate(Vec &x, const Vec &cs, const Vec &sn) {
         }
     }
 }
-static Vec attend(const Vec &q, const Layer &layer) {
-    Vec out(hidden), scores(layer.cache.size());
+template<bool DirectFP>
+static Vec attend_heads(const Vec &q, const Layer &layer, int threads) {
+    const size_t n = layer.cache.size();
+    Vec out(hidden), scratch(size_t(threads) * n);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads) if(threads > 1)
+#endif
     for (int h = 0; h < heads; ++h) {
+        int lane = 0;
+#ifdef _OPENMP
+        lane = omp_get_thread_num();
+#endif
+        float *scores = scratch.data() + size_t(lane) * n;
         int qoff = h * dim, koff = h / (heads / kv_heads) * dim;
-        for (size_t t = 0; t < scores.size(); ++t) {
+        for (size_t t = 0; t < n; ++t) {
             float dot = 0;
+            const auto &key = layer.cache[t].first;
             for (int d = 0; d < dim; ++d) {
-                dot += q[qoff + d] * layer.cache[t].first.at(koff + d);
+                dot += q[qoff + d] * (DirectFP ? key.fp[koff + d] : key.at(koff + d));
             }
             scores[t] = dot / std::sqrt(float(dim));
         }
-        float peak = *std::max_element(scores.begin(), scores.end()), total = 0;
-        for (float &s : scores) {
-            s = std::exp(s - peak);
-            total += s;
+        float peak = *std::max_element(scores, scores + n), total = 0;
+        for (size_t t = 0; t < n; ++t) {
+            scores[t] = std::exp(scores[t] - peak);
+            total += scores[t];
         }
-        for (size_t t = 0; t < scores.size(); ++t) {
+        for (size_t t = 0; t < n; ++t) {
             float prob = scores[t] / total;
+            const auto &value = layer.cache[t].second;
             for (int d = 0; d < dim; ++d) {
-                out[qoff + d] += prob * layer.cache[t].second.at(koff + d);
+                out[qoff + d] += prob * (DirectFP ? value.fp[koff + d] : value.at(koff + d));
             }
         }
     }
@@ -380,7 +392,10 @@ Vec Decoder::step(int id) {
         rotate(k, cs, sn);
         layer.cache.emplace_back(CachedTensor(std::move(k), kv8), CachedTensor(std::move(v), kv8));
         t0 = std::chrono::steady_clock::now();
-        Vec att = attend(q, layer);
+        const int threads = compute_threads();
+        // Keep each head's FP order; short contexts do not need a worker team.
+        Vec att = (!kv8 && threads) ? attend_heads<true>(q, layer, layer.cache.size() >= 64 ? threads : 1)
+                                    : attend_heads<false>(q, layer, 1);
         prof.attn += since(t0);
         t0 = std::chrono::steady_clock::now();
         Vec proj = layer.linear[0].forward(backend, att);

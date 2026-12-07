@@ -333,6 +333,7 @@ void on_result(RKLLMResult* result, void* userdata, LLMCallState state) {
                 if (ctx->sampler) ctx->sampler->set_phase(PH_DECODE);
             }
             (void)first;
+            ttft_token(result ? result->token_id : -1);
             if (std::getenv("LLM_BENCH_DEBUG") && ctx->n_tokens.load() < 3) {
                 std::fprintf(stderr, "[DBG] cb#%ld t=%.1fms token_id=%d text_len=%zu text=[%s]\n",
                              (long)ctx->n_tokens.load(), t, result ? result->token_id : -999,
@@ -348,6 +349,7 @@ void on_result(RKLLMResult* result, void* userdata, LLMCallState state) {
             break;
         }
         case RKLLM_RUN_WAITING:
+            ttft_token(result ? result->token_id : -1, true);
             // 半个 UTF-8 字符，不算一个 token
             break;
         case RKLLM_RUN_FINISH:
@@ -517,7 +519,7 @@ int main(int argc, char** argv) {
     }
 
     Sampler sampler;
-    sampler.start(20);
+    if (!std::getenv("LLM_BENCH_EXTERNAL_SAMPLER")) sampler.start(20);
 
     long rss_before = -1, hwm_before = -1;
     proc_status(&rss_before, &hwm_before);

@@ -134,6 +134,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
         int next = std::max_element(row.begin(), row.end()) - row.begin();
         generated.push_back(next);
         if (i == 0) ttft_phase("first");
+        ttft_token(next);
         if (next == c.at("eos_token_id").get<int>() || i + 1 == o.steps) {
             break;
         }

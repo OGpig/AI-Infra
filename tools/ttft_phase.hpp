@@ -21,3 +21,9 @@ inline void ttft_phase(const char *name) {
     std::fprintf(stderr,"TTFT_PHASE %s %lld %.3f %.3f %ld %ld %ld %ld\n",name,
         (long long)ns,ms(u.ru_utime),ms(u.ru_stime),u.ru_minflt,u.ru_majflt,bytes,u.ru_maxrss);
 }
+
+inline void ttft_token(int id, bool waiting = false) {
+    if (!std::getenv("TTFT_TOKENS")) return;
+    const auto tag = std::string(waiting ? "waiting_" : "token_") + std::to_string(id);
+    ttft_phase(tag.c_str());
+}

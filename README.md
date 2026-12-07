@@ -20,6 +20,7 @@
 > [CPU/NPU 实测时空图](docs/gate-timeline-rk3576.md)：逐层追踪 MLP 输入准备、驱动作业与完成中断，区分局部重叠和首 token 的实际收益。
 > [RK3576 双核与分页搬运实验](docs/dualcore-pages-rk3576.md)：独立绑定两核、交错执行词表分块，并按 4 KiB 页对照 CPU 搬运线程数。
 > [CPU 计算拆分、绑核与 NPU 流水](docs/compute-split-rk3576.md)：同样固定 CPU 4–7，229-token 首 token 从 2.55 s 降至 1.68 s。
+> [与 RKLLM 的同板分阶段对照及逐核时空图](docs/stage-compare-rk3576.md)：229 个输入 ID，模型就绪后首 token 自研 1.684 s、RKLLM 2.353 s；后续自研 55.7、RKLLM 65.0 ms/token。两条路线量化不同。
 > 工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
 > 代码在 [`research/direct-matmul-dec06/cpp`](research/direct-matmul-dec06/cpp)，
 > 路线图见 [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md)，
