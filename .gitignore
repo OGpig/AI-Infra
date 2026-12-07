@@ -57,6 +57,9 @@ research/rkllm-codec/*.zip
 # ---- rknn 运行时二进制（从板端取回，不入库）----
 third_party/rknn/lib/
 
+# ---- 外部参考仓库（自有 .git，仅本地阅读，不入库）----
+third_party/DeepInfer/
+
 # ---- 直连 NPU 主线：构建产物与权重包不入库 ----
 research/direct-matmul-dec06/cpp/build-local/
 research/direct-matmul-dec06/**/*.npy

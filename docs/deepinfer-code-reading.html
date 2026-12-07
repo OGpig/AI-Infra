@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeepInfer 源码精读 · 从零开销调度到 RK3576 部署启示</title>
+<script>
+window.MathJax = {
+  tex: { inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], tags: 'none' },
+  svg: { fontCache: 'global' },
+  options: { skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'] }
+};
+</script>
+<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
+<style>
+  :root{
+    --ink:#1a1c1f; --soft:#4b5157; --faint:#7b838b; --line:#e3e6ea;
+    --bg:#fbfbfa; --card:#fff; --accent:#0b6b5b; --accent2:#8b3f2f;
+    --accent-soft:#e8f3f0; --warn-soft:#fdf1e9; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --serif:"Songti SC","Source Han Serif SC","Noto Serif CJK SC",Georgia,serif;
+    --sans:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.78;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:960px;margin:0 auto;padding:52px 28px 100px}
+  header.hero{border-bottom:1px solid var(--line);padding-bottom:28px;margin-bottom:30px}
+  .kicker{font-size:12.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  h1{font-family:var(--serif);font-size:33px;line-height:1.35;margin:12px 0 10px;font-weight:700}
+  .sub{color:var(--soft);font-size:15.5px;margin:0}
+  .meta{margin-top:18px;font-size:13px;color:var(--faint);display:flex;gap:18px;flex-wrap:wrap}
+  .meta b{color:var(--soft);font-weight:600}
+  nav.toc{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 24px;margin:26px 0 40px}
+  nav.toc b{font-size:13px;color:var(--faint);letter-spacing:.08em}
+  nav.toc ol{margin:8px 0 0;padding-left:22px;columns:2;column-gap:36px;font-size:14px}
+  nav.toc li{margin:3px 0;break-inside:avoid}
+  h2{font-family:var(--serif);font-size:23px;margin:58px 0 8px;padding-top:26px;border-top:1px solid var(--line);font-weight:700}
+  h2 .num{color:var(--accent);font-size:15px;font-family:var(--mono);margin-right:10px;vertical-align:2px}
+  h3{font-size:17px;margin:30px 0 8px;font-weight:650}
+  h4{font-size:15px;margin:22px 0 6px;font-weight:650;color:var(--soft)}
+  p{margin:10px 0}
+  a{color:var(--accent);text-decoration:none;border-bottom:1px solid #bfe0d8}
+  code{font-family:var(--mono);font-size:.88em;background:#f2f4f6;padding:1px 5px;border-radius:4px;color:#24282c}
+  pre{background:#f6f7f8;border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow:auto;font-size:13px;line-height:1.6}
+  pre code{background:none;padding:0}
+  .note{border-left:3px solid var(--accent);background:var(--accent-soft);padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0}
+  .warn{border-left:3px solid var(--accent2);background:var(--warn-soft);padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 22px;margin:18px 0}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:#f4f6f5;font-weight:650}
+  td code{font-size:12.5px}
+  .path{font-family:var(--mono);font-size:12px;color:var(--accent);display:block;margin:4px 0 10px}
+  .tag{display:inline-block;font-size:12px;font-family:var(--mono);background:var(--accent-soft);color:var(--accent);padding:1px 7px;border-radius:4px;margin-right:6px}
+  .tag.no{background:var(--warn-soft);color:var(--accent2)}
+  figure{margin:22px 0}
+  figcaption{font-size:13px;color:var(--faint);margin-top:8px}
+  svg{width:100%;height:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .small{font-size:13.5px;color:var(--soft)}
+  footer{margin-top:70px;border-top:1px solid var(--line);padding-top:22px;font-size:13px;color:var(--faint)}
+  @media(max-width:720px){nav.toc ol{columns:1}.wrap{padding:32px 18px 70px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">Code reading · DeepInfer</div>
+  <h1>DeepInfer 源码精读<br>从零开销调度到 RK3576 部署启示</h1>
+  <p class="sub">逐模块解读 DeepSeek 开源推理框架：它是什么、代码怎么组织、关键优化怎么实现，以及哪些思想能迁移到我们 2 GB 内存的开发板项目。</p>
+  <div class="meta">
+    <span><b>仓库</b> <code>git@github.com:OGpig/DeepInfer.git</code> → <code>third_party/DeepInfer</code></span>
+    <span><b>版本</b> <code>68f0edb</code>（fix: disable NPU task queue during initialization）</span>
+    <span><b>解读日期</b> 2026-12-07</span>
+    <span><b>规模</b> 388 文件 / 11 MiB（不含 git 历史）</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <b>目录</b>
+  <ol>
+    <li><a href="#s1">先给结论：它是什么、不是什么</a></li>
+    <li><a href="#s2">克隆、构建与运行门槛</a></li>
+    <li><a href="#s3">代码地图：Python 控制面 + C++ 热路径</a></li>
+    <li><a href="#s4">一次请求的完整生命周期</a></li>
+    <li><a href="#s5">重点一：零开销调度 ZOS（逐行）</a></li>
+    <li><a href="#s6">重点二：调度器、分块 prefill 与成本模型</a></li>
+    <li><a href="#s7">重点三：KV cache 分层与 SWA 有界重放</a></li>
+    <li><a href="#s8">重点四：MoE 的 EP / EPLB</a></li>
+    <li><a href="#s9">重点五：DSpark 变长投机解码</a></li>
+    <li><a href="#s10">批处理不变性、确定性采样、结构化输出</a></li>
+    <li><a href="#s11">FLOPsEstimator：上一章公式的工业实现</a></li>
+    <li><a href="#s12">低精度、kernel 栈与硬件栈</a></li>
+    <li><a href="#s13">对我们 RK3576 项目的可迁移性</a></li>
+    <li><a href="#s14">代码阅读路线与速查表</a></li>
+  </ol>
+</nav>
+
+<h2 id="s1"><span class="num">01</span>先给结论：它是什么、不是什么</h2>
+
+<p>DeepInfer 是 DeepSeek 支撑大规模线上服务的推理框架，本次开源的是<strong>离线推理内核</strong>。它不是"下载即用的通用 LLM 推理库"，边界非常明确：</p>
+
+<table>
+<tr><th>维度</th><th>DeepInfer 的口径</th><th>含义</th></tr>
+<tr><td>支持模型</td><td>仅 DeepSeek-V4.1-Flash</td><td>不是任意 HF 模型；模型代码与 V4.1 结构（MLA / MoE / Engram / HC / YoCo）深度绑定</td></tr>
+<tr><td>支持硬件</td><td>NVIDIA SM100；华为 Ascend 950（aarch64 host）</td><td>需要 CUDA 13.2 或 CANN 9.3；<strong>不支持 RK3576</strong></td></tr>
+<tr><td>开源范围</td><td>引擎、kernel、模型、采样、离线入口</td><td><strong>不含</strong> KV cache 系统、VE/Prefill/Decode 分离的完整服务、跨副本负载均衡</td></tr>
+<tr><td>源自</td><td>主要基于 vLLM，借鉴 SGLang / TensorRT-LLM</td><td>Scheduler / Sequence / BlockManager 等概念与 vLLM 一脉相承</td></tr>
+<tr><td>协议</td><td>Apache 2.0</td><td>可商用、可改</td></tr>
+</table>
+
+<div class="note">
+<strong>一句话读法：</strong>把 DeepInfer 当作"超大规模集群上的调度与 kernel 教科书"来读，而不是当作"能搬到 RK3576 的运行时"。真正值得迁移的是它的<strong>重叠思想、分块预算、KV 复用策略、可复现口径</strong>，而不是代码本身。
+</div>
+
+<h2 id="s2"><span class="num">02</span>克隆、构建与运行门槛</h2>
+
+<p>本机 GitHub HTTPS 被代理拦截，仓库 SSH 443 通道可用，因此用 SSH 克隆到 <code>third_party/DeepInfer</code>：</p>
+
+<pre><code>cd "F:/ToolsForFuture/AI Infra"
+git clone git@github.com:OGpig/DeepInfer.git third_party/DeepInfer
+cd third_party/DeepInfer &amp;&amp; git log --oneline -5
+# 68f0edb fix: disable NPU task queue during initialization
+# 7008148 update: inference runtime, dependencies and docs</code></pre>
+
+<p>构建入口 <code>build.sh</code> 只接受两个值：</p>
+
+<pre><code>export DEEPINFER_ACCELERATOR=nvidia   # 或 ascend
+./build.sh</code></pre>
+
+<p>它依次做三件事：装平台依赖 → <code>scripts/build_vendor.sh</code> 编译 6 个 vendor 子模块 → <code>scripts/build.sh build</code> 编译本体。硬性前置是 Linux、GCC ≥ 13、Python 3.12；NVIDIA 需要 <code>torch==2.13.0+cu132</code> 与 CUDA 13.2，Ascend 需要 <code>torch-npu==2.13.0</code> + CANN 9.3 + Triton 3.7.1。这与我们板端的 GCC 11.4 / Python 3.11 / Buildroot 完全不是一个世界，<strong>无法在本项目三端直接构建</strong>。</p>
+
+<p>运行最小例子：</p>
+
+<pre><code>python examples/offline_inference.py --ep 8
+python examples/benchmark.py --decode_num_requests 1     # 单请求低延迟
+python examples/benchmark.py --context_length 131072 --yoco_clip</code></pre>
+
+<p>默认权重 <code>deepseek-ai/DeepSeek-V4.1-Flash-1017</code> 首次运行自动下载；可用 <code>DEEPINFER_HF_MODEL_DIR</code> 指向本地副本。</p>
+
+<h2 id="s3"><span class="num">03</span>代码地图：Python 控制面 + C++ 热路径</h2>
+
+<p>仓库 388 个文件，按职责切成五层。理解这五层，后面所有优化都能定位到具体文件。</p>
+
+<table>
+<tr><th>层</th><th>目录</th><th>职责</th></tr>
+<tr><td>入口 / 引擎</td><td><code>deepinfer/entrypoints/llm.py</code>, <code>deepinfer/engine/</code></td><td>离线 API、<code>LLMEngine</code> 主循环、统计、profile HTTP 服务</td></tr>
+<tr><td>C++ 热路径</td><td><code>csrc/engine/</code></td><td><code>Scheduler</code>、<code>BlockManager</code>、<code>Sequence</code>、<code>FlopsEstimator</code>、MTP 变长元数据，经 pybind11 暴露</td></tr>
+<tr><td>模型执行</td><td><code>deepinfer/model_executor/</code></td><td>模型定义（<code>models/deepseek.py</code>、<code>models/v4_modules/</code>）、attention 后端、量化、TileLang 算子</td></tr>
+<tr><td>Worker</td><td><code>deepinfer/worker/</code></td><td><code>worker.py</code> 编排 forward / post-process / sample；<code>model_runner.py</code>、CUDA Graph runner、cache engine</td></tr>
+<tr><td>kernel 库</td><td><code>vendor/</code>、<code>deepinfer/model_executor/layers/tilelang_ops/</code></td><td>FlashMLA、DeepGEMM、DeepEP、DeepSelect 与 TileLang 自定义算子</td></tr>
+</table>
+
+<p>两个很关键的"设计气味"：</p>
+
+<ul>
+<li><strong>热逻辑下沉 C++</strong>：调度器、序列、block 分配、MTP 变长计划都在 <code>csrc/engine/</code>，Python 只负责编排。原因是每步都要跑、对延迟极敏感。</li>
+<li><strong>环境变量即配置平面</strong>：<code>deepinfer/environ.py</code> 集中定义所有开关（<code>EnvVar</code> 描述符 + 首次访问缓存 + 严格布尔解析）。这是把实验开关做成一等公民的做法，比散落的 <code>if True</code> 好得多——我们项目用 <code>QWEN_PROFILE=1</code> / <code>QWEN_OVERLAP=1</code>，思路相同但还没集中管理。</li>
+</ul>
+
+<h2 id="s4"><span class="num">04</span>一次请求的完整生命周期</h2>
+
+<figure>
+<svg viewBox="0 0 900 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="请求从 API 到 token 输出的流动路径">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="#0b6b5b" stroke-width="1.5"/></marker></defs>
+<g font-family="sans-serif" font-size="13" fill="#24282c">
+<rect x="20" y="40" width="140" height="52" rx="8" fill="#e8f3f0" stroke="#0b6b5b" stroke-width=".8"/><text x="90" y="62" text-anchor="middle">请求 / prompt</text><text x="90" y="80" text-anchor="middle" font-size="11" fill="#4b5157">协议 → token ids</text>
+<rect x="195" y="40" width="140" height="52" rx="8" fill="#e8f3f0" stroke="#0b6b5b" stroke-width=".8"/><text x="265" y="62" text-anchor="middle">LLMEngine</text><text x="265" y="80" text-anchor="middle" font-size="11" fill="#4b5157">add_request / step</text>
+<rect x="370" y="40" width="140" height="52" rx="8" fill="#e8f3f0" stroke="#0b6b5b" stroke-width=".8"/><text x="440" y="62" text-anchor="middle">Scheduler (C++)</text><text x="440" y="80" text-anchor="middle" font-size="11" fill="#4b5157">批 / KV 块 / 预算</text>
+<rect x="545" y="40" width="140" height="52" rx="8" fill="#e8f3f0" stroke="#0b6b5b" stroke-width=".8"/><text x="615" y="62" text-anchor="middle">Worker</text><text x="615" y="80" text-anchor="middle" font-size="11" fill="#4b5157">forward → sample</text>
+<rect x="720" y="40" width="155" height="52" rx="8" fill="#e8f3f0" stroke="#0b6b5b" stroke-width=".8"/><text x="797" y="62" text-anchor="middle">post_process</text><text x="797" y="80" text-anchor="middle" font-size="11" fill="#4b5157">输出 / 释放 / 日志</text>
+<line x1="160" y1="66" x2="193" y2="66" stroke="#0b6b5b" stroke-width="1.5" marker-end="url(#ar)"/>
+<line x1="335" y1="66" x2="368" y2="66" stroke="#0b6b5b" stroke-width="1.5" marker-end="url(#ar)"/>
+<line x1="510" y1="66" x2="543" y2="66" stroke="#0b6b5b" stroke-width="1.5" marker-end="url(#ar)"/>
+<line x1="685" y1="66" x2="718" y2="66" stroke="#0b6b5b" stroke-width="1.5" marker-end="url(#ar)"/>
+<rect x="195" y="155" width="490" height="98" rx="8" fill="#fff" stroke="#e3e6ea" stroke-width=".8"/>
+<text x="215" y="180" font-size="12" font-weight="bold">关键：post_process 不是紧跟 sample 同步执行</text>
+<text x="215" y="204" font-size="12">ZOS 开启时，它推迟到<strong>下一步 forward 已经发射之后</strong>再跑，</text>
+<text x="215" y="226" font-size="12">此时 GPU/NPU 正在算下一步，CPU 处理上一步结果 → 设备不空转。</text>
+<text x="215" y="246" font-size="11" fill="#4b5157">代码：worker.py 第 124–146 行 forward(N) → post_process(N−1) → sample(N)</text>
+</g>
+</svg>
+<figcaption>请求生命周期与零开销调度的位置。真正的优化发生在最右侧两个框的时间重叠上。</figcaption>
+</figure>
+
+<h2 id="s5"><span class="num">05</span>重点一：零开销调度 ZOS（逐行）</h2>
+
+<p>这是整个仓库与我们昨天实验最直接相关的一节。先看官方 Q&amp;A 给出的动机（<code>doc/inference_deployment_qa.md</code> 第 326–337 行）：</p>
+
+<div class="card">
+<p>每步原本是 <code>schedule(N) → forward(N) → sample(N) → post-process(N)</code>。schedule 与 post-process 是纯 CPU 逻辑，而 post-process 前还要做一次 GPU–CPU 同步拿 sample 结果。于是 GPU 在 <code>post-process(N)</code> 和 <code>schedule(N+1)</code> 期间空闲。</p>
+<p><strong>做法：</strong>发射第 N 步后，CPU 立即执行 <code>schedule(N+1) → launch_forward(N+1) → post-process(N) → launch_sample(N+1)</code>。post-process 与下一次 forward 重叠。</p>
+</div>
+
+<h3>5.1 代码里的三步顺序</h3>
+
+<p><span class="path">deepinfer/worker/worker.py · execute_model_step（第 114–197 行）</span></p>
+
+<pre><code># 1. forward curr step
+main_model_output = self.model_runner.execute_main_model(...)
+...
+# 2. post process prev step            ← 关键：处理的是 prev，不是 curr
+request_outputs = self._post_process_step(self.prev_step_state)
+
+# 3. sample curr step
+sampler_output = self.model_runner.execute_sample(...)
+sample_end_evt.record()
+
+# ZOS 开启时把 curr 挂起，留给下一步
+if not envs.DEEPINFER_ZERO_OVERHEAD_SCHEDULING:
+    sample_end_evt.synchronize()
+    request_outputs = self._post_process_step(curr_step_state, skip_sync=True)
+else:
+    self.prev_step_state = curr_step_state</code></pre>
+
+<p><code>_post_process_step()</code> 第一件事就是 <code>step_state.sample_end_evt.synchronize()</code>（第 281–283 行）。也就是说，**它只等待上一步的 sample 完成，而那一步的结果在 CPU 开始处理时早已可用**；与此同时第 N 步的 forward 已经在设备上跑起来了。没有"读还没算出来的数据"的依赖违规。</p>
+
+<h3>5.2 为什么和我们昨天的 E1/E2 不一样</h3>
+
+<table>
+<tr><th></th><th>我们的 E1/E2</th><th>DeepInfer ZOS</th></tr>
+<tr><td>重叠的 CPU 工作</td><td>构建<strong>下一步</strong>的 A 输入（依赖当前 NPU 结果）</td><td>处理<strong>上一步</strong>的采样输出（结果已就绪）</td></tr>
+<tr><td>依赖方向</td><td>交叉依赖，实际必须等</td><td>无交叉依赖，天然可并行</td></tr>
+<tr><td>设备侧</td><td>每次 matmul 都跨线程调用同步 API</td><td>forward 一次性发射，之后 CPU 独立干活</td></tr>
+<tr><td>结果</td><td>TTFT +15%，回退</td><td>官方默认开启，作为核心特性</td></tr>
+</table>
+
+<div class="warn">
+<strong>可迁移的教训：</strong>要重叠，先找"已经就绪、与当前设备计算无关"的 CPU 工作，而不是硬把有依赖的下一步准备塞进线程。对我们而言，候选是：上一步 token 的 detokenize/输出、采样后处理、统计日志、下一请求的分词——而不是下一层的量化输入。
+</div>
+
+<h3>5.3 三个配套机制</h3>
+
+<ul>
+<li><strong>CPU 侧的 DP 通信组</strong>：<code>llm_engine.py</code> 第 314 与 696–707 行，ZOS 时用 <code>PG.cpu_data_parallel_group()</code> 做 <code>all_reduce(MAX)</code>，避免为了"是否还有未完成请求"而同步 GPU。</li>
+<li><strong>DeferredRelease</strong>：<code>llm_engine.py</code> 第 68–120 行，上一步的资源先 <code>collect</code>，到 <code>pre_sampler_sync</code> 时才 <code>release</code>，把释放动作也塞进设备执行窗口。</li>
+<li><strong>in-flight prefill 记账</strong>：正在跑的 prefill chunk 计入已缓存长度与 KV 预留；中止时要先 flush 在途写入（<code>scheduler.hpp</code> 第 155–179 行）。这是重叠带来的正确性代价，必须显式管理。</li>
+</ul>
+
+<h2 id="s6"><span class="num">06</span>重点二：调度器、分块 prefill 与成本模型</h2>
+
+<p><span class="path">csrc/engine/scheduler.hpp</span></p>
+
+<p>Scheduler 维护 <code>waiting / running / prompted / _prefill_inflight</code> 四个队列，<code>SchedulerOutputs</code> 携带本步批大小、序列长度、缓存命中长度、FLOPs 估计等。两个值得抄的设计：</p>
+
+<h3>6.1 用时间预算反解 chunk 大小</h3>
+
+<p>官方 Q&amp;A 第 143 行：每步给一个 <code>compute_quota_limit</code>（纳秒），用拟合的二次成本模型 <code>cost(q, c)</code> 预测耗时（<code>q</code>=序列 token 数，<code>c</code>=已算前缀），解这个二次方程取不超过 32768 token 预算的最大 <code>q</code>；DP 组内再 all-reduce MIN 收紧预算。</p>
+
+<p>这比"固定 chunk=2048"高明：长 prompt 与短 prompt 自然得到不同 chunk，既填满时间片又不破坏 SLO。对照我们的实现——<code>kBatch=64</code> 是常量，36 token 的 prompt 被 pad 到 64（浪费 44%），而 M=128 又因短 prompt pad 更多而变负收益。这正是<strong>动态 chunk</strong>能解决的问题，而且不需要线程。</p>
+
+<h3>6.2 Prefill 拉、Decode 推</h3>
+
+<p>Q&amp;A 第 157–161 行：prefill engine 用当前步剩余时间决定何时 pull 新请求，"刚好够准备"时拉一批，让取请求和准备工作与当前计算重叠；decode 因为请求一旦调度就固定在同一引擎上，需要全局视图，所以由 Decode Load Balancer 统一 dispatch。</p>
+
+<p>共同原则：<strong>能本地决策就拉（pull），需要全局视图才推（push）</strong>。这两句话对设计板端多请求调度同样成立。</p>
+
+<h2 id="s7"><span class="num">07</span>重点三：KV cache 分层与 SWA 有界重放</h2>
+
+<p>DeepInfer 把 KV 分成三层，介质与生命周期都不同（Q&amp;A 第 163–170 行）：</p>
+
+<table>
+<tr><th>内容</th><th>介质</th><th>管理方</th></tr>
+<tr><td>在途 block KV + state KV</td><td>推理卡 HBM</td><td>prefill / decode 实例</td></tr>
+<tr><td>SWA KV</td><td>本机 host 内存（跨机走 400G VLAN）</td><td>prefill / decode 实例</td></tr>
+<tr><td>分页 block KV</td><td>专用 3FS 存储集群</td><td>kvcache-store</td></tr>
+</table>
+
+<p>缓存命中不只看 block KV：命中长度由 block KV 决定，而<strong>最后一块是否可用由 SWA KV 决定</strong>——SWA 缺失就退一个 128-token block 重算（第 243–246 行）。TTL 按流量类型区分：agent 72 小时、chatbot 7 天。</p>
+
+<h3>7.1 SWA bounded replay 的精髓</h3>
+
+<p>传统做法：SWA KV 缺失就要把最后 2560 token 过 20 层 decoder 重建。DeepInfer 只重放最后 <strong>128 token</strong>，并把注意力窗口裁到重放段内：从位置 <code>s</code> 重放时，位置 <code>i</code> 的 query 只对 <code>max(s, i−127)..i</code> 的 key 计算。代价变成与上下文长度、层数无关的常数，论文口径"几乎把 prefill 总计算减半"（第 233–241 行）。</p>
+
+<p>对应代码开关：<code>DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE=compact</code> + <code>DEEPINFER_YOCO_PREFILL_KEEP_TOKENS=140</code>，且保留后缀必须覆盖 SWA 窗口 + 最大回溯长度。</p>
+
+<div class="note">
+我们的 Qwen2.5-0.5B 是<strong>全注意力</strong>，没有 SWA/YoCo 结构，所以这一条<strong>不可直接用</strong>。但"只重放有界后缀、用窗口裁剪换 cache 重建"是通用思想：如果将来做 prefix cache，可以先缓存完整 KV，只在最后一个 chunk 重算少量 token 来对齐位置编码。
+</div>
+
+<h2 id="s8"><span class="num">08</span>重点四：MoE 的 EP / EPLB</h2>
+
+<p>大规模部署的核心矛盾：MoE 专家太多，单卡放不下；但 EP 越大，通信与负载不均越严重。DeepInfer 的分工是：</p>
+
+<ul>
+<li><strong>Prefill</strong>：EP2–8 / DP2–8，取 HBM 能容纳的最小 EP/DP。因为 prefill 每专家 batch 已足够大，小组减少 NVLink 流量并改善负载均衡。</li>
+<li><strong>Decode</strong>：EP64–128（Wide-EP），取力所能及的最大 EP。Wide-EP 大幅降低每步 MoE 访存流量，配合 EPLB 提升 TPS。</li>
+<li><strong>EPLB 机制</strong>：每卡除本职专家外多放几个<strong>冗余专家</strong>作为热点副本；统计最近 N 步负载，每 M 步重新分配，权重经 <code>symm_mem</code> 在 NVLink 组内 shuffle。Prefill：4 冗余 / 100 步窗口 / 1000 步重分配；Decode：1 冗余（EP64 取整后 7 专家/卡）/ 1000 步窗口 / 10000 步重分配。实测 <code>moe_lb</code>（最慢 rank / 均值）1.074 / 1.045 / 1.090。</li>
+</ul>
+
+<p>一个很有价值的判断（第 293–297 行）：decode 时 EP 超过 32 后 Mega MoE 收益停滞，因为提高算术强度本来是为了摆脱带宽瓶颈；一旦带宽不再是瓶颈，继续加 EP 只剩通信与同步开销。这与我们上一章讲的 roofline 是同一套逻辑——<strong>先判瓶颈，再决定加并行还是减数据</strong>。</p>
+
+<h2 id="s9"><span class="num">09</span>重点五：DSpark 变长投机解码</h2>
+
+<p>固定 draft 长度（比如永远验证 5 个 token）的问题：不同请求、不同位置的接受率差异很大，低概率草稿白花验证算力。DSpark 用 Confidence Head 预测每个 draft token 的接受率，再按"边际收益"排序，挑期望吞吐最大的前缀验证。</p>
+
+<table>
+<tr><th>并发（seqs/rank）</th><th>固定5 验证长度</th><th>动态验证长度</th><th>吞吐增益</th></tr>
+<tr><td>32</td><td>5.00</td><td>3.65</td><td>+1.6%</td></tr>
+<tr><td>60</td><td>5.00</td><td>3.58</td><td>+5.4%</td></tr>
+<tr><td>96</td><td>5.00</td><td>3.24</td><td>+11.0%</td></tr>
+</table>
+
+<p>数据很反直觉但很合理：<strong>验证得更少反而更快</strong>，因为省下的验证算力在高并发下被放大。低并发（16）时反而 −1.5%，说明这是高并发优化。</p>
+
+<p>与 ZOS 的交互也很讲究（第 322–325 行）：执行 <code>schedule(N+1)</code> 时第 N 步置信度还没回传，所以 CPU 只定总预算，具体每个请求验证多长由 GPU 上的 TileLang kernel（累积乘积 + 全局排序 + fused remap scatter）重算并写回 pinned buffer。这是"CPU 定预算、GPU 定细节"的典型分工。</p>
+
+<h2 id="s10"><span class="num">10</span>批处理不变性、确定性采样、结构化输出</h2>
+
+<ul>
+<li><strong>Batch-invariant</strong>（<code>DEEPINFER_BATCH_INVARIANT=1</code>）：让同一请求在不同 batch 组合下结果一致。对做 A/B 实验极其重要——否则"性能提升"可能只是 batch 变了导致数值路径变了。</li>
+<li><strong>Deterministic sampling</strong>：还需关闭 MTP varlen 并固定 <code>seq_seed</code>。我们项目里贪心解码天然确定性，但一旦引入 batch 就应建立同样的口径。</li>
+<li><strong>Structured outputs</strong>：编译与推理解耦。格式约束（正则 / JSON schema / EBNF）在专用 SO 机器上异步编译成语法自动机；运行时每步推进自动机、生成合法 token mask 作用于采样。<code>DEEPINFER_XGRAMMAR_*</code> 控制缓存、CPU 数与超时。</li>
+<li><strong>DeepSeek Recipe</strong>（另仓）：按特殊 token 分段并行编码，防止用户文本注入控制 token；输出按 token ID 识别 <code>&lt;/think&gt;</code> 与 DSML 标记，跨 chunk 的 UTF-8 用状态机缓冲、分隔符用增量 KMP。</li>
+</ul>
+
+<h2 id="s11"><span class="num">11</span>FLOPsEstimator：上一章公式的工业实现</h2>
+
+<p><span class="path">csrc/engine/flops_estimator.hpp</span>（第 13–19 行注释即口径）</p>
+
+<p>这个类和我们刚才推的公式一一对应，但按 V4.1 的真实结构做了展开：</p>
+
+<table>
+<tr><th>公式来源</th><th>DeepInfer 实现</th><th>行号</th></tr>
+<tr><td>1 MAC = 2 FLOP</td><td><code>coef = 2LL</code>，注释明确"每次乘加计 2 FLOPs，各精度权重均为 1"</td><td>13, 74</td></tr>
+<tr><td>LM head = 2·hidden·V</td><td><code>logits_per_row = 2LL * hidden * vocab</code>；prefill 只算 1 行，decode 算 q 行</td><td>65–69, 270–275</td></tr>
+<tr><td>MLP = 3·d·dff·experts</td><td><code>per_row = 2 * 3 * hidden * width * (top_k + n_shared)</code></td><td>72–79</td></tr>
+<tr><td>Router = 2·d·n_experts</td><td><code>2 * hidden * n_routed_experts</code>，"即使固定路由也要先算 gate GEMM"</td><td>81–87</td></tr>
+<tr><td>Attention QKᵀ/PV</td><td>按层累加系数 <code>2*heads*2*head_dim</code>，再乘 query-key pair 数</td><td>199–203, 290–302</td></tr>
+</table>
+
+<p>最值得学的是<strong>pair 计数</strong>：<code>floor_prefix(n, ratio)</code> 求压缩比 <code>ratio</code> 下 Σ⌊t/ratio⌋ 的闭式，<code>capped_prefix</code> 再加 SWA 窗口上限 <code>cap</code>，然后用前缀差分得到任意 query 区间的 pair 数（第 222–242 行）。这就是把 "attention 是 Σᵢ min(i, W)" 这类直觉变成可精确计算的 FLOPs 账本，用来算 MFU、做 MoE 负载均衡决策。</p>
+
+<div class="note">
+<strong>可直接借鉴：</strong>我们项目的 <code>QWEN_PROFILE=1</code> 只给相位毫秒数，没有 FLOPs 与 MFU。可以仿照它写一个轻量 estimator，按 <code>2·m·k·n</code> 累计每层每 tile 的 FLOPs，再除以实测时间得到有效算力，与 6 TOPS 上限对比——这比只看 NPU load 百分比可靠得多。
+</div>
+
+<h2 id="s12"><span class="num">12</span>低精度、kernel 栈与硬件栈</h2>
+
+<table>
+<tr><th>用途</th><th>精度方案</th></tr>
+<tr><td>Main KV</td><td>per-16, e4m3（类似 NVFP4 但无全局 scale）</td></tr>
+<tr><td>Indexer KV</td><td>per-32, ue8m0, MXFP4</td></tr>
+<tr><td>MoE 路由专家权重</td><td>per-32, ue8m0, MXFP4</td></tr>
+</table>
+
+<p>kernel 方面：<code>vendor/</code> 通过 git submodule 引入 FlashMLA、DeepGEMM、DeepEP、DeepSelect 及各自 Ascend 版；<code>deepinfer/model_executor/layers/tilelang_ops/</code> 下有几十个 TileLang 算子，按 <code>cuda/</code> 与 <code>asc/</code> 双后端组织（prepare_*_metadata、store_kv_cache、kv_quant、fused_sample、eplb_schedule 等）。注意力后端直接用 <code>flash_mla_with_kvcache</code> / <code>flash_mla_sparse_fwd</code>，并把 head 数 pad 到 64/128 以匹配 kernel 约束。</p>
+
+<p>Q&amp;A 第 287–291 行还有一句实话：内部版 FlashMLA 少一个手写 SASS 优化，decode kernel 慢 5–10%，但端到端差距最多 5%。也就是说 <strong>kernel 层的微小差异会被系统层摊薄</strong>——这对我们这种 CPU 标量算子占大头的板端更成立。</p>
+
+<h2 id="s13"><span class="num">13</span>对我们 RK3576 项目的可迁移性</h2>
+
+<p>这是解读的最终落点。表里"可迁移"指思想或方法，不是照搬代码。</p>
+
+<table>
+<tr><th>特性</th><th>能否用于本项目</th><th>具体建议</th></tr>
+<tr><td>ZOS 零开销调度</td><td><span class="tag no">不可直接用</span> 思想可用</td><td>我们的 <code>rknn_matmul_run</code> 同步，无设备异步队列；但可把"上一步输出处理 + 统计 + 下一请求 tokenize"放到下一步 CPU 阶段做，不要重叠有依赖的量化输入。</td></tr>
+<tr><td>动态 chunk / 成本模型</td><td><span class="tag">强烈建议</span></td><td>用拟合的 <code>cost(q, c)</code> 按时间预算反解 chunk，替代固定 <code>kBatch=64</code>；短 prompt 不再 pad 浪费，长 prompt 可控 TTFT。</td></tr>
+<tr><td>KV 分页 / 前缀缓存</td><td><span class="tag">可选</span></td><td>板端 2 GB 内存，当前 KV 只有 24 KB/token；单请求收益有限。多请求场景可用 block table + LRU，但别引入 3FS 那套。</td></tr>
+<tr><td>SWA bounded replay</td><td><span class="tag no">不适用</span></td><td>Qwen2.5 是全注意力，无 SWA/YoCo consumer 层。若将来做 prefix cache，可借"只重放有界后缀"的思想。</td></tr>
+<tr><td>FlopsEstimator / MFU</td><td><span class="tag">建议实现</span></td><td>按 <code>2mkn</code> 累计 FLOPs，除以 millis 得有效 TOPS，与 6 TOPS 对比；替代只看 NPU load 的判断方式。</td></tr>
+<tr><td>Batch-invariant / 固定 seed</td><td><span class="tag">建议</span></td><td>把"输出逐字一致"纳入每次性能实验的验收项，我们已经有 <code>check</code> 与 dump 对比，可再加 batch 组合维度。</td></tr>
+<tr><td>投机解码 DSpark</td><td><span class="tag no">成本高</span></td><td>需要 draft 模型与置信头，0.5B 板端不划算；且我们瓶颈在带宽与 CPU 标量算子，不在 decode 验证次数。</td></tr>
+<tr><td>Structured output</td><td><span class="tag">看需求</span></td><td>若要做端侧 Agent 的严格 JSON 输出，可裁剪 xgrammar 思路（规则编译成自动机 → 采样时 mask），不必引入完整依赖。</td></tr>
+<tr><td>MoE / EP / EPLB</td><td><span class="tag no">不适用</span></td><td>模型是 dense 0.5B，单板 8 核；无多卡专家并行场景。</td></tr>
+<tr><td>FP4 KV / MXFP4 权重</td><td><span class="tag">部分参考</span></td><td>我们已用 INT8 KV、INT4 权重；可评估 per-16 e4m3 KV 的精度/带宽权衡，但需 NPU kernel 支持。</td></tr>
+</table>
+
+<div class="warn">
+<strong>最该马上做的一件事：</strong>把固定 <code>kBatch</code> 换成"按时间预算解 chunk"。这是 DeepInfer 里唯一一条既不依赖高端硬件、又直接命中我们 TTFT 痛点的设计。我们已经实测 M=8 逐 token → 683 ms、M=64 → 601–620 ms、M=128 因短 prompt pad 退化到 794 ms——这正是成本模型该登场的地方。
+</div>
+
+<h2 id="s14"><span class="num">14</span>代码阅读路线与速查表</h2>
+
+<h3>建议阅读顺序</h3>
+
+<ol>
+<li><code>README.md</code> + <code>doc/inference_deployment_qa.md</code>：先把边界和系统全貌钉死（尤其第 326–337 行 ZOS）。</li>
+<li><code>deepinfer/environ.py</code>：所有实验开关的单一事实源。</li>
+<li><code>deepinfer/engine/llm_engine.py</code> 的 <code>step()</code> 与 <code>post_process()</code>：引擎主循环。</li>
+<li><code>deepinfer/worker/worker.py</code> 第 114–197 行：ZOS 的三步重排，全文最关键 80 行。</li>
+<li><code>csrc/engine/scheduler.hpp</code>：批调度、in-flight prefill、DP all-reduce。</li>
+<li><code>csrc/engine/flops_estimator.hpp</code>：把 FLOPs 公式落到真实结构。</li>
+<li><code>deepinfer/model_executor/models/v4_modules/</code>：按需读 MLA / MoE / Engram / HC / YoCo，理解 V4.1 与普通 Transformer 的差异。</li>
+<li><code>examples/benchmark.py</code> + <code>examples/README.md</code>：指标口径（prefill tok/s、decode SPS、goodput）与 Pareto 扫描方法。</li>
+</ol>
+
+<h3>关键环境变量</h3>
+
+<table>
+<tr><th>变量</th><th>默认</th><th>作用</th></tr>
+<tr><td><code>DEEPINFER_ZERO_OVERHEAD_SCHEDULING</code></td><td>关</td><td>零开销调度；Q&amp;A 说默认开启，但 <code>environ.py</code> 定义为 <code>EnvVar.bool()</code> 默认 false，以代码为准</td></tr>
+<tr><td><code>DEEPINFER_BATCH_INVARIANT</code></td><td>关</td><td>批不变性；确定性采样还需关 MTP 并固定 <code>seq_seed</code></td></tr>
+<tr><td><code>DEEPINFER_USE_NEXTN_DECODE</code></td><td>5</td><td>投机草稿长度，0 关闭</td></tr>
+<tr><td><code>DEEPINFER_ENABLE_MTP_VARLEN</code></td><td>关</td><td>DSpark 变长验证</td></tr>
+<tr><td><code>DEEPINFER_YOCO_PREFILL_TRUNCATION_MODE</code></td><td>off</td><td>off / mask / compact</td></tr>
+<tr><td><code>DEEPINFER_YOCO_PREFILL_KEEP_TOKENS</code></td><td>0</td><td>启用截断时必须显式设 ≥ 窗口+回溯</td></tr>
+<tr><td><code>DEEPINFER_KV_BLOCK_ALLOCATOR</code></td><td>freelist</td><td>freelist / buddy</td></tr>
+<tr><td><code>DEEPINFER_XGRAMMAR_CACHE_LIMIT_BYTES</code></td><td>10 GiB</td><td>结构化输出语法缓存上限</td></tr>
+</table>
+
+<div class="note">
+<strong>文档与代码的一处口径差异：</strong>README 说 asynchronous scheduling "Enabled by default"，而 <code>deepinfer/environ.py</code> 第 199 行 <code>EnvVar.bool()</code> 默认 <code>False</code>；<code>examples/README.md</code> 的 PPL 回归明确"fixing zero-overhead scheduling on"。实际使用请以环境变量显式设置为准，这也是我们项目该养成的习惯：<strong>实验开关不依赖默认值</strong>。
+</div>
+
+<footer>
+解读基于 <code>third_party/DeepInfer @ 68f0edb</code>。所有行号对应此提交；文中数字来自仓库 README、<code>doc/inference_deployment_qa.md</code> 与源码注释。本项目未构建或运行 DeepInfer（硬件与工具链不满足），相关判断为静态代码分析结论。
+</footer>
+
+</div>
+</body>
+</html>
