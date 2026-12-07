@@ -392,3 +392,86 @@ clip=0.5  cloud='pace. \\ =--.环.ạé...'             poem='.M.\n。\n如果�
 
 耗时均约 2 s，无效率收益；质量从 clip<1 起崩塌。已回退改动并重新部署基线，
 `./qwen-run check pkg9` 恢复 `exact_values=304128`。
+
+---
+
+## N. P5 SmoothQuant（2026-12-07 12:00–13:00）
+
+> 目标：带校准的逐线性 SmoothQuant。结果：12 prompt 条件 PPL 15.95 → 4.64（−71%），
+> decode −19%。完整记录 `results/exp-20261207-p5-smoothquant.json`，
+> 实现说明 `docs/p5-smoothquant-implementation.md`。
+
+### N1. VM — 校准
+
+```bash
+scp tools/smoothquant_calibrate.py "vm-ai:/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/"
+ssh vm-ai 'cd "/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06" && \
+  /home/tronlong/miniforge3/envs/RKLLM-Toolkit/bin/python smoothquant_calibrate.py \
+  "../../models/Qwen2.5-0.5B-Instruct" smooth_a015 --alpha 0.15 --smin 0.5 --smax 2.0'
+```
+
+输出：24 层 × 4 组 + head 的 `*.smooth.f32`；layer0 attn 的 s 范围 0.55–3.47（α=0.5 时）。
+
+### N2. VM — 导出平滑包
+
+```bash
+cd "/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/cpp"
+./qwen-export ../../../models/Qwen2.5-0.5B-Instruct pkg_sq_a015 1.0 ../smooth_a015
+# Exported 168 W4A8 projections.（4.3 s；572 MiB）
+```
+
+α=0 对照包：
+
+```bash
+python smoothquant_calibrate.py ... smooth0 --alpha 0.0
+./qwen-export ... pkg_sq0 1.0 ../smooth0
+```
+
+### N3. 部署与自检
+
+```bash
+ssh vm-ai "cd '.../cpp' && tar -cf - pkg_sq_a015" | ssh rk3576 "tar -C .../cpp -xf -"
+scp "vm-ai:.../cpp/qwen-run" rk3576:.../cpp/qwen-run
+ssh rk3576 'cd .../cpp && ./qwen-run check pkg_sq_a015'
+# {"exact_projections":168,"exact_values":304128,"tile_calls":192}
+```
+
+α=0 等价性（首 token 151936 维 logits）：
+
+```
+pkg_sq0 vs pkg9: corr=1.0, max_abs_diff=0.0
+```
+
+### N4. 质量扫描与参考 PPL
+
+```bash
+scp tools/p5_quality_sweep.py rk3576:/userdata/ai-infra/research/
+ssh rk3576 'python3 /userdata/ai-infra/research/p5_quality_sweep.py'   # 12 prompt × pkg9/pkg_sq_a015
+scp rk3576:/userdata/ai-infra/results/p5_quality_final.jsonl results/
+scp tools/p5_reference_ppl.py vm-ai:.../
+ssh vm-ai 'cd ... && python p5_reference_ppl.py "../../models/Qwen2.5-0.5B-Instruct" /tmp/p5f.jsonl'
+```
+
+输出：
+
+```
+pkg9        mean_nll=2.7692 ppl=15.95 n=12
+pkg_sq_a015 mean_nll=1.5347 ppl= 4.64 n=12
+rk_w4a16    mean_nll=1.2145 ppl= 3.37 n=12
+```
+
+逐 prompt：12 条中 11 条下降；唯一回退是"写一首关于秋天的短诗"（3.35 → 9.51）。
+
+### N5. 性能
+
+```bash
+ssh rk3576 "cd .../cpp && python3 /tmp/bench_external.py --repeats 1,16 -- \
+  ./qwen-run generate pkg_sq_a015 --ids '<36 ids>' --steps {n}"
+```
+
+| 包 | TTFT | decode | RSS/HWM |
+|---|---:|---:|---:|
+| pkg9 | 596–628 ms | 17.4–18.4 tok/s | 621/622 MiB |
+| pkg_sq_a015 | 608–640 ms | 14.6–15.0 tok/s | 622/623 MiB |
+
+结论：质量收益明确，decode 代价约 19%；下一步把 s 折进 RMSNorm 权重与 V 投影行 scale 以消掉大部分运行时除法。

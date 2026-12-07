@@ -39,20 +39,25 @@ class SafeTensors {
 };
 
 void export_linear(SafeTensors &hf, const fs::path &out, const std::string &key, int n, int k,
-                   float clip) {
+                   float clip, const Vec *smooth) {
     auto w = hf.read(key + ".weight", {n, k});
     Vec scales(n);
     std::vector<int8_t> q(size_t(n) * k);
     std::vector<int32_t> expected(n);
-    // One deterministic dense input. Reference uses logical HF rows, before any tiling.
+    // SmoothQuant：先把 s 折进权重列（W'[:,j] = W[:,j] * s_j），再做逐行 INT4 量化。
+    // 运行时把该层输入按通道除以 s_j，乘积不变；量化误差从激活迁移到权重。
+    auto wv = [&](int i, int j) {
+        float v = bf16(w[i * k + j]);
+        return smooth ? v * (*smooth)[j] : v;
+    };
     for (int i = 0; i < n; ++i) {
         float peak = 0;
         for (int j = 0; j < k; ++j) {
-            peak = std::max(peak, std::abs(bf16(w[i * k + j])));
+            peak = std::max(peak, std::abs(wv(i, j)));
         }
         scales[i] = std::max(peak * (clip / 7.f), std::numeric_limits<float>::min());
         for (int j = 0; j < k; ++j) {
-            auto v = code(bf16(w[i * k + j]), scales[i], 7);
+            auto v = code(wv(i, j), scales[i], 7);
             q[i * k + j] = v;
             expected[i] += int(v) * ((j * 117 + 19) % 255 - 127);
         }
@@ -75,8 +80,20 @@ void export_linear(SafeTensors &hf, const fs::path &out, const std::string &key,
         save(out / tile_name(key, t), packed);
     }
 }
-void export_model(const fs::path &model, const fs::path &out, float clip) {
+void export_model(const fs::path &model, const fs::path &out, float clip,
+                  const fs::path &smooth_dir) {
     require(clip > 0 && clip <= 1, "clip must be in (0,1]");
+    const bool smooth_on = !smooth_dir.empty();
+    auto load_smooth = [&](const std::string &key, int k) -> Vec {
+        if (!smooth_on) {
+            return {};
+        }
+        auto p = smooth_dir / (key + ".smooth.f32");
+        require(fs::exists(p), "missing smooth vector: " + p.string());
+        auto s = read_array<float>(p, k);
+        save(out / (key + ".smooth.f32"), s);   // 随包分发，运行时不依赖校准目录
+        return s;
+    };
     auto config = json_file(model / "config.json");
     validate_config(config);
     SafeTensors hf(model / "model.safetensors");
@@ -91,16 +108,21 @@ void export_model(const fs::path &model, const fs::path &out, float clip) {
     save(out / "embedding.bf16", table);
     // 词表头预量化（int8，每 4096 行一个 tile）：省掉每次启动 ~1.5s 的重新量化
     {
+        auto head_smooth = load_smooth("head", hidden);
+        const bool hs = !head_smooth.empty();
         constexpr int rows_per_tile = 4096;
         for (int i = 0; i < vocab; i += rows_per_tile) {
             const int rows = std::min(rows_per_tile, vocab - i);
             std::vector<int8_t> codes(size_t(rows) * hidden);
             std::vector<float> scales(size_t(rows), 0.f);
+            auto tv = [&](int r, int c) {
+                float v = bf16(table[size_t(i + r) * hidden + c]);
+                return hs ? v * head_smooth[c] : v;
+            };
             for (int r = 0; r < rows; ++r) {
-                const uint16_t *row = table.data() + size_t(i + r) * hidden;
                 float peak = 0;
                 for (int c = 0; c < hidden; ++c) {
-                    peak = std::max(peak, std::abs(bf16(row[c])));
+                    peak = std::max(peak, std::abs(tv(r, c)));
                 }
                 scales[size_t(r)] = peak == 0 ? 1.f : peak / 127.f;
             }
@@ -110,11 +132,10 @@ void export_model(const fs::path &model, const fs::path &out, float clip) {
                 for (int kb = 0; kb < hidden; kb += 32) {
                     const int rr = std::min(32, rows - nb), cc = std::min(32, hidden - kb);
                     for (int r = 0; r < rr; ++r) {
-                        const uint16_t *row = table.data() + size_t(i + nb + r) * hidden + kb;
                         const float sc = scales[size_t(nb + r)];
                         for (int c = 0; c < cc; ++c) {
                             codes[pos++] = static_cast<int8_t>(
-                                std::clamp(std::nearbyint(bf16(row[c]) / sc), -127.f, 127.f));
+                                std::clamp(std::nearbyint(tv(nb + r, kb + c) / sc), -127.f, 127.f));
                         }
                     }
                 }
@@ -128,7 +149,9 @@ void export_model(const fs::path &model, const fs::path &out, float clip) {
         vector(base + "input_layernorm.weight", hidden);
         vector(base + "post_attention_layernorm.weight", hidden);
         for (auto &p : projections) {
-            export_linear(hf, out, base + p.suffix, p.n, p.k, clip);
+            auto smooth = load_smooth(base + p.suffix, p.k);
+            export_linear(hf, out, base + p.suffix, p.n, p.k, clip,
+                          smooth.empty() ? nullptr : &smooth);
             if (p.bias) {
                 vector(base + p.suffix + ".bias", p.n);
             }
@@ -140,6 +163,7 @@ void export_model(const fs::path &model, const fs::path &out, float clip) {
     }
     config["format"] = "qwen-w4a8-cpp-v1";
     config["clip"] = clip;
+    config["smoothquant"] = smooth_on;
     std::ofstream manifest(out / "manifest.json");
     manifest << config.dump(2);
     manifest.close();
@@ -154,8 +178,10 @@ int main(int argc, char **argv) {
             qwen::save(argv[3], hf.read("model.layers.0.self_attn.k_proj.weight", {128, 896}));
             return 0;
         }
-        qwen::require(argc == 3 || argc == 4, "usage: qwen-export HF_DIRECTORY NEW_PACKAGE [clip]");
-        qwen::export_model(argv[1], argv[2], argc == 4 ? std::stof(argv[3]) : 1.f);
+        qwen::require(argc >= 3 && argc <= 5,
+                      "usage: qwen-export HF_DIRECTORY NEW_PACKAGE [clip] [SMOOTH_DIR]");
+        qwen::export_model(argv[1], argv[2], argc >= 4 ? std::stof(argv[3]) : 1.f,
+                           argc == 5 ? qwen::fs::path(argv[4]) : qwen::fs::path());
         std::cout << "Exported 168 W4A8 projections.\n";
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';

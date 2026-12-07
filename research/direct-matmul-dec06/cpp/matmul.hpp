@@ -45,6 +45,7 @@ class Fused {
     Vec scales;                // 拼接后的逐行 scale
     Vec bias;                  // 拼接后的 bias（无 bias 的段填 0）
     mutable std::vector<int32_t> acc;
+    Vec inv_smooth;            // 1/s_j；空表示不做 SmoothQuant
 
   public:
     Fused(const fs::path &dir, const std::vector<std::pair<std::string, Projection>> &parts,
@@ -62,6 +63,7 @@ class Linear {
     int n, k;
     std::vector<Block> blocks;
     Vec scales, bias;
+    Vec inv_smooth;   // 1/s_j；空表示不做 SmoothQuant
 
   public:
     Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend);
@@ -81,6 +83,7 @@ class Head {
         std::vector<uint8_t> codes;   // bits=4 时是打包半字节，bits=8 时是 int8
         Vec scales;
     };
+    Vec inv_smooth;   // 1/s_j；空表示不做 SmoothQuant
     int n, k, bits;
     std::vector<Block> blocks;
 

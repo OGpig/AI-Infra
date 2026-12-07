@@ -61,6 +61,20 @@ struct Backend::Context {};
 Backend::Backend() = default;
 Backend::~Backend() = default;
 
+// SmoothQuant 运行时：读 s_j 并预存 1/s_j。包内没有该文件时返回空（退化为原路径）。
+static Vec load_inv_smooth(const fs::path &dir, const std::string &key, int k) {
+    const auto p = dir / (key + ".smooth.f32");
+    if (!fs::exists(p)) {
+        return {};
+    }
+    auto s = read_array<float>(p, size_t(k));
+    Vec inv(size_t(k), 0.f);
+    for (int j = 0; j < k; ++j) {
+        inv[size_t(j)] = s[size_t(j)] != 0.f ? 1.f / s[size_t(j)] : 1.f;
+    }
+    return inv;
+}
+
 static uint32_t next_block_id() {
     static uint32_t counter = 0;
     return ++counter;
@@ -195,6 +209,7 @@ void Backend::drop_batches() {
 Linear::Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend)
     : n(p.n), k(p.k) {
     scales = read_array<float>(dir / (key + ".scale"), n);
+    inv_smooth = load_inv_smooth(dir, key, k);
     if (p.bias) {
         bias = read_array<float>(dir / (key + ".bias.f32"), n);
     }
@@ -222,6 +237,7 @@ Fused::Fused(const fs::path &dir, const std::vector<std::pair<std::string, Proje
              Backend &backend) {
     k = parts.front().second.k;
     n = 0;
+    inv_smooth = load_inv_smooth(dir, parts.front().first, k);
     for (auto &pr : parts) {
         require(pr.second.k == k, "fused parts must share K");
         widths.push_back(pr.second.n);
@@ -264,6 +280,7 @@ Fused::Fused(const fs::path &dir, const std::vector<std::pair<std::string, Proje
 Head::Head(const fs::path &dir, int vocab_size, int hidden_size, int bits_, Backend &backend)
     : n(vocab_size), k(hidden_size), bits(bits_) {
     require(bits == 8, "预量化词表头仅支持 int8");
+    inv_smooth = load_inv_smooth(dir, "head", k);
     for (int i = 0; i < n; i += rows_per_tile) {
         const int rows = std::min(rows_per_tile, n - i);
         Block b;
@@ -286,17 +303,18 @@ void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> 
     require(m <= kBatch, "batch too large");
     std::vector<float> row_scale(size_t(kBatch), 1.f);
     std::vector<int8_t> q(size_t(kBatch) * k, 0);
+    const float *inv = inv_smooth.empty() ? nullptr : inv_smooth.data();
     for (int r = 0; r < m; ++r) {
         const float *xr = x + size_t(r) * k;
         float peak = 0;
         for (int j = 0; j < k; ++j) {
-            peak = std::max(peak, std::abs(xr[j]));
+            peak = std::max(peak, std::abs(inv ? xr[j] * inv[j] : xr[j]));
         }
         const float s = peak == 0 ? 1.f : peak / 127.f;
         row_scale[size_t(r)] = s;
         int8_t *qr = q.data() + size_t(r) * k;
         for (int j = 0; j < k; ++j) {
-            qr[j] = code(xr[j], s, 127);
+            qr[j] = code(inv ? xr[j] * inv[j] : xr[j], s, 127);
         }
     }
     // m==1（decode）用单行 context，避免把 1 个 token 按 kBatch 行计算
@@ -321,17 +339,18 @@ void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) 
     // 再由 CPU 按行乘回自己的 scale —— 数学上等价于 per-row 量化。
     std::vector<float> row_scale(size_t(kBatch), 1.f);
     std::vector<int8_t> q(size_t(kBatch) * k, 0);
+    const float *inv = inv_smooth.empty() ? nullptr : inv_smooth.data();
     for (int r = 0; r < m; ++r) {
         const float *xr = x + size_t(r) * k;
         float peak = 0;
         for (int j = 0; j < k; ++j) {
-            peak = std::max(peak, std::abs(xr[j]));
+            peak = std::max(peak, std::abs(inv ? xr[j] * inv[j] : xr[j]));
         }
         const float s = peak == 0 ? 1.f : peak / 127.f;
         row_scale[size_t(r)] = s;
         int8_t *qr = q.data() + size_t(r) * k;
         for (int j = 0; j < k; ++j) {
-            qr[j] = code(xr[j], s, 127);
+            qr[j] = code(inv ? xr[j] * inv[j] : xr[j], s, 127);
         }
     }
     std::vector<int32_t> acc(size_t(kBatch) * n, 0);
@@ -349,10 +368,14 @@ void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) 
 
 Vec Linear::forward(Backend &backend, const Vec &x) const {
     require(x.size() == size_t(k), "linear input shape mismatch");
-    float s = activation_scale(x.data(), k);
+    Vec xs(size_t(k), 0.f);
+    for (int j = 0; j < k; ++j) {
+        xs[size_t(j)] = inv_smooth.empty() ? x[size_t(j)] : x[size_t(j)] * inv_smooth[size_t(j)];
+    }
+    float s = activation_scale(xs.data(), k);
     std::vector<int8_t> q(k);
     for (int j = 0; j < k; ++j) {
-        q[j] = code(x[j], s, 127);
+        q[j] = code(xs[size_t(j)], s, 127);
     }
     auto accum = integer(backend, q);
     Vec y(n);
@@ -414,10 +437,14 @@ Head::Head(const uint16_t *table, int vocab_size, int hidden_size, int head_bits
 }
 Vec Head::forward(Backend &backend, const Vec &x) const {
     require(x.size() == size_t(k), "head input shape mismatch");
-    const float s = activation_scale(x.data(), k);
+    Vec xs(size_t(k), 0.f);
+    for (int j = 0; j < k; ++j) {
+        xs[size_t(j)] = inv_smooth.empty() ? x[size_t(j)] : x[size_t(j)] * inv_smooth[size_t(j)];
+    }
+    const float s = activation_scale(xs.data(), k);
     std::vector<int8_t> q(k);
     for (int j = 0; j < k; ++j) {
-        q[j] = code(x[j], s, 127);
+        q[j] = code(xs[size_t(j)], s, 127);
     }
     std::vector<int32_t> accum(n);
     for (auto &b : blocks) {
