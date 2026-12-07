@@ -3,12 +3,14 @@
 #include <map>
 #include <memory>
 #include <tuple>
+#include <atomic>
 
 namespace qwen {
 constexpr int kBatch = 64;  // prefill 批大小（A 的 scale 由 CPU 按行回乘，不再受 per-layer 限制）
 // bits = 4: RKNN_INT8_MM_INT4_TO_INT32（权重 4bit + 激活 8bit）
 // bits = 8: RKNN_INT8_MM_INT8_TO_INT32（权重 8bit + 激活 8bit，用于词表头）
 class Backend {
+    friend class Linear;
     struct Context;
     struct Reclaimer;
     std::unique_ptr<Reclaimer> reclaim;
@@ -19,8 +21,13 @@ class Backend {
   public:
     explicit Backend(int rows = kBatch);
     const int batch_rows;
+    std::string lanes;
+    int copy_threads;
+    size_t page_size;
+    bool decode_pair;
+    void pin(uint32_t id, int m, int core);
     ~Backend();
-    size_t calls = 0;
+    std::atomic<size_t> calls{0};
     size_t uploaded = 0;   // 累计上传到设备的权重字节（P2 后应只有首轮）
     void upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits, int m = 1,
                 bool f16a = false);
@@ -69,7 +76,10 @@ class Linear {
 
   public:
     struct Input { Vec scales; std::vector<int8_t> codes; };
-    Input prepare(const float *x, int m) const;
+    void pin_batch(Backend &backend, int core) const;
+    void paired(Backend &backend, const Linear &other, const float *x, int m, float *g, float *u,
+                bool decode=false) const;
+    Input prepare(const float *x, int m, int padded=kBatch) const;
     int8_t *single_tile_input(Backend &backend) const;
     void run_batch(Backend &backend, const Input &input, int m, float *out, bool staged = false) const;
     Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend);

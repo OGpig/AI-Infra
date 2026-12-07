@@ -91,6 +91,10 @@ Decoder::Decoder(const fs::path &dir, bool int8, int bits, int rows)
         b.linear.emplace_back(dir, base + "self_attn.o_proj", projections[AttentionOutput], backend);
         b.linear.emplace_back(dir, base + "mlp.gate_proj", projections[Gate], backend);
         b.linear.emplace_back(dir, base + "mlp.up_proj", projections[Up], backend);
+        if (backend.lanes != "off") {
+            b.linear[1].pin_batch(backend, 0);
+            b.linear[2].pin_batch(backend, backend.lanes == "dual" || backend.lanes=="hybrid" ? 1 : 0);
+        }
         b.linear.emplace_back(dir, base + "mlp.down_proj", projections[Down], backend);
         blocks.push_back(std::move(b));
     }
@@ -296,7 +300,10 @@ void Decoder::prefill(const std::vector<int> &ids) {
             }
             std::copy(x.begin(), x.end(), h.begin());
             norm_rows(h.data(), m, layer.mlp_norm, epsilon);
-            schedule.run(backend, layer.linear[1], layer.linear[2], h.data(), m, tmp.data(), up.data());
+            if (backend.lanes == "off")
+                schedule.run(backend, layer.linear[1], layer.linear[2], h.data(), m, tmp.data(), up.data());
+            else
+                layer.linear[1].paired(backend, layer.linear[2], h.data(), m, tmp.data(), up.data());
             auto ts = std::chrono::steady_clock::now();
             for (size_t i = 0; i < size_t(m) * inner; ++i) {
                 const float g = std::clamp(tmp[i], -80.f, 80.f);
@@ -364,7 +371,13 @@ Vec Decoder::step(int id) {
         h = norm(x, layer.mlp_norm);
         prof.norm += since(t0);
         t0 = std::chrono::steady_clock::now();
-        Vec gate = layer.linear[1].forward(backend, h), up = layer.linear[2].forward(backend, h);
+        Vec gate, up;
+        if (backend.decode_pair) {
+            gate.resize(inner); up.resize(inner);
+            layer.linear[1].paired(backend, layer.linear[2], h.data(), 1, gate.data(), up.data(), true);
+        } else {
+            gate=layer.linear[1].forward(backend,h); up=layer.linear[2].forward(backend,h);
+        }
         prof.mlp += since(t0);
         for (int i = 0; i < inner; ++i) {
             gate[i] = gate[i] / (1.f + std::exp(-std::clamp(gate[i], -80.f, 80.f))) * up[i];
@@ -422,6 +435,6 @@ Json check_projections(const fs::path &dir) {
             count += p.n;
         }
     }
-    return {{"exact_projections", layers * 7}, {"exact_values", count}, {"tile_calls", backend.calls}};
+    return {{"exact_projections", layers * 7}, {"exact_values", count}, {"tile_calls", backend.calls.load()}};
 }
 } // namespace qwen

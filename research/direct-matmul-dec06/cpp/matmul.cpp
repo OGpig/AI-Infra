@@ -1,5 +1,6 @@
 #include "matmul.hpp"
 #include "prefill_trace.hpp"
+#include "page_probe.hpp"
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -14,6 +15,7 @@ static void checked(int rc, const char *name) {
     require(rc == 0, std::string(name) + ": " + std::to_string(rc));
 }
 struct Backend::Context {
+    int core = -1;
     rknn_matmul_ctx ctx{};
     bool ready = false;
     size_t bbytes = 0;
@@ -98,8 +100,31 @@ void Backend::begin_last_chunk() {
 }
 Backend::Backend(int rows) : batch_rows(rows) {
     require(rows == 32 || rows == kBatch, "unsupported prefill row count");
+    lanes = std::getenv("QWEN_LANES") ? std::getenv("QWEN_LANES") : "off";
+    require(lanes=="off" || lanes=="serial" || lanes=="same" || lanes=="dual" || lanes=="hybrid", "invalid QWEN_LANES");
+    const std::string dp=std::getenv("QWEN_DECODE_PAIR") ? std::getenv("QWEN_DECODE_PAIR") : "0";
+    require(dp=="0" || (dp=="1" && (lanes=="dual" || lanes=="hybrid")), "invalid QWEN_DECODE_PAIR");
+    decode_pair=dp=="1";
+    std::string copies = std::getenv("QWEN_PAGE_THREADS") ? std::getenv("QWEN_PAGE_THREADS") : "1";
+    require(copies=="1" || copies=="2" || copies=="4", "invalid QWEN_PAGE_THREADS");
+    copy_threads = std::stoi(copies);
+    page_size = size_t(sysconf(_SC_PAGESIZE));
+    require(page_size >= 1024 && page_size <= 65536, "unexpected system page size");
+#ifndef _OPENMP
+    require(lanes=="off", "multicore study requires the OpenMP board target");
+#endif
 }
 Backend::~Backend() = default;
+
+void Backend::pin(uint32_t id, int m, int core) {
+#ifndef QWEN_CPU
+    auto *op = resident.at({id,m}).get();
+    checked(rknn_matmul_set_core_mask(op->ctx, core ? RKNN_NPU_CORE_1 : RKNN_NPU_CORE_0), "pin core");
+    op->core = core;
+#else
+    (void)id; (void)m; (void)core;
+#endif
+}
 
 static uint32_t next_block_id() {
     static uint32_t counter = 0;
@@ -155,7 +180,7 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
     }
     checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
     {
-        PrefillSpan call("run");
+        PrefillSpan call(op->core < 0 ? "run" : (op->core ? "run1" : "run0"));
         checked(rknn_matmul_run(op->ctx), "run");
     }
     checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
@@ -329,6 +354,8 @@ Head::Head(const fs::path &dir, int vocab_size, int hidden_size, int bits_, Back
                                         size_t(rows) * k);
         b.scales = read_array<float>(dir / ("head." + std::to_string(i) + ".scale"), rows);
         backend.upload(b.id, b.tile, codes.data(), size_t(rows) * k, 8, 1);
+        if (backend.lanes != "off")
+            backend.pin(b.id, 1, backend.lanes == "dual" || backend.lanes=="hybrid" ? int(blocks.size()%2) : 0);
         b.codes.assign(codes.begin(), codes.end());
 #ifndef QWEN_CPU
         b.codes.clear();
@@ -380,12 +407,106 @@ int8_t *Linear::single_tile_input(Backend &backend) const {
     return backend.input_buffer(blocks[0].id, backend.batch_rows);
 }
 
-Linear::Input Linear::prepare(const float *x, int m) const {
-    require(m > 0 && m <= kBatch, "batch too large");
+void Linear::pin_batch(Backend &backend, int core) const {
+    for (const auto &b : blocks) {
+        backend.pin(b.id, backend.batch_rows, backend.lanes=="hybrid" ? 0 : core);
+        if (backend.decode_pair) backend.pin(b.id,1,core);
+    }
+}
+
+void Linear::paired(Backend &be, const Linear &other, const float *x, int m, float *g, float *u, bool decode) const {
+#ifndef QWEN_CPU
+    require(blocks.size()==1 && other.blocks.size()==1 && other.n==n && other.k==k &&
+            m>0 && m<=be.batch_rows && bias.empty() && other.bias.empty(), "unexpected gate/up shape");
+    PrefillSpan span("pair");
+    const int rows=decode ? 1 : be.batch_rows;
+    const auto a = prepare(x,m,decode ? 1 : kBatch);
+    const uint32_t ids[2]={blocks.front().id, other.blocks.front().id};
+    Backend::Context *ops[2]={be.resident.at({ids[0],rows}).get(),
+                              be.resident.at({ids[1],rows}).get()};
+    const size_t ps=be.page_size, bytes=size_t(rows)*k, ap=(bytes+ps-1)/ps;
+#ifdef QWEN_COPY_AUDIT
+    PageWorkers writers,readers;
+#endif
+    {
+        PrefillSpan s("scatter");
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(be.copy_threads) schedule(static) if(be.copy_threads>1)
+#endif
+        for (size_t j=0;j<2*ap;++j) {
+#ifdef QWEN_COPY_AUDIT
+            writers.record(j);
+#endif
+            size_t off=j%ap*ps;
+            std::memcpy(static_cast<char*>(ops[j/ap]->a->virt_addr)+off,a.codes.data()+off,
+                        std::min(ps,bytes-off));
+        }
+    }
+    std::exception_ptr errors[2];
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(2) schedule(static,1) if(decode || (be.lanes!="serial" && be.lanes!="hybrid"))
+#endif
+    for (int l=0;l<2;++l) {
+        try {
+            auto *op=ops[l];
+            checked(rknn_mem_sync(op->ctx,op->a,RKNN_MEMORY_SYNC_TO_DEVICE),"sync paired A");
+            { PrefillSpan run(op->core ? "run1" : "run0");
+              checked(rknn_matmul_run(op->ctx),"run paired"); }
+            checked(rknn_mem_sync(op->ctx,op->c,RKNN_MEMORY_SYNC_FROM_DEVICE),"sync paired C");
+        } catch (...) { errors[l]=std::current_exception(); }
+    }
+    for (auto &e:errors) if(e) std::rethrow_exception(e);
+    be.calls.fetch_add(2,std::memory_order_relaxed);
+    const size_t elems=size_t(m)*n, per=ps/sizeof(int32_t), cp=(elems+per-1)/per;
+    const float *scale[2]={scales.data(),other.scales.data()};
+    float *out[2]={g,u};
+    {
+        PrefillSpan s("gather");
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(be.copy_threads) schedule(static) if(be.copy_threads>1)
+#endif
+        for (size_t j=0;j<2*cp;++j) {
+#ifdef QWEN_COPY_AUDIT
+            readers.record(j);
+#endif
+            const size_t l=j/cp, begin=j%cp*per, end=std::min(elems,begin+per);
+            const auto *src=static_cast<const int32_t*>(ops[l]->c->virt_addr);
+            for (size_t i=begin;i<end;) {
+                size_t col=i%size_t(n), stop=std::min(end,i+n-col);
+                float s=a.scales[i/size_t(n)];
+                for (;i<stop;++i,++col) out[l][i]=float(src[i])*s*scale[l][col]+0.f;
+            }
+        }
+    }
+    static bool sampled=false;
+    if (!sampled && std::getenv("QWEN_PAGE_SAMPLE")) {
+        sampled=true;
+#ifdef QWEN_COPY_AUDIT
+        writers.report("scatter"); readers.report("gather");
+#endif
+        for(int l=0;l<2;++l) {
+            page_sample("A",l,ops[l]->a->virt_addr,bytes,ps);
+            page_sample("B",l,ops[l]->b->virt_addr,ops[l]->bbytes,ps);
+            page_sample("C",l,ops[l]->c->virt_addr,size_t(rows)*n*sizeof(int32_t),ps);
+        }
+    }
+    if (be.reclaim && rows>1) for(uint32_t id:ids) {
+        auto it=be.resident.find({id,be.batch_rows});
+        be.reclaim->push(std::move(it->second));
+        be.resident.erase(it);
+    }
+#else
+    (void)be; (void)other; (void)x; (void)m; (void)g; (void)u; (void)decode;
+    throw std::runtime_error("paired execution requires RKNN");
+#endif
+}
+
+Linear::Input Linear::prepare(const float *x, int m, int padded) const {
+    require(m > 0 && m <= padded && padded<=kBatch, "batch too large");
     // A 侧只能 per-layer 量化，但 scale 不必共享：按行各自归一，NPU 出原始累加，
     // 再由 CPU 按行乘回自己的 scale —— 数学上等价于 per-row 量化。
-    std::vector<float> row_scale(size_t(kBatch), 1.f);
-    std::vector<int8_t> q(size_t(kBatch) * k, 0);
+    std::vector<float> row_scale(size_t(padded), 1.f);
+    std::vector<int8_t> q(size_t(padded) * k, 0);
     for (int r = 0; r < m; ++r) {
         const float *xr = x + size_t(r) * k;
         float peak = 0;
@@ -477,6 +598,8 @@ Head::Head(const uint16_t *table, int vocab_size, int hidden_size, int head_bits
             }
         }
         backend.upload(b.id, b.tile, b.codes.data(), b.codes.size(), bits);
+        if (backend.lanes != "off")
+            backend.pin(b.id, 1, backend.lanes == "dual" || backend.lanes=="hybrid" ? int(blocks.size()%2) : 0);
 #ifndef QWEN_CPU
         b.codes.clear();
         b.codes.shrink_to_fit();
@@ -492,9 +615,24 @@ Vec Head::forward(Backend &backend, const Vec &x) const {
         q[j] = code(x[j], s, 127);
     }
     std::vector<int32_t> accum(n);
-    for (auto &b : blocks) {
+    PrefillSpan head("vocab_head");
+    auto tile = [&](size_t i) {
+        const auto &b = blocks[i];
         backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), bits, q.data(),
                          accum.data(), 1, n, k);
+    };
+    if (backend.lanes == "dual" || backend.lanes == "same" || backend.lanes=="hybrid") {
+        std::exception_ptr errors[2];
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(2) schedule(static,1)
+#endif
+        for (int lane=0; lane<2; ++lane) {
+            try { for (size_t i=lane; i<blocks.size(); i+=2) tile(i); }
+            catch (...) { errors[lane]=std::current_exception(); }
+        }
+        for (auto &e : errors) if (e) std::rethrow_exception(e);
+    } else {
+        for (size_t i=0; i<blocks.size(); ++i) tile(i);
     }
     Vec y(n);
     for (int i = 0; i < n; ++i) {
