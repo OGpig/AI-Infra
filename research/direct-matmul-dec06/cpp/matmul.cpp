@@ -442,42 +442,69 @@ void Linear::paired(Backend &be, const Linear &other, const float *x, int m, flo
                         std::min(ps,bytes-off));
         }
     }
-    std::exception_ptr errors[2];
-#ifdef _OPENMP
-#pragma omp parallel for num_threads(2) schedule(static,1) if(decode || (be.lanes!="serial" && be.lanes!="hybrid"))
-#endif
-    for (int l=0;l<2;++l) {
-        try {
-            auto *op=ops[l];
-            checked(rknn_mem_sync(op->ctx,op->a,RKNN_MEMORY_SYNC_TO_DEVICE),"sync paired A");
-            { PrefillSpan run(op->core ? "run1" : "run0");
-              checked(rknn_matmul_run(op->ctx),"run paired"); }
-            checked(rknn_mem_sync(op->ctx,op->c,RKNN_MEMORY_SYNC_FROM_DEVICE),"sync paired C");
-        } catch (...) { errors[l]=std::current_exception(); }
-    }
-    for (auto &e:errors) if(e) std::rethrow_exception(e);
-    be.calls.fetch_add(2,std::memory_order_relaxed);
+    auto submit=[&](int l) {
+        auto *op=ops[l];
+        checked(rknn_mem_sync(op->ctx,op->a,RKNN_MEMORY_SYNC_TO_DEVICE),"sync paired A");
+        {
+            PrefillSpan run(op->core ? "run1" : "run0");
+            checked(rknn_matmul_run(op->ctx),"run paired");
+        }
+        checked(rknn_mem_sync(op->ctx,op->c,RKNN_MEMORY_SYNC_FROM_DEVICE),"sync paired C");
+    };
     const size_t elems=size_t(m)*n, per=ps/sizeof(int32_t), cp=(elems+per-1)/per;
     const float *scale[2]={scales.data(),other.scales.data()};
     float *out[2]={g,u};
-    {
+    auto gather_page=[&](size_t j) {
+#ifdef QWEN_COPY_AUDIT
+        readers.record(j);
+#endif
+        const size_t l=j/cp, begin=j%cp*per, end=std::min(elems,begin+per);
+        const auto *src=static_cast<const int32_t*>(ops[l]->c->virt_addr);
+        for (size_t i=begin;i<end;) {
+            size_t col=i%size_t(n), stop=std::min(end,i+n-col);
+            float s=a.scales[i/size_t(n)];
+            for (;i<stop;++i,++col) out[l][i]=float(src[i])*s*scale[l][col]+0.f;
+        }
+    };
+    static const bool pipe=[] {
+        const char *v=std::getenv("QWEN_PAIR_PIPE");
+        if (!v || std::string(v)=="0") return false;
+        require(std::string(v)=="1","invalid QWEN_PAIR_PIPE");
+        return true;
+    }();
+    std::exception_ptr errors[2];
+    if (pipe && !decode && be.lanes=="hybrid" && be.copy_threads==1) {
+        submit(0); // Gate C is synchronized before its consumer starts.
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(2) schedule(static,1)
+#endif
+        for (int task=0;task<2;++task) {
+            try {
+                if (task==0) { // Keep both RKNN submissions on the inference thread.
+                    PrefillSpan s("up_submit"); submit(1);
+                    for (size_t j=cp;j<2*cp;++j) gather_page(j);
+                } else {
+                    PrefillSpan s("gate_read");
+                    for (size_t j=0;j<cp;++j) gather_page(j);
+                }
+            } catch (...) { errors[task]=std::current_exception(); }
+        }
+    } else {
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(2) schedule(static,1) if(decode || (be.lanes!="serial" && be.lanes!="hybrid"))
+#endif
+        for (int l=0;l<2;++l) {
+            try { submit(l); } catch (...) { errors[l]=std::current_exception(); }
+        }
+        for (auto &e:errors) if(e) std::rethrow_exception(e);
         PrefillSpan s("gather");
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(be.copy_threads) schedule(static) if(be.copy_threads>1)
 #endif
-        for (size_t j=0;j<2*cp;++j) {
-#ifdef QWEN_COPY_AUDIT
-            readers.record(j);
-#endif
-            const size_t l=j/cp, begin=j%cp*per, end=std::min(elems,begin+per);
-            const auto *src=static_cast<const int32_t*>(ops[l]->c->virt_addr);
-            for (size_t i=begin;i<end;) {
-                size_t col=i%size_t(n), stop=std::min(end,i+n-col);
-                float s=a.scales[i/size_t(n)];
-                for (;i<stop;++i,++col) out[l][i]=float(src[i])*s*scale[l][col]+0.f;
-            }
-        }
+        for (size_t j=0;j<2*cp;++j) gather_page(j);
     }
+    for (auto &e:errors) if(e) std::rethrow_exception(e);
+    be.calls.fetch_add(2,std::memory_order_relaxed);
     static bool sampled=false;
     if (!sampled && std::getenv("QWEN_PAGE_SAMPLE")) {
         sampled=true;

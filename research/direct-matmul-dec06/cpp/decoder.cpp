@@ -1,5 +1,9 @@
 #include "decoder.hpp"
 #include "gate_pipeline.hpp"
+#include "prefill_compute.hpp"
+#ifdef QWEN_PREFILL_PMU
+#include "prefill_pmu.hpp"
+#endif
 #include "../../../tools/ttft_phase.hpp"
 #include <chrono>
 #include <cstdio>
@@ -218,6 +222,10 @@ static Vec attend_upto(const Vec &q, const Layer &layer, size_t upto) {
 }
 
 void Decoder::prefill(const std::vector<int> &ids) {
+#ifdef QWEN_PREFILL_PMU
+    PrefillPmu pmu;
+#endif
+    const int threads=compute_threads();
     const size_t kv_width = size_t(kv_heads) * dim;
     std::vector<float> x(size_t(kBatch) * hidden, 0.f), h(size_t(kBatch) * hidden);
     std::vector<float> q(size_t(kBatch) * hidden), k(size_t(kBatch) * kv_width),
@@ -280,15 +288,22 @@ void Decoder::prefill(const std::vector<int> &ids) {
             prof.pf_rope += since(tp);
             tp = std::chrono::steady_clock::now();
             std::fill(att.begin(), att.end(), 0.f);
+#ifdef __aarch64__
+            if (threads && !kv8) {
+                gqa_rows(q,att,layer,base,m,threads);
+            } else
+#endif
+            {
 #ifdef _OPENMP
             // KV is complete for this chunk. Each row reads only its causal prefix
             // and writes a disjoint output; no floating-point reduction is reordered.
 #pragma omp parallel for schedule(static) num_threads(4) if(base + size_t(m) >= 96 && m >= 8)
 #endif
-            for (int r = 0; r < m; ++r) {
-                Vec qrow(q.begin() + size_t(r) * hidden, q.begin() + size_t(r + 1) * hidden);
-                Vec a = attend_upto(qrow, layer, base + size_t(r) + 1);
-                std::copy(a.begin(), a.end(), att.begin() + size_t(r) * hidden);
+                for (int r = 0; r < m; ++r) {
+                    Vec qrow(q.begin() + size_t(r) * hidden, q.begin() + size_t(r + 1) * hidden);
+                    Vec a = attend_upto(qrow, layer, base + size_t(r) + 1);
+                    std::copy(a.begin(), a.end(), att.begin() + size_t(r) * hidden);
+                }
             }
             prof.pf_attn += since(tp);
             tp = std::chrono::steady_clock::now();
@@ -305,12 +320,18 @@ void Decoder::prefill(const std::vector<int> &ids) {
             else
                 layer.linear[1].paired(backend, layer.linear[2], h.data(), m, tmp.data(), up.data());
             auto ts = std::chrono::steady_clock::now();
-            for (size_t i = 0; i < size_t(m) * inner; ++i) {
-                const float g = std::clamp(tmp[i], -80.f, 80.f);
-                tmp[i] = g / (1.f + std::exp(-g)) * up[i];
+            if (threads) {
+                auto a=silu_pack(tmp.data(),up.data(),m,backend.batch_rows,threads);
+                prof.pf_silu += since(ts);
+                layer.linear[3].run_batch(backend,a,m,h.data());
+            } else {
+                for (size_t i = 0; i < size_t(m) * inner; ++i) {
+                    const float g = std::clamp(tmp[i], -80.f, 80.f);
+                    tmp[i] = g / (1.f + std::exp(-g)) * up[i];
+                }
+                prof.pf_silu += since(ts);
+                layer.linear[3].forward_batch(backend, tmp.data(), m, h.data());
             }
-            prof.pf_silu += since(ts);
-            layer.linear[3].forward_batch(backend, tmp.data(), m, h.data());
             for (size_t i = 0; i < size_t(m) * hidden; ++i) {
                 x[i] += h[i];
             }

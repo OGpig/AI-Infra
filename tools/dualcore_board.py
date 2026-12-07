@@ -36,14 +36,19 @@ def run(mode,ids,steps,env=None):
                 workers=[l.split()[1:] for l in proc.stderr.splitlines() if l.startswith("WORKER ")])
 
 
-def trace(mode,ids,path):
+def trace(mode,ids,path,sched_comm=None):
     inst=Path("/sys/kernel/debug/tracing/instances")/f"dual_qwen_{os.getpid()}"
     inst.mkdir()
     def put(k,v):(inst/k).write_text(v)
     try:
         put("tracing_on","0"); put("trace_clock","mono"); put("buffer_size_kb","1024")
         put("set_ftrace_filter","rknpu_job_schedule rknpu_core0_irq_handler rknpu_core1_irq_handler")
-        put("current_tracer","function"); put("tracing_on","1")
+        put("current_tracer","function")
+        if sched_comm:
+            assert sched_comm.replace("-","").isalnum()
+            put("events/sched/sched_switch/filter", f'prev_comm == "{sched_comm}" || next_comm == "{sched_comm}"')
+            put("events/sched/sched_switch/enable","1")
+        put("tracing_on","1")
         run(mode,ids,1,{"QWEN_TRACE_MARKER":str(inst/"trace_marker")})
         put("tracing_on","0")
         for f in (inst/"per_cpu").glob("cpu*/stats"):
