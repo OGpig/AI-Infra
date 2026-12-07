@@ -446,6 +446,18 @@ Vec Decoder::logits(const Vec &x) {
     }
     return out;
 }
+int Decoder::greedy(const Vec &x, bool tiled, Vec *dump) {
+    if (tiled && head) {
+        auto t0 = std::chrono::steady_clock::now();
+        const int id = head->greedy_tiles(backend, x, dump);
+        prof.head += since(t0);
+        return id;
+    }
+    auto row = logits(x);
+    const int id = std::max_element(row.begin(), row.end()) - row.begin();
+    if (dump) *dump = std::move(row);
+    return id;
+}
 size_t Decoder::cache_bytes() const {
     size_t bytes = 0;
     for (auto &l : blocks) {

@@ -634,38 +634,71 @@ Head::Head(const uint16_t *table, int vocab_size, int hidden_size, int head_bits
         blocks.push_back(std::move(b));
     }
 }
-Vec Head::forward(Backend &backend, const Vec &x) const {
-    require(x.size() == size_t(k), "head input shape mismatch");
-    const float s = activation_scale(x.data(), k);
-    std::vector<int8_t> q(k);
-    for (int j = 0; j < k; ++j) {
-        q[j] = code(x[j], s, 127);
-    }
-    std::vector<int32_t> accum(n);
-    PrefillSpan head("vocab_head");
-    auto tile = [&](size_t i) {
-        const auto &b = blocks[i];
-        backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), bits, q.data(),
-                         accum.data(), 1, n, k);
-    };
+template<class Fn>
+static void visit_head_tiles(const Backend &backend, size_t count, Fn tile) {
     if (backend.lanes == "dual" || backend.lanes == "same" || backend.lanes=="hybrid") {
         std::exception_ptr errors[2];
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(2) schedule(static,1)
 #endif
         for (int lane=0; lane<2; ++lane) {
-            try { for (size_t i=lane; i<blocks.size(); i+=2) tile(i); }
+            try { for (size_t i=lane; i<count; i+=2) tile(i); }
             catch (...) { errors[lane]=std::current_exception(); }
         }
         for (auto &e : errors) if (e) std::rethrow_exception(e);
     } else {
-        for (size_t i=0; i<blocks.size(); ++i) tile(i);
+        for (size_t i=0; i<count; ++i) tile(i);
     }
+}
+
+static std::vector<int8_t> pack_head(const Vec &x, int k, float &s) {
+    require(x.size() == size_t(k), "head input shape mismatch");
+    s = activation_scale(x.data(), k);
+    std::vector<int8_t> q(k);
+    for (int j = 0; j < k; ++j) q[j] = code(x[j], s, 127);
+    return q;
+}
+
+Vec Head::forward(Backend &backend, const Vec &x) const {
+    float s;
+    const auto q = pack_head(x, k, s);
+    std::vector<int32_t> accum(n);
+    PrefillSpan head("vocab_head");
+    visit_head_tiles(backend, blocks.size(), [&](size_t i) {
+        const auto &b = blocks[i];
+        backend.multiply(b.id, b.tile, b.codes.data(), b.codes.size(), bits, q.data(),
+                         accum.data(), 1, n, k);
+    });
     Vec y(n);
     for (int i = 0; i < n; ++i) {
         y[i] = float(accum[i]) * s * blocks[size_t(i) / rows_per_tile].scales[i % rows_per_tile];
     }
     return y;
+}
+int Head::greedy_tiles(Backend &backend, const Vec &x, Vec *dump) const {
+    float s;
+    const auto q = pack_head(x, k, s);
+    std::vector<std::pair<float, int>> best(blocks.size());
+    if (dump) dump->resize(n);
+    PrefillSpan head("vocab_head");
+    visit_head_tiles(backend, blocks.size(), [&](size_t i) {
+        const auto &b = blocks[i];
+        Tile local = b.tile;
+        local.row = 0;  // Accumulate into tile-local output, not vocabulary coordinates.
+        int32_t accum[rows_per_tile]{};
+        backend.multiply(b.id, local, b.codes.data(), b.codes.size(), bits, q.data(),
+                         accum, 1, local.n, k);
+        PrefillSpan reduce("head_reduce");
+        float scratch[rows_per_tile];
+        float *scores = dump ? dump->data() + b.tile.row : scratch;
+        for (int j = 0; j < local.n; ++j) scores[j] = float(accum[j]) * s * b.scales[j];
+        const auto winner = std::max_element(scores, scores + local.n);
+        best[i] = {*winner, b.tile.row + int(winner - scores)};
+    });
+    // Block indices are in vocabulary order; equal finite scores select the first ID.
+    return std::max_element(best.begin(), best.end(), [](const auto &a, const auto &b) {
+        return a.first < b.first;
+    })->second;
 }
 size_t Head::bytes() const {
     size_t total = 0;

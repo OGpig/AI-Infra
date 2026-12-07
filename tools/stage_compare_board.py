@@ -32,7 +32,7 @@ def trace(path):
         for event in ("sched_switch", "sched_process_fork"):
             put(f"events/sched/{event}/enable", "1")
         put("tracing_on", "1")
-        yield
+        yield inst / "trace_marker"
         put("tracing_on", "0")
         for f in (inst / "per_cpu").glob("cpu*/stats"):
             counters = dict(l.split(":", 1) for l in f.read_text().splitlines() if ":" in l)

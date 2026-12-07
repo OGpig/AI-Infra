@@ -22,6 +22,7 @@
 > [CPU 计算拆分、绑核与 NPU 流水](docs/compute-split-rk3576.md)：同样固定 CPU 4–7，229-token 首 token 从 2.55 s 降至 1.68 s。
 > [与 RKLLM 的同板分阶段对照及逐核时空图](docs/stage-compare-rk3576.md)：229 个输入 ID，模型就绪后首 token 自研 1.684 s、RKLLM 2.353 s；后续自研 55.7、RKLLM 65.0 ms/token。两条路线量化不同。
 > [DeepInfer 调度源码与 RK3576 形状选档实验](docs/deepinfer-rk3576-scheduling.md)：区分请求分块与物理矩阵行数，实测 M=32/64 的适用范围。
+> [工业共载与 CPU/NPU 配额](docs/serving-budget-rk3576.md)：双核词表头分块贪心归约、OpenMP 等待成本、给同板周期任务留核的延迟取舍。
 > 工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
 > 代码在 [`research/direct-matmul-dec06/cpp`](research/direct-matmul-dec06/cpp)，
 > 路线图见 [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md)，

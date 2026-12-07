@@ -107,6 +107,7 @@ class Head {
     Head(const uint16_t *table, int vocab_size, int hidden, int bits, Backend &backend);
     Head(const fs::path &dir, int vocab_size, int hidden, int bits, Backend &backend);  // 预量化包
     Vec forward(Backend &backend, const Vec &x) const;
+    int greedy_tiles(Backend &backend, const Vec &x, Vec *dump) const;
     size_t bytes() const;
 };
 } // namespace qwen

@@ -28,6 +28,7 @@ struct Options {
     bool batch_prefill = true;
     int steps = 4;
     std::optional<int> prefill_rows;
+    bool tiled_greedy = false;
     std::string prompt;
     std::optional<std::vector<int>> override_ids;
     fs::path output, dump;
@@ -55,6 +56,9 @@ static Options options(int argc, char **argv) {
         } else if (flag == "--prefill-rows") {
             require(v == "32" || v == "64", "prefill rows must be 32 or 64");
             o.prefill_rows = std::stoi(v);
+        } else if (flag == "--greedy-head") {
+            require(v == "full" || v == "tile", "greedy head must be full or tile");
+            o.tiled_greedy = v == "tile";
         } else if (flag == "--head") {
             if (v == "cpu") {
                 o.head_bits = 0;
@@ -131,11 +135,11 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
         }
     }
     for (int i = 0; i < o.steps; ++i) {
-        auto row = model.logits(hidden_state);
+        Vec row;
+        const int next = model.greedy(hidden_state, o.tiled_greedy, o.dump.empty() ? nullptr : &row);
         if (!o.dump.empty()) {
             dump_logits(o.dump, i, row);
         }
-        int next = std::max_element(row.begin(), row.end()) - row.begin();
         generated.push_back(next);
         if (i == 0) ttft_phase("first");
         ttft_token(next);
@@ -169,7 +173,7 @@ int main(int argc, char **argv) {
     try {
         qwen::require(argc >= 3,
                       "usage: qwen-run generate|tokenize|tokenize-batch|check PACKAGE [--prompt TEXT | "
-                      "--ids 1,2] [--raw] [--steps N] [--kv fp32|int8] [--out JSON] [--dump PREFIX]");
+                      "--ids 1,2] [--raw] [--steps N] [--kv fp32|int8] [--greedy-head full|tile] [--out JSON] [--dump PREFIX]");
         auto opts = qwen::options(argc, argv);
         auto result = qwen::run(argv[1], argv[2], opts).dump(2);
         if (!opts.output.empty()) {

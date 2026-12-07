@@ -33,6 +33,7 @@ class Decoder {
     Vec step(int id);
     void prefill(const std::vector<int> &ids);   // 批量 prefill（M=kBatch）
     Vec logits(const Vec &x);
+    int greedy(const Vec &x, bool tiled, Vec *dump);
     size_t calls() const { return backend.calls; }
     size_t positions() const { return blocks.front().cache.size(); }
     size_t cache_bytes() const;
