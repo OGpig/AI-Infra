@@ -42,7 +42,7 @@ deploy_board() {
     echo "[VM → BOARD] 二进制 + 权重包（首次较慢，包各约 380 MB）"
     ssh "${VM_SSH}" "mkdir -p '${VM_DIR}/${REL}/staging' && \
         cp '${VM_CPP}'/qwen-run '${VM_CPP}'/qwen-board-cpu '${VM_DIR}/${REL}/staging/' && \
-        du -sh '${VM_DIR}/${REL}/staging' '${VM_DIR}/${REL}/pkg' '${VM_DIR}/${REL}/pkg75' 2>/dev/null"
+        du -sh '${VM_DIR}/${REL}/staging' '${VM_DIR}/${REL}/pkg' '${VM_DIR}/${REL}/pkg75' 2>/dev/null || true"
     ssh "${BOARD_SSH}" "mkdir -p '${BOARD_DST}/cpp'"
     scp -q "${VM_SSH}:${VM_DIR}/${REL}/staging/qwen-run" \
         "${VM_SSH}:${VM_DIR}/${REL}/staging/qwen-board-cpu" "${BOARD_SSH}:${BOARD_DST}/cpp/"

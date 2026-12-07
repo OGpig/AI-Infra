@@ -91,6 +91,28 @@ P1/P3 决定"能不能比"，P2/P4 决定"能比多少"，P5 决定"敢不敢用
 结论：**"减少调用"的空间已经基本吃完**（prefill 3 次/token），剩下的在 CPU 侧的 attention/SiLU，
 以及 NPU 与 CPU 的重叠（④）。
 
+### P11：CPU 准备 / NPU 计算重叠（2026-12-07，实测否决）
+
+④ 双缓冲在 P8 被搁置，本轮补做并给出实测结论：**负收益，已回退**。
+
+| 版本 | 做法 | TTFT | decode |
+|---|---|---:|---:|
+| 基线（同步） | memcpy A → sync A → run → sync C → 累加，全串行 | **578–585 ms** | 14.7–17.0 tok/s |
+| E1 每 tile 一个工作线程 | 主线程只写 A 并入队，线程做 sync/run/读 C/累加 | 670 ms | 16.8 tok/s |
+| E2 每算子只唤醒一次 | E1 + 合并条件变量通知 | 672–679 ms | 15.7–17.0 tok/s |
+
+三点原因：
+
+1. **方向反了**：外部采样 NPU 负载只有 0–3%，是 NPU 在等 CPU；`QWEN_PROFILE` 显示
+   prefill 每 chunk 中 attention 52.7 ms + SiLU 94.4 ms 合计占 36%，NPU 矩阵时间按微基准估算仅约 7%。
+2. **没有可并行的独立算子**：每层内 norm → qkv → RoPE/KV → attention → o_proj → gate/up → SiLU → down
+   是严格数据依赖链；tile 又在 P4/P10 被合并到每算子 1 个，双缓冲最适用的"下一 tile"粒度已不存在。
+3. **线程开销超过理论上限**：即使完美隐藏 NPU 时间也只省约 7%，实测跨线程调用 RKNN 倒退 15–17%，
+   与 attention 8 线程实测变慢（254→584 ms）一致——8 核共享 LPDDR4X 上增加活动线程普遍负收益。
+
+保留的副产物：修复 `decoder.cpp` 未使用 lambda 导致的 `-Werror` 失败、QWEN_CPU 构建屏蔽 FP16 接口、
+部署脚本 `du` 容错。下一步若要压 prefill，应直接削减 CPU 标量成本（SiLU 查表/NEON），而不是引入线程。
+
 ### P7 已完成：批大小从 8 提到 64（关键突破）
 
 **绕过"A 只能 per-layer 量化"**：NPU 只要求 A 侧有一个 scale，但**这个 scale 不必共享**——

@@ -327,7 +327,6 @@ Vec Decoder::step(int id) {
         sn[i] = std::sin(angle);
     }
     for (auto &layer : blocks) {
-        auto project = [&](int i, const Vec &v) { return layer.linear[i].forward(backend, v); };
         auto t0 = std::chrono::steady_clock::now();
         Vec h = norm(x, layer.attention_norm);
         prof.norm += since(t0);

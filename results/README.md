@@ -18,6 +18,7 @@
 | `exp-20261206-p9-startup-mem.json` | 词表头预量化入包 + embedding mmap | 启动 5.49 → **4.19 s**；RSS 884 → **626 MiB** |
 | `exp-20261206-p10-fuse-qkv.json` | qkv 融合验证 | 输出逐字一致；耗时**中性**；每层调用 8 → 6 |
 | `exp-20261206-bottleneck-response.json` | 瓶颈清单 16/17 逐条核对 | 见文档 `docs/roadmap-direct-npu.md` 附录 |
+| `exp-20261207-cpu-npu-overlap.json` | P11：CPU 准备/NPU 计算重叠（E1 线程 + E2 合并通知） | **负收益已回退**：TTFT 585→670 ms；NPU 负载 0–3%，瓶颈在 CPU 标量 attention/SiLU |
 
 ## 量化工具体系（research/rkllm-codec）
 

@@ -1,0 +1,82 @@
+{
+  "exp_id": "exp-20261207-cpu-npu-overlap",
+  "date": "2026-12-07",
+  "branch": "exp/cpu-npu-overlap",
+  "goal": "检查并尝试重叠 CPU 准备与 NPU 计算：rknn_matmul_run 为同步 API，Backend::multiply 中 memcpy A -> sync A -> run -> sync C -> int32 累加完全串行，尝试把 sync/run/累加移到工作线程，主线程继续构建下一条命令。",
+  "baseline_note": "板端原二进制为 P9 时期产物；本轮重新编译部署了 main 当前源码（含 P10 qkv 融合），故基线 tile_calls 从 12326 降到 182/token，TTFT 从 628-703 ms 降到 585 ms。以下 A/B 在同一新二进制上用 QWEN_OVERLAP 开关完成。",
+  "method": {
+    "board": "RK3576 / RKNPU v0.9.8 / 700 MHz / 8 cores",
+    "package": "pkg9 (预量化 head)",
+    "prompt": "请用五句话介绍边缘计算",
+    "kv": "fp32",
+    "bench": "python3 /tmp/bench_external.py --repeats 1,6,12 -- ./qwen-run generate pkg9 --prompt ... --kv fp32 --steps {n}",
+    "check": "./qwen-run check pkg9 -> exact_values=304128",
+    "toggle": "QWEN_OVERLAP=0|1"
+  },
+  "experiments": [
+    {
+      "id": "E1-thread-per-tile",
+      "change": "Backend 增加单个工作线程；prefill(m>1) 路径主线程只写 A 并入队，工作线程做 sync A / rknn_matmul_run / sync C / int32 累加；Fused::forward 与 Linear::forward_batch 在回乘 scale 前 flush。",
+      "result": "负收益，保留开关作为对照，不进入默认路径",
+      "measured": {
+        "sync_ttft_ms": 584.9,
+        "overlap_ttft_ms": 670.4,
+        "sync_decode_tok_s": 17.03,
+        "overlap_decode_tok_s": 16.75,
+        "sync_per_token_ms": 58.73,
+        "overlap_per_token_ms": 59.68,
+        "rss_mib": "622 vs 622",
+        "tile_calls_steps1": 182,
+        "text_identical": true
+      },
+      "analysis": "P4/P10 的 tile 合并让每个算子只剩 1 个 tile（每 chunk 6 tile/层 × 24 层 = 144 次调用），V1 每个 tile 一次 CV 通知+等待，144 次线程往返的成本大于可隐藏的 NPU 时间。rknn_matmul_run 单次仅 ~100-240 us，而线程切换/内存带宽竞争在 8 核共享 LPDDR4X 上代价显著（与 attention 8 线程实测变慢的结论一致）。"
+    },
+    {
+      "id": "E2-coalesced-notify",
+      "change": "在 E1 基础上把 enqueue 的条件变量通知合并为一个算子内只唤醒一次（queue 由空变非空才 notify），验证开销是否来自通知频率。",
+      "result": "仍为负收益，与 E1 无实质差别",
+      "measured": [
+        {
+          "round": 1,
+          "sync_ttft_ms": 578.1,
+          "overlap_ttft_ms": 679.4,
+          "sync_decode_tok_s": 14.73,
+          "overlap_decode_tok_s": 15.71
+        },
+        {
+          "round": 2,
+          "sync_ttft_ms": 580.1,
+          "overlap_ttft_ms": 672.2,
+          "sync_decode_tok_s": 16.17,
+          "overlap_decode_tok_s": 17.02
+        }
+      ],
+      "analysis": "两轮 TTFT 稳定倒退 92-101 ms，说明开销不主要来自每次 enqueue 的 CV 通知，而是跨线程执行 rknn_matmul_run 本身（驱动/调度/内存带宽竞争）。与 roadmap P8 中 attention 8 线程 254→584 ms 的结论一致：该板 8 核共享 LPDDR4X，增加活动线程普遍负收益。"
+    }
+  ],
+  "decision": {
+    "verdict": "回退线程化重叠，默认路径恢复同步调用",
+    "reason": "1) 反馈方向与预期相反：NPU 负载 0-3%，瓶颈是 CPU 标量 attention/SiLU，不是 NPU 等待；2) 严格的数据依赖链使 prefill 每层内 CPU 与 NPU 交替串行，没有可安全并行的独立算子；3) 即使完美隐藏 NPU 时间，理论上限也只有约 7%，而实测线程开销已达 15-17%。",
+    "next_direction": "若要继续压 prefill，应直接削减 CPU 标量成本（SiLU 94 ms/chunk、attention 53 ms/chunk），例如 NEON 化或用查表近似，而不是引入线程重叠。",
+    "kept_changes": [
+      "decoder.cpp 删除未使用的 lambda（解决 -Werror 编译失败）",
+      "matmul.hpp/cpp 为 QWEN_CPU 构建屏蔽 FP16 接口（解决 x86 编译失败）",
+      "scripts/sync/sync_direct_npu.sh 的 du 命令加 || true（VM 无 pkg/pkg75 时不中断部署）"
+    ]
+  },
+  "profile_baseline": {
+    "chunks": 1,
+    "tokens": 36,
+    "per_chunk_ms": {
+      "norm": 4.61,
+      "qkv": 41.88,
+      "rope": 8.50,
+      "attn": 52.72,
+      "o_proj": 19.39,
+      "mlp": 278.50,
+      "silu_inside_mlp": 94.42,
+      "total": 405.6
+    },
+    "implication": "prefill 中 CPU 标量 attention + SiLU 合计约 147 ms/chunk（36%），NPU 矩阵时间按微基准估算仅 ~27 ms/chunk（7%）。严格依赖链下 CPU 与 NPU 几乎无法重叠；理论上限也只有约 7%，而线程开销已超过 15%。"
+  }
+}

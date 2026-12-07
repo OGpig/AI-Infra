@@ -1,7 +1,12 @@
 #pragma once
 #include "model.hpp"
+#include <condition_variable>
+#include <deque>
+#include <exception>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <tuple>
 
 namespace qwen {
@@ -14,16 +19,39 @@ class Backend {
     // 不能用指针做键——Linear 在 check 里会被销毁重建，堆地址会复用。
     std::map<std::pair<uint32_t, int>, std::unique_ptr<Context>> resident;   // (block id, M)
 
+    // P11：prefill 路径的 CPU/NPU 重叠。主线程只做 A 拷贝与入队，
+    // 工作线程做 sync A / run / sync C / int32 累加。仅 m>1 启用，decode 保持同步。
+    struct Job {
+        Context *op;
+        int32_t *y;
+        int cols, row, n, m;
+    };
+    bool overlap = false;
+    std::thread worker;
+    std::mutex mu;
+    std::condition_variable ready, idle;
+    std::deque<Job> queue;
+    size_t pending = 0;
+    bool stopping = false;
+    std::exception_ptr failure;
+    void enqueue(Job job);
+    void worker_loop();
+
   public:
     Backend();
     ~Backend();
+    Backend(const Backend &) = delete;
+    Backend &operator=(const Backend &) = delete;
     size_t calls = 0;
     size_t uploaded = 0;   // 累计上传到设备的权重字节（P2 后应只有首轮）
+    void flush();          // 等待 prefill 的所有在途 NPU 任务完成（并转发线程内异常）
     void upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits, int m = 1,
                 bool f16a = false);
+#ifndef QWEN_CPU
     // FP16 激活（type 7 F16×INT4→F32）：批处理用，避免"A 只能 per-layer 量化"带来的整批共 scale
     void multiply_f16(uint32_t id, const Tile &t, const __fp16 *x, float *result, int m, int n_total,
                       int k_total);
+#endif
     // x: [m,k] int8, y: [m,n] int32（tile.row 为列偏移）；m>1 时用于 prefill 批处理
     void multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
                   const int8_t *x, int32_t *result, int m = 1, int n_total = 0, int k_total = 0);

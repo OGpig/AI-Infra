@@ -312,3 +312,102 @@ git push origin experiment/qwen-direct-matmul-dec06
 ```powershell
 git status --short --branch
 ```
+
+---
+
+## K. P11：CPU 准备 / NPU 计算重叠（2026-12-07，exp/cpu-npu-overlap）
+
+> 目标：检查 `rknn_matmul_run` 同步调用期间 CPU 是否空转，尝试让 CPU 在等 NPU 时构建下一条命令。
+> 结论：**负收益，已回退**。完整数字见 `results/exp-20261207-cpu-npu-overlap.json`。
+
+### K1. WIN — 建分支与基线
+
+```bash
+git checkout -b exp/cpu-npu-overlap
+bash scripts/sync/sync_direct_npu.sh push
+bash scripts/sync/sync_direct_npu.sh build
+bash scripts/sync/sync_direct_npu.sh deploy
+scp tools/bench_external.py rk3576:/tmp/bench_external.py
+```
+
+板端基线（旧二进制，P9 时期；仅作历史对照）：
+
+```bash
+ssh rk3576 'cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && QWEN_PROFILE=1 ./qwen-run generate pkg9 --prompt "请用五句话介绍边缘计算" --kv fp32 --steps 6'
+```
+
+输出摘录：
+
+```
+[profile] steps=5 per-step(ms): norm=0.44 qkv=9.67 attn=5.79 o_proj=3.97 mlp=27.53 head=20.15
+[prefill] chunks=1 tokens=36 per-chunk(ms): norm=4.61 qkv=41.88 rope=8.50 attn=52.72 o_proj=19.39 mlp=278.50 (其中 silu 94.42) => 11.27 ms/token
+```
+
+```bash
+ssh rk3576 'cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && python3 /tmp/bench_external.py --repeats 1,6,12 -- ./qwen-run generate pkg9 --prompt "请用五句话介绍边缘计算" --kv fp32 --steps {n}'
+```
+
+输出：`TTFT 702.8 ms / decode 13.61 tok/s / RSS 626 MiB / NPU 700 MHz 0-4%`。
+注意：`--repeats 1,6,26` 会因第 14 个 token 触发 EOS 而虚高 decode（26.98 tok/s），已弃用。
+
+### K2. WIN/VM — E1 每 tile 一个工作线程
+
+改 `matmul.hpp/.cpp`：`Backend` 增加工作线程与 FIFO；`m>1` 时主线程只写 A 并入队，
+工作线程执行 sync A / `rknn_matmul_run` / sync C / int32 累加；
+`Fused::forward`、`Linear::forward_batch` 在回乘 scale 前 `flush()`。开关 `QWEN_OVERLAP=1`。
+
+首轮编译失败与修复：
+
+```bash
+ssh vm-ai 'cd "/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/cpp" && make -j1 qwen-run 2>&1 | head -40'
+# decoder.cpp:330: error: variable 'project' set but not used [-Werror=unused-but-set-variable]
+# -> 删除该无用 lambda
+ssh vm-ai 'cd "/home/tronlong/Desktop/AI Infra/research/direct-matmul-dec06/cpp" && make -j1 qwen-cpu 2>&1 | head -40'
+# matmul.hpp:51: error: '__fp16' does not name a type（x86 g++）
+# -> QWEN_CPU 构建下屏蔽 multiply_f16 声明与定义
+```
+
+`bash scripts/sync/sync_direct_npu.sh deploy` 因 VM 无 `pkg/pkg75` 目录导致 `du` 返回 1 而中断
+→ 脚本中该条 `du ... || true`。
+
+自检与 A/B：
+
+```bash
+ssh rk3576 'cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && ./qwen-run check pkg9 --out /tmp/check_overlap.json'
+# {"exact_projections":168,"exact_values":304128,"tile_calls":192}
+
+for v in 0 1; do
+  ssh rk3576 "cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && QWEN_OVERLAP=$v python3 /tmp/bench_external.py --repeats 1,6,12 -- ./qwen-run generate pkg9 --prompt '请用五句话介绍边缘计算' --kv fp32 --steps {n}"
+done
+```
+
+输出（QWEN_OVERLAP=0 → 1）：`TTFT 584.9 → 670.4 ms`；`decode 17.03 → 16.75 tok/s`；
+`每 token 58.73 → 59.68 ms`；RSS 622 → 622 MiB；文本逐字一致。**负收益。**
+
+### K3. E2 合并通知（每算子只唤醒一次）
+
+```bash
+# enqueue(): wake = queue.empty(); 仅 wake 时 notify_one()
+# 重新 push/build/deploy + check 后，交替 A/B 两轮：
+for v in 0 1 0 1; do
+  ssh rk3576 "cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && QWEN_OVERLAP=$v python3 /tmp/bench_external.py --repeats 1,6,12 -- ./qwen-run generate pkg9 --prompt '请用五句话介绍边缘计算' --kv fp32 --steps {n}"
+done
+```
+
+输出摘录：
+
+```
+第1轮 sync:   steps=1 prog=0.578s  steps=6 prog=0.866s  steps=12 prog=1.325s  TTFT 578.1 ms  decode 14.73 tok/s
+第1轮 overlap:steps=1 prog=0.679s  steps=6 prog=0.972s  steps=12 prog=1.380s  TTFT 679.4 ms  decode 15.71 tok/s
+第2轮 sync:   steps=1 prog=0.580s  steps=6 prog=0.870s  steps=12 prog=1.260s  TTFT 580.1 ms  decode 16.17 tok/s
+第2轮 overlap:steps=1 prog=0.672s  steps=6 prog=1.010s  steps=12 prog=1.319s  TTFT 672.2 ms  decode 17.02 tok/s
+```
+
+两轮 TTFT 稳定倒退 92–101 ms → 开销不来自通知频率，而在跨线程执行 RKNN 调用本身。
+
+### K4. 结论与回退
+
+方向性判断：NPU 负载 0–3%，CPU 标量 attention 52.7 ms/chunk + SiLU 94.4 ms/chunk 合计
+占 prefill 36%；**是 NPU 在等 CPU，不是 CPU 在等 NPU**。每层算子间为严格数据依赖，
+没有可安全并行的独立算子；理论可隐藏的 NPU 时间约 7%，实测线程开销 15–17%。
+回退线程化路径，保留三项编译/部署修复。
