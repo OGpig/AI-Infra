@@ -1,0 +1,107 @@
+{
+  "exp_id": "exp-20261207-implementation-comparison",
+  "date": "2026-12-07",
+  "goal": "同一输入 ID、同一贪心配置下，对比当前直连实现、codex worktree 最新版实现、rkllm 三档（含 FP16 不量化）的输出质量、资源占用与输出效率。",
+  "versions": {
+    "current": "F:/ToolsForFuture/AI Infra @ dfff545，板端 /userdata/ai-infra/research/direct-matmul-dec06/cpp/qwen-run，W4A8 主干 + W8 头 + FP32 KV",
+    "latest": "C:/Users/ADMIN/.codex/worktrees/qwen-notebook-trace/AI Infra @ e0bf4d9，板端 /userdata/ai-infra/research/serving-budget-dec07/budget-run，--greedy-head tile（双 NPU 核词表头），M=32 短 prefill + 异步回收 + 长提示 attention 按行并行",
+    "rkllm": "板端 /userdata/ai-infra/bin/llm_bench 对应的 rk 驱动 /userdata/ai-infra/research/ttft-dec07/rk，三档 .rkllm 为 fp16 / w8a8 / w4a16"
+  },
+  "method": {
+    "input": "统一使用直接实现的 ChatML tokenize 结果（36 IDs），绕过各运行时模板差异；rk 驱动用 --ids + --prompt-tokens 36 + --no-warmup",
+    "decode": "贪心，16 token 上限（实际 15 token 后 EOS），steps=1 另测首 token",
+    "sampling": "Python 每 20 ms 采 /proc/PID/status 的 VmRSS/VmHWM、NPU debugfs 负载与 SoC 温度；rk 自身 phases/mem_kb 作为交叉验证",
+    "ttft": "直连取 steps=1 的程序内 seconds（模型就绪后计时）；rk 取 JSON 的 ttft_ms。两者均不含模型加载",
+    "decode_rate": "直连 (seconds(16)-seconds(1))/15 的倒数；rk 取 JSON decode_tok_s",
+    "rounds": "16-token 主表 2 轮轮换程序顺序；steps=1 各 1 轮；质量例子另取 2 个 prompt，各 1 轮 24 token"
+  },
+  "metrics_median": {
+    "direct_w4a8_current": {
+      "ttft_ms": 591,
+      "decode_tok_s": 17.2,
+      "rss_mib": 622,
+      "hwm_mib": 623,
+      "model_note": "W4A8 权重 178 MiB + W8 头 136 MiB + mmap 词表",
+      "text_16": "当然，我可以为你提供一些关于使用边缘计算的建议。"
+    },
+    "direct_w4a8_latest": {
+      "ttft_ms": 569,
+      "decode_tok_s": 16.9,
+      "rss_mib": 622,
+      "hwm_mib": 623,
+      "model_note": "与上版同权重、同数值路径；输出 ID 与 logits 已由上游工作树验证逐字一致",
+      "text_16": "当然，我可以为你提供一些关于使用边缘计算的建议。"
+    },
+    "rkllm_fp16_no_quant": {
+      "ttft_ms": 592,
+      "decode_tok_s": 8.07,
+      "rss_after_load_mib": 1365,
+      "hwm_mib": 1605,
+      "model_bytes": 1273770236,
+      "system_available_min_mib": 37,
+      "text_16": "1. 边缘计算是一种将数据处理和存储置于离用户较"
+    },
+    "rkllm_w8a8": {
+      "ttft_ms": 519,
+      "decode_tok_s": 14.04,
+      "rss_after_load_mib": 901,
+      "hwm_mib": 1142,
+      "model_bytes": 783394556,
+      "text_16": "1. 边缘计算是一种将数据处理和存储设备部署在离"
+    },
+    "rkllm_w4a16": {
+      "ttft_ms": 563,
+      "decode_tok_s": 15.88,
+      "rss_after_load_mib": 741,
+      "hwm_mib": 982,
+      "model_bytes": 615803828,
+      "text_16": "1. 边缘计算是一种新型的计算模式，它将数据处理"
+    }
+  },
+  "quality_examples": [
+    {
+      "prompt": "请用五句话介绍边缘计算",
+      "direct": "当然，我可以为你提供一些关于使用边缘计算的建议。",
+      "rkllm_fp16": "1. 边缘计算是一种将数据处理和存储置于离用户较",
+      "rkllm_w8a8": "1. 边缘计算是一种将数据处理和存储设备部署在离",
+      "rkllm_w4a16": "1. 边缘计算是一种新型的计算模式，它将数据处理",
+      "observation": "rkllm 三档彼此同构（先给定义），直连给出客套式开头，内容更泛。"
+    },
+    {
+      "prompt": "解释一下什么是云计算",
+      "direct": "以下是 10 个关于云计算的解释，可以为用户提供一个清晰、全面、实用、有效的视角，",
+      "rkllm_fp16": "云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用计算能力、存储空间",
+      "rkllm_w8a8": "云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用所需的计算能力，而",
+      "rkllm_w4a16": "云计算是一种通过互联网提供计算能力的服务模式。它允许用户根据需要随时获取和分配计算资源，包括服务器",
+      "observation": "rkllm 三档一致给出定义；直连进入列表化模板且重复修饰词，明显退化。"
+    },
+    {
+      "prompt": "写一首关于秋天的短诗",
+      "direct": "好的，給我再提供一個, 諸： 冬日的寒冷， 送给我温暖的秋",
+      "rkllm_w8a8": "秋风起，落叶舞，\n金黄铺满小径。\n稻谷香飘千里，\n丰收在望。",
+      "rkllm_w4a16": "秋风，你带着凉意和思念，\n吹过稻田，飘过果园，满载着收获的",
+      "observation": "直连出现繁简混杂、语义断裂；rkllm 两档均保持诗体结构。这是最明显的质量差距。"
+    }
+  ],
+  "conclusions": [
+    "效率：直连两版 decode 17 tok/s 高于 rkllm W4A16 15.9、W8A8 14.0、FP16 8.1；TTFT 与 rkllm 同量级（0.57–0.59 s vs 0.52–0.59 s）。最新版相对当前版 TTFT 略降（591→569 ms），decode 在噪声带内（17.2→16.9），文本与 RSS 完全一致。",
+    "资源：直连 RSS 622 MiB / HWM 623 MiB，比 rkllm W4A16 的 981/982 MiB 低约 37%，比 FP16 的 1365/1605 MiB 低 54%–61%。FP16 加载期系统可用内存最低仅约 37 MiB，贴 OOM 边缘。",
+    "质量：本轮三个 prompt 上直连均明显弱于 rkllm 三档，且 rkllm 三档之间差异远小于直连与 rkllm 的差异。最可能的根因仍是激活 INT8 单 scale 与 per-row 权重量化，而不是 W4A8 本身；这与 docs/exp-direct-matmul-review.md 的早期判断一致。",
+    "取舍：如果场景要求'能用且省内存'，直连已经达标；如果要求文本质量接近官方，当前 W4A8 还不行，应优先做 P5（SmoothQuant/AWQ 或 FP16 激活）而不是继续压调度。"
+  ],
+  "caveats": [
+    "本次不是 PPL/wikitext 评测，质量结论来自三组同 prompt 的文本对照，属定性观察。",
+    "steps=1 轮次中 rk_fp16 墙钟 68 s 为异常值（加载期内存压力/系统抖动），未用于任何指标；其 TTFT 取自程序内计时。",
+    "直连 TTFT 用 steps=1 的程序内 seconds；rk 用其自身 ttft_ms，两者计时窗口接近但不完全等价（docs/ttft-rk3576-dec07.md 有详细口径说明）。",
+    "最新版 budget-run 的上游工作树已用 1/30/65/229 ID 的完整 logits SHA-256 验证与基线一致；本轮只做端到端文本对照。",
+    "所有程序均为新进程单次运行，未测常驻服务的排队、分位数与多会话隔离。"
+  ],
+  "raw_data": [
+    "results/compare-dec07/compare-dec07-16.jsonl",
+    "results/compare-dec07/compare-dec07-1.jsonl",
+    "results/compare-dec07/compare-dec07-quality1.jsonl",
+    "results/compare-dec07/compare-dec07-quality1-rk.jsonl",
+    "results/compare-dec07/compare-dec07-quality2.jsonl",
+    "results/compare-dec07/compare-dec07-quality2-rk.jsonl"
+  ]
+}

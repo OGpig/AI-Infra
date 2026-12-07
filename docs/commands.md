@@ -259,3 +259,68 @@ ssh vm-ai "echo 'int main(){return 0;}' > /tmp/t.c && aarch64-linux-gnu-gcc /tmp
 
 调试工具沉淀：`QWEN_PROFILE=1` 分相位、`probes/` 五个微基准、`tools/bench_external.py` 外部采样、
 `qwen-run check` 数值自检。
+
+---
+
+## L. 直连 vs rkllm 全档对比（2026-12-07 11:00，exp-20261207-implementation-comparison）
+
+> 目标：同输入 ID 下对比当前直连、codex worktree 最新版、rkllm 三档（含 FP16 不量化）的
+> 质量 / 资源 / 效率。原始数据 `results/compare-dec07/`，汇总 `results/exp-20261207-implementation-comparison.json`。
+
+### L1. WIN — 准备统一输入
+
+```bash
+ssh rk3576 'cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && ./qwen-run tokenize pkg9 --prompt "请用五句话介绍边缘计算"'
+# 36 IDs: 151644,8948,198,...,151645,198,151644,77091,198
+
+scp tools/compare_direct_rkllm.py rk3576:/userdata/ai-infra/research/compare_direct_rkllm.py
+```
+
+### L2. BOARD — 16-token 主表（2 轮轮换）
+
+```bash
+ssh rk3576 "cd /userdata/ai-infra/research && python3 compare_direct_rkllm.py \
+  --ids '151644,8948,198,2610,525,1207,16948,11,3465,553,54364,14817,13,1446,525,264,10950,17847,13,151645,198,151644,872,198,14880,11622,75108,100908,100157,106655,100768,151645,198,151644,77091,198' \
+  --steps 16 --rounds 2 --out /userdata/ai-infra/results/compare-dec07-16.jsonl"
+```
+
+输出摘录：
+
+```
+0 direct    wall=5212ms rss=622MiB hwm=623MiB text='当然，我可以为你提供一些关于使用边缘计算的建议。'
+0 latest    wall=5186ms rss=622MiB hwm=623MiB text='当然，我可以为你提供一些关于使用边缘计算的建议。'
+0 rk_fp16   wall=12924ms ttft=602.86 decode=8.07664 rss=1607MiB hwm=1607MiB text='1. 边缘计算是一种将数据处理和存储置于离用户较'
+0 rk_w8a8   wall=6577ms ttft=514.866 decode=14.301 rss=1141MiB hwm=1142MiB text='1. 边缘计算是一种将数据处理和存储设备部署在离'
+0 rk_w4a16  wall=5754ms ttft=550.587 decode=15.9674 rss=981MiB hwm=982MiB text='1. 边缘计算是一种新型的计算模式，它将数据处理'
+```
+
+首 token 补测（steps=1）：direct program_s=0.5913 s、latest=0.5685 s；
+rk_fp16/w8a8/w4a16 的 ttft_ms 分别 673.5 / 538.5 / 553.0。
+注意 rk_fp16 该轮墙钟 68 s 为异常值，未用于指标。
+
+### L3. BOARD — 质量对照（另两个 prompt）
+
+```bash
+ssh rk3576 'cd /userdata/ai-infra/research/direct-matmul-dec06/cpp && for p in "解释一下什么是云计算" "写一首关于秋天的短诗"; do ./qwen-run tokenize pkg9 --prompt "$p" | python3 -c "..."; done'
+ssh rk3576 "cd /userdata/ai-infra/research && python3 compare_direct_rkllm.py --ids '<ids>' --steps 24 --rounds 1 --out /userdata/ai-infra/results/compare-dec07-quality1.jsonl"
+# rk 三档因超时分批补跑，写入 compare-dec07-quality1-rk.jsonl / quality2-rk.jsonl
+```
+
+关键输出：
+
+```
+云计算 / direct : 以下是 10 个关于云计算的解释，可以为用户提供一个清晰、全面、实用、有效的视角，
+云计算 / rk_fp16: 云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用计算能力、存储空间
+秋天诗 / direct : 好的，給我再提供一個, 諸： 冬日的寒冷， 送给我温暖的秋
+秋天诗 / rk_w8a8: 秋风起，落叶舞，\n金黄铺满小径。\n稻谷香飘千里，\n丰收在望。
+```
+
+### L4. WIN — 归档
+
+```bash
+mkdir -p results/compare-dec07
+scp rk3576:/userdata/ai-infra/results/compare-dec07-*.jsonl results/compare-dec07/
+```
+
+结论：直连 TTFT 与 rkllm 同量级、decode 更高、RSS 更低，但三组 prompt 的文本质量均明显弱于
+rkllm 三档；优先修量化质量而非继续压调度。详见汇总 JSON。
