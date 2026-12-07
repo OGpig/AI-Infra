@@ -1,5 +1,4 @@
 #include "matmul.hpp"
-#include <cstdlib>
 #ifndef QWEN_CPU
 #include "rknn_matmul_api.h"
 #endif
@@ -59,98 +58,8 @@ struct Backend::Context {
 #else
 struct Backend::Context {};
 #endif
-Backend::Backend() {
-#ifndef QWEN_CPU
-    const char *env = std::getenv("QWEN_OVERLAP");
-    overlap = env && std::atoi(env) > 0;
-    if (overlap) {
-        worker = std::thread([this] { worker_loop(); });
-    }
-#endif
-}
-Backend::~Backend() {
-    if (overlap) {
-        flush();
-        {
-            std::lock_guard<std::mutex> lock(mu);
-            stopping = true;
-        }
-        ready.notify_all();
-        if (worker.joinable()) {
-            worker.join();
-        }
-    }
-}
-
-void Backend::enqueue(Job job) {
-    bool wake = false;
-    {
-        std::lock_guard<std::mutex> lock(mu);
-        wake = queue.empty();   // 一个算子内连续入队只唤醒一次，避免 N 次线程往返
-        queue.push_back(job);
-        ++pending;
-    }
-    if (wake) {
-        ready.notify_one();
-    }
-}
-
-void Backend::worker_loop() {
-#ifndef QWEN_CPU
-    for (;;) {
-        Job job{};
-        {
-            std::unique_lock<std::mutex> lock(mu);
-            ready.wait(lock, [this] { return stopping || !queue.empty(); });
-            if (stopping && queue.empty()) {
-                return;
-            }
-            job = queue.front();
-            queue.pop_front();
-        }
-        try {
-            checked(rknn_mem_sync(job.op->ctx, job.op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
-            checked(rknn_matmul_run(job.op->ctx), "run");
-            checked(rknn_mem_sync(job.op->ctx, job.op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
-            const auto *out = static_cast<const int32_t *>(job.op->c->virt_addr);
-            for (int r = 0; r < job.m; ++r) {
-                int32_t *dst = job.y + size_t(r) * job.cols + job.row;
-                const int32_t *src = out + size_t(r) * job.n;
-                for (int j = 0; j < job.n; ++j) {
-                    dst[j] += src[j];
-                }
-            }
-        } catch (...) {
-            std::lock_guard<std::mutex> lock(mu);
-            if (!failure) {
-                failure = std::current_exception();
-            }
-        }
-        {
-            std::lock_guard<std::mutex> lock(mu);
-            --pending;
-            if (pending == 0) {
-                idle.notify_all();
-            }
-        }
-    }
-#else
-    (void)this;
-#endif
-}
-
-void Backend::flush() {
-    if (!overlap) {
-        return;
-    }
-    std::unique_lock<std::mutex> lock(mu);
-    idle.wait(lock, [this] { return pending == 0 || failure != nullptr; });
-    if (failure) {
-        auto e = failure;
-        failure = nullptr;
-        std::rethrow_exception(e);
-    }
-}
+Backend::Backend() = default;
+Backend::~Backend() = default;
 
 static uint32_t next_block_id() {
     static uint32_t counter = 0;
@@ -193,21 +102,15 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
             std::memcpy(dst + size_t(r) * t.k, x + size_t(r) * stride + t.col, t.k);
         }
     }
-    if (overlap && m > 1) {
-        // 主线程只准备下一条命令的 A；sync/run/读取 C 交给工作线程，
-        // 于是本 tile 的 NPU 计算与下一 tile 的 CPU 准备可以重叠。
-        enqueue(Job{op, y, cols, t.row, t.n, m});
-    } else {
-        checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
-        checked(rknn_matmul_run(op->ctx), "run");
-        checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
-        const auto *out = static_cast<const int32_t *>(op->c->virt_addr);
-        for (int r = 0; r < m; ++r) {
-            int32_t *row = y + size_t(r) * cols + t.row;
-            const int32_t *src = out + size_t(r) * t.n;
-            for (int j = 0; j < t.n; ++j) {
-                row[j] += src[j];
-            }
+    checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
+    checked(rknn_matmul_run(op->ctx), "run");
+    checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
+    const auto *out = static_cast<const int32_t *>(op->c->virt_addr);
+    for (int r = 0; r < m; ++r) {
+        int32_t *row = y + size_t(r) * cols + t.row;
+        const int32_t *src = out + size_t(r) * t.n;
+        for (int j = 0; j < t.n; ++j) {
+            row[j] += src[j];
         }
     }
 #else
@@ -280,7 +183,6 @@ void Backend::multiply_f16(uint32_t id, const Tile &t, const __fp16 *x, float *y
 #endif // QWEN_CPU
 
 void Backend::drop_batches() {
-    flush();
     for (auto it = resident.begin(); it != resident.end();) {
         if (it->first.second > 1) {
             it = resident.erase(it);
@@ -403,7 +305,6 @@ void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> 
     for (auto &b : blocks) {
         backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), mm, n, k);
     }
-    backend.flush();   // 必须先等 int32 累加完成，才能按行回乘 scale
     out.assign(size_t(m) * n, 0.f);
     for (int r = 0; r < m; ++r) {
         const float s = row_scale[size_t(r)];
@@ -437,7 +338,6 @@ void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) 
     for (auto &b : blocks) {
         backend.multiply(b.id, b.tile, nullptr, 0, 4, q.data(), acc.data(), kBatch, n, k);
     }
-    backend.flush();
     for (int r = 0; r < m; ++r) {
         const float s = row_scale[size_t(r)];
         for (int i = 0; i < n; ++i) {
