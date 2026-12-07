@@ -1,4 +1,5 @@
 #include "decoder.hpp"
+#include "gate_pipeline.hpp"
 #include "../../../tools/ttft_phase.hpp"
 #include <chrono>
 #include <cstdio>
@@ -219,6 +220,8 @@ void Decoder::prefill(const std::vector<int> &ids) {
         v(size_t(kBatch) * kv_width), att(size_t(kBatch) * hidden), tmp(size_t(kBatch) * inner),
         up(size_t(kBatch) * inner);
     std::vector<float> fused_buf;
+    PrefillSpan span("prefill");
+    GatePipeline schedule;
     size_t done = 0;
     int last_rows = 0;
     while (done < ids.size()) {
@@ -293,8 +296,7 @@ void Decoder::prefill(const std::vector<int> &ids) {
             }
             std::copy(x.begin(), x.end(), h.begin());
             norm_rows(h.data(), m, layer.mlp_norm, epsilon);
-            layer.linear[1].forward_batch(backend, h.data(), m, tmp.data());
-            layer.linear[2].forward_batch(backend, h.data(), m, up.data());
+            schedule.run(backend, layer.linear[1], layer.linear[2], h.data(), m, tmp.data(), up.data());
             auto ts = std::chrono::steady_clock::now();
             for (size_t i = 0; i < size_t(m) * inner; ++i) {
                 const float g = std::clamp(tmp[i], -80.f, 80.f);

@@ -5,7 +5,7 @@ DEPS ?= deps
 RKNN ?= ../../../third_party/rknn
 ARM_GLIB ?= $(DEPS)/arm/usr
 RUN = main.cpp decoder.cpp matmul.cpp tokenizer.cpp
-HEADERS = model.hpp decoder.hpp matmul.hpp tokenizer.hpp ../../../tools/ttft_phase.hpp
+HEADERS = model.hpp decoder.hpp matmul.hpp tokenizer.hpp prefill_trace.hpp gate_pipeline.hpp ../../../tools/ttft_phase.hpp
 .PHONY: all
 all: qwen-export qwen-run qwen-cpu qwen-fp16
 

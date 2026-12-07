@@ -17,6 +17,7 @@
 > 12 月 6 日基线：权重常驻 + 批量 prefill（M=64）+ 词表头上 NPU，**TTFT 601–620 ms / decode 14.5–16.4 tok/s /
 > RSS 626 MiB**（对照 rkllm：193 ms / 15.2 tok/s / 741 MiB）。
 > [12 月 7 日同输入板测](docs/ttft-rk3576-dec07.md)：30-token 完整模板自研 TTFT 533 → 421 ms（RKLLM 441 ms）；229 个相同 token ID 为 4.14 → 3.33 s（RKLLM 2.29 s）。均不含模型加载，不能跨模板直接比较。
+> [CPU/NPU 实测时空图](docs/gate-timeline-rk3576.md)：逐层追踪 MLP 输入准备、驱动作业与完成中断，区分局部重叠和首 token 的实际收益。
 > 工作重心是**调度与性能优化**；rkllm 路线降级为对照基线（格式逆向见 §7 文档）。
 > 代码在 [`research/direct-matmul-dec06/cpp`](research/direct-matmul-dec06/cpp)，
 > 路线图见 [docs/roadmap-direct-npu.md](docs/roadmap-direct-npu.md)，

@@ -1,0 +1,47 @@
+{
+  "serial": {
+    "pairs": 24,
+    "matched_jobs": 144,
+    "host_calls": 144,
+    "prefill_us": 384540,
+    "all_job_us": 35052,
+    "gate_job_us": 9449,
+    "up_prep_oncpu_us": 4466,
+    "intersect_us": 0,
+    "nonzero_pairs": 0,
+    "gate_main_offcpu_us": 9173,
+    "intersect_main_offcpu_us": 0,
+    "pct_of_gate": 0.0,
+    "pct_of_prefill": 0.0
+  },
+  "overlap": {
+    "pairs": 24,
+    "matched_jobs": 144,
+    "host_calls": 144,
+    "prefill_us": 388462,
+    "all_job_us": 34615,
+    "gate_job_us": 8504,
+    "up_prep_oncpu_us": 18960,
+    "intersect_us": 8448,
+    "nonzero_pairs": 24,
+    "gate_main_offcpu_us": 8216,
+    "intersect_main_offcpu_us": 8160,
+    "pct_of_gate": 99.34,
+    "pct_of_prefill": 2.175
+  },
+  "reuse": {
+    "pairs": 24,
+    "matched_jobs": 144,
+    "host_calls": 144,
+    "prefill_us": 383001,
+    "all_job_us": 34945,
+    "gate_job_us": 9408,
+    "up_prep_oncpu_us": 259,
+    "intersect_us": 0,
+    "nonzero_pairs": 0,
+    "gate_main_offcpu_us": 9146,
+    "intersect_main_offcpu_us": 0,
+    "pct_of_gate": 0.0,
+    "pct_of_prefill": 0.0
+  }
+}

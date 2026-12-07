@@ -29,7 +29,9 @@ class Backend {
                       int k_total);
     // x: [m,k] int8, y: [m,n] int32（tile.row 为列偏移）；m>1 时用于 prefill 批处理
     void multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
-                  const int8_t *x, int32_t *result, int m = 1, int n_total = 0, int k_total = 0);
+                  const int8_t *x, int32_t *result, int m = 1, int n_total = 0, int k_total = 0,
+                  bool staged = false);
+    int8_t *input_buffer(uint32_t id, int m) const;
     void drop_batches();   // 释放 m>1 的 context（prefill 用完立刻还内存）
     void begin_last_chunk();
 };
@@ -66,6 +68,10 @@ class Linear {
     Vec scales, bias;
 
   public:
+    struct Input { Vec scales; std::vector<int8_t> codes; };
+    Input prepare(const float *x, int m) const;
+    int8_t *single_tile_input(Backend &backend) const;
+    void run_batch(Backend &backend, const Input &input, int m, float *out, bool staged = false) const;
     Linear(const fs::path &dir, const std::string &key, const Projection &p, Backend &backend);
     std::vector<int32_t> integer(Backend &backend, const std::vector<int8_t> &x) const;
     Vec forward(Backend &backend, const Vec &x) const;

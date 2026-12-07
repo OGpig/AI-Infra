@@ -1,4 +1,5 @@
 #include "matmul.hpp"
+#include "prefill_trace.hpp"
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -122,8 +123,17 @@ void Backend::upload(uint32_t id, const Tile &t, const void *w, size_t wbytes, i
 #endif
 }
 
+int8_t *Backend::input_buffer(uint32_t id, int m) const {
+#ifndef QWEN_CPU
+    return static_cast<int8_t *>(resident.at({id, m})->a->virt_addr);
+#else
+    (void)id; (void)m;
+    return nullptr;
+#endif
+}
+
 void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes, int bits,
-                       const int8_t *x, int32_t *y, int m, int n_total, int k_total) {
+                       const int8_t *x, int32_t *y, int m, int n_total, int k_total, bool staged) {
     const int cols = n_total > 0 ? n_total : t.n;
     const int stride = k_total > 0 ? k_total : t.k;
 #ifndef QWEN_CPU
@@ -132,7 +142,9 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
     auto it = resident.find({id, m});
     require(it != resident.end(), "block not resident");
     Context *op = it->second.get();
-    if (t.col == 0 && stride == t.k) {
+    if (staged) {
+        require(t.col == 0 && stride == t.k, "staged input must cover K");
+    } else if (t.col == 0 && stride == t.k) {
         std::memcpy(op->a->virt_addr, x, size_t(t.k) * m);
     } else {
         // K 方向被切开时，激活按行跨度取子块
@@ -142,7 +154,10 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
         }
     }
     checked(rknn_mem_sync(op->ctx, op->a, RKNN_MEMORY_SYNC_TO_DEVICE), "sync A");
-    checked(rknn_matmul_run(op->ctx), "run");
+    {
+        PrefillSpan call("run");
+        checked(rknn_matmul_run(op->ctx), "run");
+    }
     checked(rknn_mem_sync(op->ctx, op->c, RKNN_MEMORY_SYNC_FROM_DEVICE), "sync C");
     const auto *out = static_cast<const int32_t *>(op->c->virt_addr);
     for (int r = 0; r < m; ++r) {
@@ -157,7 +172,7 @@ void Backend::multiply(uint32_t id, const Tile &t, const void *w, size_t wbytes,
         resident.erase(it);
     }
 #else
-    (void)wbytes;
+    (void)wbytes; (void)staged;
     const auto *q = static_cast<const uint8_t *>(w);
     const auto *qs = static_cast<const int8_t *>(w);
     for (int r = 0; r < m; ++r) {
@@ -357,7 +372,16 @@ void Fused::forward(Backend &backend, const float *x, int m, std::vector<float> 
 }
 
 void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) const {
-    require(m <= backend.batch_rows, "batch too large");
+    run_batch(backend, prepare(x, m), m, out);
+}
+
+int8_t *Linear::single_tile_input(Backend &backend) const {
+    require(blocks.size() == 1 && blocks[0].tile.k == k, "expected a single gate/up tile");
+    return backend.input_buffer(blocks[0].id, backend.batch_rows);
+}
+
+Linear::Input Linear::prepare(const float *x, int m) const {
+    require(m > 0 && m <= kBatch, "batch too large");
     // A 侧只能 per-layer 量化，但 scale 不必共享：按行各自归一，NPU 出原始累加，
     // 再由 CPU 按行乘回自己的 scale —— 数学上等价于 per-row 量化。
     std::vector<float> row_scale(size_t(kBatch), 1.f);
@@ -375,9 +399,16 @@ void Linear::forward_batch(Backend &backend, const float *x, int m, float *out) 
             qr[j] = code(xr[j], s, 127);
         }
     }
+    return {std::move(row_scale), std::move(q)};
+}
+
+void Linear::run_batch(Backend &backend, const Input &input, int m, float *out, bool staged) const {
+    require(m <= backend.batch_rows, "batch too large");
+    const auto &q = input.codes;
+    const auto &row_scale = input.scales;
     std::vector<int32_t> acc(size_t(kBatch) * n, 0);
     for (auto &b : blocks) {
-        backend.multiply(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, q.data(), acc.data(), backend.batch_rows, n, k);
+        backend.multiply(b.id, b.tile, b.bytes.data(), b.bytes.size(), 4, q.data(), acc.data(), backend.batch_rows, n, k, staged);
     }
     for (int r = 0; r < m; ++r) {
         const float s = row_scale[size_t(r)];
