@@ -27,6 +27,7 @@ struct Options {
     int head_bits = 8;   // 0=cpu(bf16), 4, 8
     bool batch_prefill = true;
     int steps = 4;
+    std::optional<int> prefill_rows;
     std::string prompt;
     std::optional<std::vector<int>> override_ids;
     fs::path output, dump;
@@ -51,6 +52,9 @@ static Options options(int argc, char **argv) {
         } else if (flag == "--prefill") {
             require(v == "batch" || v == "token", "prefill must be batch|token");
             o.batch_prefill = v == "batch";
+        } else if (flag == "--prefill-rows") {
+            require(v == "32" || v == "64", "prefill rows must be 32 or 64");
+            o.prefill_rows = std::stoi(v);
         } else if (flag == "--head") {
             if (v == "cpu") {
                 o.head_bits = 0;
@@ -112,7 +116,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
     }
     require(cmd == "generate" && !ids.empty(), "unknown command or empty model input");
     auto c = json_file(dir / "manifest.json");
-    const int rows = ids.size() <= 32 ? 32 : kBatch;
+    const int rows = o.prefill_rows.value_or(ids.size() <= 32 ? 32 : kBatch);
     Decoder model(dir, o.kv8, o.head_bits, rows);
     ttft_phase("ready");
     Vec hidden_state;
@@ -155,6 +159,7 @@ Json run(const std::string &cmd, const fs::path &dir, const Options &o) {
     if (!o.override_ids && !o.raw) {
         result["prompt"] = o.prompt;
     }
+    if (o.prefill_rows) result["prefill_rows"] = rows;
     return result;
 }
 } // namespace qwen

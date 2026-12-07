@@ -1,0 +1,2 @@
+{"n": 64, "m": 32, "repeat": 0, "generated": [108386, 3837], "logits_sha256": ["bc6cab5f39c68d2f8bf3aacee3b535f9cb10c21c6acb8a2209c4b46fa52a3b26", "952bbbca4904f27968878bbda6d9bce3090a1e807d36c8ad2aa7cb2d1138fa4e"], "kv_payload_bytes": 1597440, "cached_positions": 65}
+{"n": 64, "m": 64, "repeat": 0, "generated": [108386, 3837], "logits_sha256": ["bc6cab5f39c68d2f8bf3aacee3b535f9cb10c21c6acb8a2209c4b46fa52a3b26", "952bbbca4904f27968878bbda6d9bce3090a1e807d36c8ad2aa7cb2d1138fa4e"], "kv_payload_bytes": 1597440, "cached_positions": 65}
