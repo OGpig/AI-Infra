@@ -429,3 +429,46 @@ convert 从 3446 ms 降到 ~110 ms（1 次），NPU 总时间从 3600 ms 降到 
 - 新增 `--npu-layer`（逗号分隔多投影），`matvec` 用 `std::unordered_set` 判断
 - 保留 `weight_uploaded` 缓存、`--mode`/`--threads`/计时框架
 - 最终版编译通过并部署板端，两种模式首 token 均为 108386
+
+---
+
+## 阶段 9：改用 INT8 量化（W8A8），验证通过
+
+### 目的与结论修正
+
+阶段 8 的结论「q/k/v 恰好算对」是**错误的**。用同输入 CPU/NPU 对拍证明：q 的 NPU 输出同样全 0（`max|diff|=16.05`），只是零值经 RoPE/attention 后未改变 argmax，被首 token 掩盖了。**真相是 FP16 matmul 类型整体失效，所有投影输出全 0。**
+
+### 改动：FP16 → INT8（W8A8）
+
+| 位置 | 改动 |
+|---|---|
+| `Ctx::init` | `info.type` 从 `RKNN_FLOAT16_MM_FLOAT16_TO_FLOAT32` 改为 `RKNN_INT8_MM_INT8_TO_INT32`；加 `info.B_layout = RKNN_MM_LAYOUT_NATIVE`；新增 `std::vector<float> w_scale` |
+| `to_fp16_transposed` | 替换为 `to_int8_native`：BF16 → INT8，NATIVE 32×32 分块，同时算 per-row scale |
+| `gemv_once` | 权重写 int8；激活 per-layer 量化 `s=max|x|/127`；C 读 int32 后 `y[i]=c[i]*act_scale*w_scale[i]` |
+
+### 最朴素的量化公式
+
+- **权重**：per-row 对称量化，`s_w[i] = max(|W[i,:]|) / 127`，`q = round(W[i,j]/s_w[i])` 截断到 [-127,127]
+- **激活**：per-layer 对称量化（NPU 的 A 侧只支持 per-layer），`s_a = max(|x|) / 127`
+- **反量化**：`y[i] = int32_acc[i] * s_a * s_w[i]`
+
+### 验证结果
+
+| 配置 | 8 token |
+|---|---|
+| CPU 基线 | 108386 6313 112169 102804 47874 1773 104139 109944 |
+| 单投影 q / o / gate / down | 逐 id 相同 ✅ |
+| 7 投影全走 NPU | 逐 id 相同 ✅ |
+| 全 24 层 npu-all（4 token） | 逐 id 相同 ✅，但耗时 153 s |
+
+**INT8 解决了数值问题**：所有投影走 NPU 均与 CPU 逐 id 一致。
+
+### 性能现状（npu-all）
+
+```
+全程 153.7 s = convert 138.3 s + upload 5.0 s + run 2.1 s + 其余
+```
+
+- `convert`（BF16→INT8 量化+打包）占 90%，因为 npu-all 每层每 token 都重传权重（8160 次调用）
+- `run` 仅 2.1 s → NPU 算力充足，瓶颈全在 CPU 侧量化
+- 这说明 **INT8 数值可用，但换入换出不可用**；下一步必须让权重常驻（每层一个 context，总计约 358 MB，板子 1.6 GB 可用内存应该装得下）

@@ -59,6 +59,8 @@ namespace fs = std::filesystem;
     std::fprintf(stderr, "rknn error %d at %s:%d\n", _r, __FILE__, __LINE__); \
     std::abort(); } } while(0)
 
+static inline float bf16_to_f32(uint16_t h);   // 前向声明（定义在后面）
+
 // ----------------------------------------------------------------------------
 // 计时框架：统计一个完整工作周期（prefill + decode）的分阶段耗时
 //   所有 add() 都是纳秒级累加，开销约几十 ns/次，不影响被测代码。
@@ -123,17 +125,41 @@ struct Stats {
     }
 };
 
-// BF16 行优先 [n,k_full] 的第 col0 起 k 列 → FP16 转置 [k,n]
-//   col_step: 原始矩阵每行的跨度（整块时 = k，切块时 = 原始 K=4864）
-//   NPU 的 B 缓冲按 [K,N] 连续存放，块内行优先（默认 NORM 布局，见 fp16_check.cpp）
-static std::vector<__fp16> to_fp16_transposed(const uint16_t *w, int n, int k,
-                                              int col0, int col_step) {
-    std::vector<__fp16> out(size_t(n) * k);
-    for (int row = 0; row < n; ++row)
-        for (int c = 0; c < k; ++c) {
-            uint32_t u = uint32_t(w[size_t(row) * col_step + col0 + c]) << 16;  // BF16→FP32
-            float f; std::memcpy(&f, &u, 4);
-            out[size_t(c) * n + row] = (__fp16)f;                               // → [K,N]
+// BF16 行优先 [n,k_full] 的第 col0 起 k 列 → INT8 NATIVE 布局，同时算 per-row scale。
+//   最朴素的对称量化：每行 s = max|x| / 127，q = round(x / s) 截断到 [-127,127]。
+//   NATIVE 布局：按 [K/32][N/32][32][32] 分块，块内行优先（NPU MAC 阵列的 tile 形状）。
+//   col_step: 原始矩阵每行的跨度（整块时 = k，K 切块时 = 原始 K=4864）
+static std::vector<int8_t> to_int8_native(const uint16_t *w, int n, int k,
+                                          int col0, int col_step,
+                                          std::vector<float> &scales) {
+    scales.assign(size_t(n), 1.f);
+    std::vector<int8_t> out(size_t(n) * k, 0);
+    size_t p = 0;
+    for (int nb = 0; nb < n; nb += 32)
+        for (int kb = 0; kb < k; kb += 32) {
+            int rows = std::min(32, n - nb), cols = std::min(32, k - kb);
+            for (int r = 0; r < rows; ++r) {
+                const uint16_t *row = w + size_t(nb + r) * col_step + col0;
+                // 每个 32 列块单独算 absmax？不——per-row scale 要用整行，
+                // 这里先只为该行第 0 次出现（kb==0）算一次，写入 scales。
+                if (kb == 0) {
+                    float peak = 0.f;
+                    for (int c = 0; c < k; ++c) {
+                        uint32_t u = uint32_t(row[c]) << 16;
+                        float f; std::memcpy(&f, &u, 4);
+                        peak = std::max(peak, std::fabs(f));
+                    }
+                    scales[nb + r] = peak == 0.f ? 1.f : peak / 127.f;
+                }
+                float s = scales[nb + r];
+                for (int c = 0; c < cols; ++c) {
+                    uint32_t u = uint32_t(row[kb + c]) << 16;
+                    float f; std::memcpy(&f, &u, 4);
+                    int q = int(std::nearbyint(f / s));
+                    q = std::max(-127, std::min(127, q));
+                    out[p++] = int8_t(q);
+                }
+            }
         }
     return out;
 }
@@ -155,11 +181,13 @@ struct NpuBackend {
         int K = 0, N = 0;
         bool ready = false;
         bool weight_uploaded = false;   // B 缓冲已写入权重
+        std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
         void init(int k, int n) {
             if (ready && K == k && N == n) return;   // 复用已建 context
             rknn_matmul_info info{};
             info.M = 1; info.K = k; info.N = n;
-            info.type = RKNN_FLOAT16_MM_FLOAT16_TO_FLOAT32;   // 类型1：无量化 FP16
+            info.type = RKNN_INT8_MM_INT8_TO_INT32;    // 类型2：INT8×INT8→INT32（W8A8）
+            info.B_layout = RKNN_MM_LAYOUT_NATIVE;     // 权重按 32×32 分块
             rknn_matmul_io_attr io{};
             CHECK(rknn_matmul_create(&ctx, &info, &io));
             a = rknn_create_mem(ctx, io.A.size);
@@ -170,6 +198,7 @@ struct NpuBackend {
             rknn_matmul_set_io_mem(ctx, c, &io.C);
             K = k; N = n; ready = true;
             weight_uploaded = false;
+            w_scale.assign(size_t(n), 1.f);
         }
         ~Ctx() {
             if (!ready) return;
@@ -189,31 +218,36 @@ struct NpuBackend {
     void set_mode(Mode m) { mode = m; }
     void set_stats(Stats *s) { stats = s; }
 
-    // 单次 GEMV：把 [n,k] 的 BF16 权重的第 col0 起 k 列转置成 FP16 [k,n]，
-    //           搬到 B，算 C=A×B，读回 y。col_step 是原矩阵的行跨度。
+    // 单次 GEMV（W8A8）：权重 INT8 + 激活 INT8 → NPU 出 INT32，再乘两级 scale 回 FP32。
+    //   B: NATIVE 布局 + per-row scale；A: per-layer scale；C: int32。
     void gemv_once(const std::string &key, const uint16_t *w, const float *x,
                    float *y, int n, int k, int col0, int col_step) {
         Ctx &q = pool[key];
         q.init(k, n);
         Stopwatch sw;
-        // 缓存：ONE 模式下同一权重反复用，只在第一次转置+上传；
-        // ALL 模式下 key 是按类型的，不同层的权重不同，必须每次重传。
+        // 权重只在第一次量化+上传（ONE 模式复用；ALL 模式每层权重不同必须重传）
         if (!(mode == ONE && q.weight_uploaded)) {
-
-            auto native = to_fp16_transposed(w, n, k, col0, col_step);
+            auto native = to_int8_native(w, n, k, col0, col_step, q.w_scale);
             if (stats) stats->npu_convert_ms += sw.elapsed_ms();
 
             sw.reset();
-            std::memcpy(q.b->virt_addr, native.data(), native.size() * sizeof(__fp16));
+            std::memcpy(q.b->virt_addr, native.data(), native.size());  // int8 = 1 byte
             CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
             if (stats) stats->npu_upload_ms += sw.elapsed_ms();
 
             if (mode == ONE) q.weight_uploaded = true;
         }
 
+        // 激活 per-layer 对称量化：scale = max|x| / 127
         sw.reset();
-        auto *dst = static_cast<__fp16*>(q.a->virt_addr);
-        for (int i = 0; i < k; ++i) dst[i] = (__fp16)x[i];
+        float peak = 0.f;
+        for (int i = 0; i < k; ++i) peak = std::max(peak, std::fabs(x[i]));
+        float as = peak == 0.f ? 1.f : peak / 127.f;
+        auto *dst = static_cast<int8_t*>(q.a->virt_addr);
+        for (int i = 0; i < k; ++i) {
+            int v = int(std::nearbyint(x[i] / as));
+            dst[i] = int8_t(std::max(-127, std::min(127, v)));
+        }
         CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
         if (stats) stats->npu_a_ms += sw.elapsed_ms();
 
@@ -221,9 +255,11 @@ struct NpuBackend {
         CHECK(rknn_matmul_run(q.ctx));                       // blocking
         if (stats) stats->npu_run_ms += sw.elapsed_ms();
 
+        // 读 int32 结果，按 acc * act_scale * w_scale 反量化
         sw.reset();
         CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
-        std::memcpy(y, q.c->virt_addr, size_t(n) * sizeof(float));
+        const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
+        for (int i = 0; i < n; ++i) y[i] = float(cp[i]) * as * q.w_scale[size_t(i)];
         if (stats) stats->npu_read_ms += sw.elapsed_ms();
         if (stats) ++stats->npu_mv_calls;
     }
