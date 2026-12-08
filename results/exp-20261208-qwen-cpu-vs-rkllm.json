@@ -1,0 +1,79 @@
+{
+  "exp_id": "exp-20261208-qwen-cpu-vs-rkllm",
+  "date": "2026-12-08",
+  "goal": "对比自研 qwen_cpu（纯手写 C++，INT8 W8A8 + NPU 权重常驻）与 rkllm 三档在效率、资源、精度上的差距",
+  "model": "Qwen2.5-0.5B-Instruct",
+  "board": "RK3576 TL3576-MiniEVM / Buildroot / 8 cores / 1.9 GB / NPU v0.9.8",
+  "protocol": {
+    "same_prompt": "你好，请介绍一下你自己（33 token）",
+    "ttft": "自研取 prefill 耗时（含首次权重 convert）；rkllm 取自身 ttft_ms",
+    "decode_rate": "自研 = 15 / decode(16 tok) - decode(1 tok)；rkllm 取 decode_tok_s",
+    "memory": "自研用 shell 采样 /proc/PID/status 的 VmRSS/VmHWM；rkllm 用其 mem_kb",
+    "quality": "3 组同 prompt 的生成文本，在 HF FP32 参考模型上算条件 PPL"
+  },
+  "efficiency": {
+    "self_w8a8_npuall": {
+      "ttft_ms": 11931,
+      "decode_tok_s": 2.67,
+      "prefill_ms": 11931,
+      "decode_16tok_ms": 6003,
+      "note": "prefill 含首次量化权重 convert 8352 ms（一次性）；decode 瓶颈是 CPU 词表头 greedy 308 ms/token"
+    },
+    "rkllm_fp16_no_quant": {
+      "ttft_ms": 592,
+      "decode_tok_s": 8.07,
+      "model_bytes": 1273770236
+    },
+    "rkllm_w8a8": {
+      "ttft_ms": 519,
+      "decode_tok_s": 14.04,
+      "model_bytes": 783394556
+    },
+    "rkllm_w4a16": {
+      "ttft_ms": 563,
+      "decode_tok_s": 15.88,
+      "model_bytes": 615803828
+    }
+  },
+  "resource": {
+    "self_w8a8_npuall": {
+      "rss_peak_mib": 1601,
+      "hwm_peak_mib": 1605,
+      "sys_avail_min_mib": 481,
+      "weights_disk_mib": 943,
+      "note": "mmap 943 MB BF16 原始 safetensors + INT8 常驻约 358 MB + 词表；无预量化包，量化在运行时完成"
+    },
+    "rkllm_fp16": { "rss_mib": 1365, "hwm_mib": 1605, "sys_avail_min_mib": 37 },
+    "rkllm_w8a8": { "rss_mib": 901, "hwm_mib": 1142 },
+    "rkllm_w4a16": { "rss_mib": 741, "hwm_mib": 982 }
+  },
+  "accuracy": {
+    "self_w8a8_ppl": 2.14,
+    "rkllm_fp16_ppl": 2.12,
+    "ppl_gap_pct": 0.94,
+    "n_samples": 3,
+    "note": "条件 PPL（只对生成 token 计 loss），HF FP32 参考模型；W8A8 与 rkllm FP16 差距 <1%"
+  },
+  "text_samples": {
+    "请用五句话介绍边缘计算": {
+      "self_w8a8": "1. 边缘计算是一种将数据处理和存储置于离用户最近的地理位置的计算模式。2. 它通过在设备和网络边缘",
+      "rkllm_fp16": "1. 边缘计算是一种将数据处理和存储置于离用户较"
+    },
+    "解释一下什么是云计算": {
+      "self_w8a8": "云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用计算资源，而无需自己购买和维护这些资源。云计算",
+      "rkllm_fp16": "云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用计算能力、存储空间"
+    },
+    "写一首关于秋天的短诗": {
+      "self_w8a8": "秋风轻拂叶飘零，金黄的季节，美如画。稻田金黄，丰收的季节，秋意浓",
+      "rkllm_fp16": "秋风起，落叶舞，金黄铺满小径。稻谷香飘千里，丰收在望。"
+    }
+  },
+  "conclusions": [
+    "精度：W8A8 与 rkllm FP16 的 PPL 差距仅 0.94%（2.14 vs 2.12），文本质量同档——此前 W4A8 直连的繁简混杂、语义断裂问题已消失。",
+    "效率：TTFT 11.9 s vs rkllm 0.52-0.59 s，慢约 20 倍；decode 2.67 tok/s vs 8.07-15.88 tok/s，慢 3-6 倍。",
+    "TTFT 差距主因：prefill 逐 token（33 次全模型前向 = 5544 次 NPU 调用），且首次含 8.35 s 权重 convert；rkllm 是批量 prefill + 预量化包。",
+    "decode 差距主因：词表头仍走 CPU（greedy 308 ms/token，占 decode 82%），rkllm 词表头在 NPU。",
+    "资源：自研 RSS 1.60 GB 高于 rkllm W8A8 的 901 MiB——因为原始 BF16 safetensors 常驻 mmap + 运行时量化，没有预量化包压缩。",
+    "结论：当前实现是「能跑通、精度够、但效率差一档」的教学参考实现；要追平 rkllm 需三项：批量 prefill、词表头 NPU、离线预量化包。"
+  ]
+}

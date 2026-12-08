@@ -547,3 +547,75 @@ static void raise_fd_limit() {
 - `threads_` 只作用于 `matvec` 的 CPU 路径和 `greedy`（词表头）。
 - 全投影走 NPU 后，CPU matvec 不执行，多线程只剩 `greedy` 受益（约占总时间 10%）。
 - 结论：**全 NPU 配置下多线程基本退休**。真正的并行资源转向 ① NPU 三核（`rknn_matmul_set_core_mask`，当前未设）② 批量 prefill（M>1，让 NPU 算力吃满）。
+
+---
+
+## 阶段 11：与 rkllm 三档的完整对比（效率 / 资源 / 精度）
+
+### 测试口径
+
+- 同一 prompt：`你好，请介绍一下你自己`（33 token），贪心解码
+- TTFT：自研取 prefill 耗时（含首次权重 convert）；rkllm 取其 `ttft_ms`
+- decode：自研 = 15 / decode(16 tok)；rkllm 取其 `decode_tok_s`
+- 内存：自研用 shell 采样 `/proc/PID/status`；rkllm 用其 `mem_kb`
+- 精度：3 组同 prompt 生成文本，在 HF FP32 参考模型上算条件 PPL
+
+### 效率对比
+
+| 实现 | 量化 | TTFT | decode | 相对 rkllm W8A8 |
+|---|---|---:|---:|---|
+| **自研 qwen_cpu** | INT8 W8A8 | **11 931 ms** | **2.67 tok/s** | TTFT 23×、decode 0.19× |
+| rkllm FP16 | 无量化 | 592 ms | 8.07 tok/s | — |
+| rkllm W8A8 | INT8 | 519 ms | 14.04 tok/s | 基准 |
+| rkllm W4A16 | INT4 | 563 ms | 15.88 tok/s | — |
+
+**差距归因**：
+- TTFT 11.9 s 中，**8.35 s 是首次量化所有权重**（168 个，一次性），实际 prefill 约 3.5 s；而 prefill 是**逐 token**（33 次全模型 = 5544 次 NPU 调用），rkllm 是批量。
+- decode 慢是因为**词表头还走 CPU**：`greedy` 308 ms/token，占 decode 82%；NPU GEMV 只占 58 ms/token。
+
+### 资源对比
+
+| 实现 | RSS | HWM | 权重体积 | 系统可用最低 |
+|---|---:|---:|---:|---:|
+| **自研 qwen_cpu** | 1601 MiB | 1605 MiB | 943 MiB（BF16 原包） | 481 MiB |
+| rkllm FP16 | 1365 MiB | 1605 MiB | 1274 MiB | 37 MiB |
+| rkllm W8A8 | 901 MiB | 1142 MiB | 783 MiB | — |
+| rkllm W4A16 | 741 MiB | 982 MiB | 616 MiB | — |
+
+自研 RSS 偏高，因为**原始 BF16 safetensors 常驻 mmap + 运行时量化**，没有预量化包。
+
+### 精度对比（条件 PPL，HF FP32 参考）
+
+| 实现 | PPL | 与 rkllm FP16 差距 |
+|---|---:|---:|
+| **自研 W8A8** | **2.14** | +0.9% |
+| rkllm FP16 | 2.12 | 基准 |
+
+**精度基本持平**。三组文本对照：
+
+| prompt | 自研 W8A8 | rkllm FP16 |
+|---|---|---|
+| 介绍边缘计算 | 1. 边缘计算是一种将数据处理和存储置于离用户最近的地理位置的计算模式… | 1. 边缘计算是一种将数据处理和存储置于离用户较… |
+| 解释云计算 | 云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用计算资源… | 云计算是一种通过互联网提供计算资源和服务的模式。它允许用户根据需要获取和使用计算能力… |
+| 秋天短诗 | 秋风轻拂叶飘零，金黄的季节，美如画… | 秋风起，落叶舞，金黄铺满小径… |
+
+对比历史 W4A8 直连的"繁简混杂、语义断裂"，W8A8 已完全消除退化。
+
+### 核心评价指标汇总
+
+| 维度 | 指标 | 自研 W8A8 | 结论 |
+|---|---|---|---|
+| 精度 | PPL | 2.14（rkllm 2.12） | ✅ 差距 <1% |
+| 端到端延迟 | TTFT | 11.9 s | ❌ 慢 20× |
+| 吞吐 | decode tok/s | 2.67 | ❌ 慢 5× |
+| 内存 | RSS | 1601 MiB | ⚠️ 高于 rkllm W8A8 |
+| 部署体积 | 权重 | 943 MiB | ⚠️ 无预量化包 |
+| 数值正确性 | 逐 id 一致 | 16/16 token | ✅ 与纯 CPU 完全一致 |
+| 首 token 正确性 | id | 108386 | ✅ |
+
+### 结论
+
+当前实现是**「能跑通、精度够、效率差一档」的教学参考实现**。要追平 rkllm，按收益排序还需三项：
+1. **批量 prefill**（M>1，让 NPU 算力吃满，同时摊薄 convert）
+2. **词表头 NPU**（消掉 decode 82% 的 CPU greedy）
+3. **离线预量化包**（省掉 8.35 s 首次 convert，并降低 RSS）
