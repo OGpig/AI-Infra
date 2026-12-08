@@ -45,6 +45,7 @@
 #include <stdexcept>
 #include <string>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -225,8 +226,10 @@ struct NpuBackend {
         Ctx &q = pool[key];
         q.init(k, n);
         Stopwatch sw;
-        // 权重只在第一次量化+上传（ONE 模式复用；ALL 模式每层权重不同必须重传）
-        if (!(mode == ONE && q.weight_uploaded)) {
+        // 权重常驻：每个 key 只量化+上传一次。key 唯一标识一份权重
+        // （ONE 模式是 "L0.q"；ALL 模式是 "L3.gate" 等完整层名 + 切块后缀），
+        // 因此同一权重在整个推理期间只付一次 convert/upload 成本。
+        if (!q.weight_uploaded) {
             auto native = to_int8_native(w, n, k, col0, col_step, q.w_scale);
             if (stats) stats->npu_convert_ms += sw.elapsed_ms();
 
@@ -235,7 +238,7 @@ struct NpuBackend {
             CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
             if (stats) stats->npu_upload_ms += sw.elapsed_ms();
 
-            if (mode == ONE) q.weight_uploaded = true;
+            q.weight_uploaded = true;
         }
 
         // 激活 per-layer 对称量化：scale = max|x| / 127
@@ -964,9 +967,9 @@ private:
             return;
         }
         if (mode_ == "npu-all") {
-            std::string type = name.substr(name.find('.') + 1);  // "L3.gate" → "gate"
-            if (type.size() > 4 && type.substr(0, 4) == "seg") type = name;
-            npu_.gemv(type, w, x, y, n, k);
+            // 用完整层名做 key（"L3.gate"），让每层每个投影各有一个常驻 context，
+            // 权重只在首次上传；切块后缀（.nseg/.kseg）由 gemv 内部追加。
+            npu_.gemv(name, w, x, y, n, k);
             return;
         }
         // CPU 路径：threads_>1 时把输出行分给多个线程
@@ -1167,8 +1170,25 @@ static void usage(const char *argv0) {
                  argv0);
 }
 
+// 权重常驻会为每个 context 分配 A/B/C 三块设备内存（各占一个 fd）。
+// 168 个投影 × 最多 3 个切块 × 3 块 ≈ 上千 fd，远超默认 1024 软限。
+// 只把软限抬到硬限（不要动硬限，某些 buildroot 会返回 EINVAL）。
+static void raise_fd_limit() {
+    rlimit r{};
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0) return;
+    const rlim_t want = 8192;
+    if (r.rlim_cur < r.rlim_max) {
+        r.rlim_cur = r.rlim_max < want ? r.rlim_max : want;
+        if (setrlimit(RLIMIT_NOFILE, &r) != 0)
+            std::fprintf(stderr, "[qwen_cpu] warn: setrlimit failed\n");
+        else
+            std::fprintf(stderr, "[qwen_cpu] fd limit -> %lu\n", (unsigned long)r.rlim_cur);
+    }
+}
+
 int main(int argc, char **argv) {
     try {
+        raise_fd_limit();
         require(argc >= 2, "missing model directory");
         fs::path dir = argv[1];
         std::string prompt;

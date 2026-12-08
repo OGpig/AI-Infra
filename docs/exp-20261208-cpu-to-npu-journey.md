@@ -472,3 +472,78 @@ convert 从 3446 ms 降到 ~110 ms（1 次），NPU 总时间从 3600 ms 降到 
 - `convert`（BF16→INT8 量化+打包）占 90%，因为 npu-all 每层每 token 都重传权重（8160 次调用）
 - `run` 仅 2.1 s → NPU 算力充足，瓶颈全在 CPU 侧量化
 - 这说明 **INT8 数值可用，但换入换出不可用**；下一步必须让权重常驻（每层一个 context，总计约 358 MB，板子 1.6 GB 可用内存应该装得下）
+
+---
+
+## 阶段 10：INT8 权重常驻（性能从 153.7s → 14.5s）
+
+### 目的
+
+阶段 9 的 INT8 数值已通，但 `npu-all` 每层每 token 都重新量化权重，`convert` 占 90%。改成**权重常驻**：每份权重只量化+上传一次。
+
+### 改动（3 处）
+
+| # | 位置 | 改动 |
+|---|---|---|
+| 1 | `gemv_once` 缓存条件 | `if (!(mode == ONE && q.weight_uploaded))` → `if (!q.weight_uploaded)`，所有模式都缓存 |
+| 2 | `matvec` 的 npu-all 分支 | key 从裸类型名 `"gate"` 改为**完整层名** `"L3.gate"`，使每层每个投影各有一个独立常驻 context |
+| 3 | 新增 `raise_fd_limit()` + `#include <sys/resource.h>` | 168 投影 × 3 块设备内存 ≈ 504 fd，抬软限到硬限（实测 4096） |
+
+```cpp
+// 改动 1：缓存条件去掉 mode 限制
+if (!q.weight_uploaded) {
+    auto native = to_int8_native(w, n, k, col0, col_step, q.w_scale);
+    ... memcpy B; sync TO_DEVICE ...
+    q.weight_uploaded = true;
+}
+
+// 改动 2：key 用完整层名
+if (mode_ == "npu-all") {
+    npu_.gemv(name, w, x, y, n, k);   // name = "L3.gate"，不再是 "gate"
+    return;
+}
+
+// 改动 3：抬 fd 上限
+static void raise_fd_limit() {
+    rlimit r{};
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0) return;
+    const rlim_t want = 8192;
+    if (r.rlim_cur < r.rlim_max) {
+        r.rlim_cur = r.rlim_max < want ? r.rlim_max : want;
+        setrlimit(RLIMIT_NOFILE, &r);
+    }
+}
+```
+
+### 验证结果（4 token，prompt=你好）
+
+| 指标 | 修改前（换入换出） | 修改后（常驻） |
+|---|---:|---:|
+| 完整周期 | 153.7 s | **14.5 s** |
+| convert | 138.3 s | **5.8 s**（一次性） |
+| upload B | 5.0 s | 0.3 s |
+| run | 2.1 s | 1.76 s |
+| NPU 调用 | 8160 | 8160 |
+
+**提速 10.6 倍**。convert 从"每 token 重复"变成"全模型一次"，剩 5.8s 是 168 个权重首次量化的固有成本。
+
+### 正确性
+
+16 个 token 与纯 CPU **逐 id 完全一致**：
+```
+108386 6313 112169 102804 47874 1773 104139 109944 100364 101214 101037 11319 151645
+```
+
+### 三模式性能对比（prompt 33 token + 生成 16 token）
+
+| 模式 | 完整周期 | 加速比 | 说明 |
+|---|---:|---:|---|
+| CPU 1 线程 | 104.7 s | 1.0× | 基线 |
+| CPU 8 线程 | 49.1 s | 2.1× | 多核 matvec + greedy |
+| **NPU 全层常驻 INT8** | **19.2 s** | **5.5×** | 全投影走 NPU，CPU 只做小算子 |
+
+### 关于"权重常驻后多线程还有什么用"
+
+- `threads_` 只作用于 `matvec` 的 CPU 路径和 `greedy`（词表头）。
+- 全投影走 NPU 后，CPU matvec 不执行，多线程只剩 `greedy` 受益（约占总时间 10%）。
+- 结论：**全 NPU 配置下多线程基本退休**。真正的并行资源转向 ① NPU 三核（`rknn_matmul_set_core_mask`，当前未设）② 批量 prefill（M>1，让 NPU 算力吃满）。
