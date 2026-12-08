@@ -49,6 +49,7 @@
 #include <thread>
 #include <unistd.h>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include "rknn_matmul_api.h"
@@ -153,6 +154,7 @@ struct NpuBackend {
         rknn_tensor_mem *a=nullptr, *b=nullptr, *c=nullptr;
         int K = 0, N = 0;
         bool ready = false;
+        bool weight_uploaded = false;   // B 缓冲已写入权重
         void init(int k, int n) {
             if (ready && K == k && N == n) return;   // 复用已建 context
             rknn_matmul_info info{};
@@ -167,6 +169,7 @@ struct NpuBackend {
             rknn_matmul_set_io_mem(ctx, b, &io.B);
             rknn_matmul_set_io_mem(ctx, c, &io.C);
             K = k; N = n; ready = true;
+            weight_uploaded = false;
         }
         ~Ctx() {
             if (!ready) return;
@@ -192,15 +195,21 @@ struct NpuBackend {
                    float *y, int n, int k, int col0, int col_step) {
         Ctx &q = pool[key];
         q.init(k, n);
-
         Stopwatch sw;
-        auto native = to_fp16_transposed(w, n, k, col0, col_step);  // BF16 → FP16 转置
-        if (stats) stats->npu_convert_ms += sw.elapsed_ms();
+        // 缓存：ONE 模式下同一权重反复用，只在第一次转置+上传；
+        // ALL 模式下 key 是按类型的，不同层的权重不同，必须每次重传。
+        if (!(mode == ONE && q.weight_uploaded)) {
 
-        sw.reset();
-        std::memcpy(q.b->virt_addr, native.data(), native.size() * sizeof(__fp16));
-        CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
-        if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+            auto native = to_fp16_transposed(w, n, k, col0, col_step);
+            if (stats) stats->npu_convert_ms += sw.elapsed_ms();
+
+            sw.reset();
+            std::memcpy(q.b->virt_addr, native.data(), native.size() * sizeof(__fp16));
+            CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+            if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+
+            if (mode == ONE) q.weight_uploaded = true;
+        }
 
         sw.reset();
         auto *dst = static_cast<__fp16*>(q.a->virt_addr);
@@ -221,24 +230,37 @@ struct NpuBackend {
 
     void gemv(const std::string &name, const uint16_t *w, const float *x,
               float *y, int n, int k) {
-        if (k <= K_LIMIT) {
-            gemv_once(name, w, x, y, n, k, 0, k);
+        // N 方向切段：NPU 单次 N 上限 4096，gate/up 的 N=4864 要切成 4096+768。
+        // W 是 [n,k] 行优先，取第 done 起 nn 行 → 指针 w + done*k（连续）。
+        if (n > K_LIMIT) {
+            int done = 0, seg = 0;
+            while (done < n) {
+                int nn = std::min(K_LIMIT, n - done);
+                std::string key = name + ".nseg" + std::to_string(seg++);
+                // 递归：此时子块 n=nn, k 不变，走下面的单次路径
+                gemv(key, w + size_t(done) * k, x, y + done, nn, k);
+                done += nn;
+            }
             return;
         }
-        // K > 4096（down_proj 的 4864）：按列切段，每段单独 context，结果累加。
-        // C[k0:k1] = A[k0:k1] × W[:, k0:k1]，各段部分和相加 = 完整结果。
-        std::fill(y, y + n, 0.f);
-        std::vector<float> part(size_t(n), 0.f);
-        int done = 0, seg = 0;
-        while (done < k) {
-            int kk = std::min(K_LIMIT, k - done);
-            std::string key = name + ".seg" + std::to_string(seg++);
-            // w 是 [n,k] 行优先：取第 done 起 kk 列 → col0=done, col_step=k
-            gemv_once(key, w, x + done, part.data(), n, kk, done, k);
-            for (int i = 0; i < n; ++i) y[i] += part[i];
-            done += kk;
+        // K 方向切段：down_proj 的 K=4864 → 4096+768，部分和累加
+        if (k > K_LIMIT) {
+            std::fill(y, y + n, 0.f);
+            std::vector<float> part(size_t(n), 0.f);
+            int done = 0, seg = 0;
+            while (done < k) {
+                int kk = std::min(K_LIMIT, k - done);
+                std::string key = name + ".kseg" + std::to_string(seg++);
+                gemv_once(key, w, x + done, part.data(), n, kk, done, k);
+                for (int i = 0; i < n; ++i) y[i] += part[i];
+                done += kk;
+            }
+            return;
         }
+        // 单次 GEMV：K、N 都 ≤ 4096
+        gemv_once(name, w, x, y, n, k, 0, k);
     }
+
 };
 
 
@@ -875,13 +897,23 @@ class QwenCPU {
     // KV cache: FP32，[layers][pos][kv_heads * dim]
     std::vector<std::vector<float>> kcache_, vcache_;
     NpuBackend npu_;
-    std::string mode_ = "cpu";   // cpu | npu-one | npu-all
-    int threads_ = 1;            // CPU 模式的线程数（1 = 原始单线程）
+    std::string mode_ = "cpu";       // cpu | npu-one | npu-all
+    std::unordered_set<std::string> npu_layers_;  // npu-one 模式走 NPU 的投影名集合
+    int threads_ = 1;                // CPU 模式的线程数
     Stats *stats_ = nullptr;
 
 public:
-    void set_mode(const std::string &m, int threads, Stats *stats) {
+    void set_mode(const std::string &m, int threads, Stats *stats,
+                  const std::string &npu_layer = "L0.q") {
         mode_ = m; threads_ = threads; stats_ = stats;
+        npu_layers_.clear();
+        size_t p = 0;
+        while (p < npu_layer.size()) {
+            size_t q = npu_layer.find(',', p);
+            npu_layers_.insert(npu_layer.substr(p, q == std::string::npos ? q : q - p));
+            if (q == std::string::npos) break;
+            p = q + 1;
+        }
         if (m == "npu-one") npu_.set_mode(NpuBackend::ONE);
         else if (m == "npu-all") npu_.set_mode(NpuBackend::ALL);
         npu_.set_stats(stats);
@@ -890,18 +922,18 @@ public:
 private:
     void matvec(const std::string &name, const uint16_t *w, const float *x,
                 float *y, int n, int k) {
-        // NPU 路径；ALL 模式按投影类型复用 context（去掉 L 层号前缀）
-        if (mode_ == "npu-one" && name == "L0.q") {
-            npu_.gemv(name, w, x, y, n, k);   // 已在 gemv 内按阶段计时
+        // NPU 路径：npu-one 只让 --npu-layer 指定的投影（逗号分隔）走 NPU
+        if (mode_ == "npu-one" && npu_layers_.count(name)) {
+            npu_.gemv(name, w, x, y, n, k);
             return;
         }
         if (mode_ == "npu-all") {
             std::string type = name.substr(name.find('.') + 1);  // "L3.gate" → "gate"
-            if (type.size() > 4 && type.substr(0, 4) == "seg") type = name;  // 切块 context
+            if (type.size() > 4 && type.substr(0, 4) == "seg") type = name;
             npu_.gemv(type, w, x, y, n, k);
             return;
         }
-        // CPU 路径：threads_>1 时把输出行分给多个线程（真正的多核并行）
+        // CPU 路径：threads_>1 时把输出行分给多个线程
         Stopwatch sw;
         auto row_range = [&](int begin, int end) {
             for (int i = begin; i < end; ++i) {
@@ -1089,12 +1121,13 @@ public:
 static void usage(const char *argv0) {
     std::fprintf(stderr,
                  "Usage: %s <model_dir> --prompt TEXT [--steps N] [--raw] [--ids 1,2,3]\n"
-                 "                       [--mode cpu|npu-one|npu-all] [--threads N]\n"
-                 "  model_dir : 含 model.safetensors / config.json / tokenizer.json\n"
-                 "  --raw     : 不走 chat 模板，直接编码 prompt\n"
-                 "  --steps   : 最多生成多少个 token（默认 32）\n"
-                 "  --mode    : cpu=全CPU(默认) / npu-one=仅L0.q走NPU / npu-all=7类投影全走NPU\n"
-                 "  --threads : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n",
+                 "                       [--mode cpu|npu-one|npu-all] [--npu-layer L0.q] [--threads N]\n"
+                 "  model_dir  : 含 model.safetensors / config.json / tokenizer.json\n"
+                 "  --raw      : 不走 chat 模板，直接编码 prompt\n"
+                 "  --steps    : 最多生成多少个 token（默认 32）\n"
+                 "  --mode     : cpu=全CPU(默认) / npu-one=单个投影走NPU / npu-all=7类投影全走NPU\n"
+                 "  --npu-layer: npu-one 模式走 NPU 的投影名，逗号分隔（默认 L0.q，如 L0.q,L0.k,L0.v）\n"
+                 "  --threads  : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n",
                  argv0);
 }
 
@@ -1106,6 +1139,7 @@ int main(int argc, char **argv) {
         int steps = 32;
         bool raw = false;
         std::string mode = "cpu";
+        std::string npu_layer = "L0.q";
         int threads = 1;
         std::vector<int> override_ids;
 
@@ -1117,6 +1151,7 @@ int main(int argc, char **argv) {
             if (flag == "--prompt") prompt = v;
             else if (flag == "--steps") steps = std::stoi(v);
             else if (flag == "--mode") mode = v;
+            else if (flag == "--npu-layer") npu_layer = v;
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -1166,7 +1201,7 @@ int main(int argc, char **argv) {
         sw.reset();
         SafeTensors st(dir / "model.safetensors");
         QwenCPU model(st, mc);
-        model.set_mode(mode, threads, &stats);   // 模式 + 线程数 + 计时器
+        model.set_mode(mode, threads, &stats, npu_layer);   // 模式 + 线程数 + 计时器 + NPU 投影
         stats.load_ms = sw.elapsed_ms();
 
         // 逐 token prefill（不做批量，流程最直观）
