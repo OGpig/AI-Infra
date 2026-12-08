@@ -1,0 +1,384 @@
+# Qwen2.5-0.5B 端侧推理：从纯 CPU 到 NPU 调度的实现与调试记录
+
+> **日期**：2026-12-08
+> **工作流**：WIN 编码 → VM 交叉编译 → BOARD 部署实测（`docs/workflow.md`）
+> **源码**：`src/cpp/qwen_cpu.cpp`（单文件 C++17，零第三方依赖）
+> **产物**：`build/out/bin/qwen_cpu_npu`（aarch64，动态链接 `librknnrt.so`）
+> **配套**：`scripts/board/run_qwen_cpu.sh`、`scripts/board/debug_qwen_cpu.sh`、`results/exp-20261207-pure-cpu-ref.json`
+
+---
+
+## 总览：改动链
+
+| 阶段 | 改动 | 核心问题 | 结果 |
+|---|---|---|---|
+| 1 | 纯 CPU 参考实现 | 权重格式 / 内存墙 | 跑通，对齐 rkllm FP16 |
+| 2 | gdb 调试环境 | 断点命中 / 变量查看 | 10 断点可观测数据流 |
+| 3 | NPU 后端接入 | 笔误 / 签名 / 布局 | 单层 NPU 跑通 |
+| 4 | 转置布局修正 | 输出乱码 | 首 token 回到 108386 |
+| 5 | 全层 NPU 卡死定位 | 内存耗尽 | 改为单层验证 |
+| 6 | 计时框架 + 并行版本 | 多核 / 端到端时间 | 39.25s → 18.75s（8 线程） |
+| 7 | 换入换出缓存修复 | convert 111ms/次 | 待验证 |
+
+---
+
+## 阶段 1：纯 CPU 参考实现（无量化、不调度 NPU）
+
+### 目的
+
+以 rkllm 三档（无量化 / W8A8 / W4A16）为参考标准，先做一份**纯 CPU、无量化、不调度 NPU** 的 Qwen2.5-0.5B 端侧推理源码：只实现「模型权重读取 + 推理流程」，能跑通、文本进文本出、效果与 rkllm 无量化档相当。作为后续学习 NPU 调度策略与量化取舍的干净起点。
+
+### 实现方法（代码辅助）
+
+单文件 C++17，零第三方依赖，四个自研模块：
+
+**① 极简 JSON 解析器**（`JsonParser`）：递归下降，支持 object/array/string/number/bool/null 与 `\uXXXX` 代理对，用来读 `config.json` / `tokenizer.json` / safetensors 头部。
+
+**② SafeTensors 读取**（`SafeTensors`）：
+
+```cpp
+base_ = ::mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);  // 整个文件 mmap
+uint64_t hlen; std::memcpy(&hlen, p, sizeof(hlen));
+J root = JsonParser(header).parse();
+// 按张量名给出 BF16 指针
+const uint16_t *bf16(const std::string &name) const {
+    return reinterpret_cast<const uint16_t*>(base_) + data_start_ + it->second.begin;
+}
+```
+
+> **关键设计**：权重保持 BF16 mmap，GEMV 时逐元素 `bf16_to_f32()` 转 FP32。若整块转 FP32 需 1.9 GB，板子只有 1.9 GB 总内存（可用 ~1.6 GB）会 OOM；mmap 让内核按需调页。
+
+**③ ByteLevel BPE 分词器**（`Tokenizer`）：GPT-2 字节↔Unicode 映射 + Qwen2 正则预切分 + 151387 条 merge rank，硬编码已验证的单轮 chat 模板：
+
+```
+<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\n{输入}<|im_end|>\n<|im_start|>assistant\n
+```
+
+**④ 24 层前向**（`QwenCPU::step`）：
+
+```cpp
+rmsnorm(hidden, b.attn_norm, x);          // 输入归一化
+matvec(b.wq, x, q); add_bias(q, b.qb);    // Q/K/V 投影
+matvec(b.wk, x, k); add_bias(k, b.kb);
+matvec(b.wv, x, v); add_bias(v, b.vb);
+rope(q, heads, pos); rope(k, kv_heads, pos);   // RoPE
+attend(q, kcache, vcache, attn);          // GQA(14/2) + FP32 KV cache
+matvec(b.wo, attn, x); hidden += x;       // o_proj + 残差
+rmsnorm(hidden, b.mlp_norm, xn);
+matvec(b.wg, xn, gate); matvec(b.wu, xn, up);
+act[i] = silu(gate[i]) * up[i];           // SwiGLU
+matvec(b.wd, act, down); hidden += down;  // down_proj + 残差
+```
+
+`matvec` 是最朴素的 GEMV（out×in 双重循环，BF16→FP32，FP32 累加），无 tiling/SIMD/多线程。lm_head 与 embed 共享权重（tie_word_embeddings=true），贪心 argmax。
+
+### 遇到的问题、定位与解决
+
+| 问题 | 定位 | 解决 |
+|---|---|---|
+| 编译错误 `cannot convert const J to long` | `for (long d : shape.arr)` 里元素是 `J` 对象 | 改成 `for (const J &d : ...) tv.shape.push_back(d.as_int())` |
+| PowerShell 执行 `bash script.sh` 报 WSL `execvpe(/bin/bash) failed` | `bash` 被解析到未装好的 WSL | 改用 Git Bash（`C:\Users\ADMIN\.workbuddy\binaries\PortableGit\versions\1.3.0\bin\bash.exe`），或直接用完整路径调用 |
+
+### 效果
+
+- 板端跑通：`"你好，请介绍一下你自己"` → `你好！我是Qwen，由阿里云开发的超大规模语言模型。我叫通义千问，是阿里云推出的一款超大规模语言模型`
+- 分词与 VM 上 HF `AutoTokenizer` 逐 id 一致（"你好"=30 token，长 prompt=33 token，首 token 108386）
+- 与 rkllm FP16 档语义质量相当（字面分叉源于其平滑变换 + FP16 累加，本实现是原始 BF16→FP32）
+- 部署链路打通：WIN → push_to_vm → VM 交叉编译 → scp 取回/直传权重 → BOARD
+
+---
+
+## 阶段 2：gdb 调试环境（观察数据流向）
+
+### 目的
+
+用户要调试程序、检测数据流向，需要知道在哪些地方设断点、看什么变量。
+
+### 实现方法（代码辅助）
+
+- 环境探测：VM 只有原生 gdb（无交叉 gdb/gdbserver），BOARD 自带 `gdb`/`gdbserver` → 走板端直接 gdb
+- 编译 `-O0 -g -static` 的 `qwen_cpu_debug`（3.4 MB，含 debug_info），部署二进制 + 源码到板端 `/userdata/ai-infra/src/cpp/`
+- `scripts/board/debug_qwen_cpu.sh` 预设 10 个断点，按数据流分三层：
+
+| 层次 | 断点行 | 看什么 |
+|---|---:|---|
+| 入口 | 887 / 891 / 900 | `ids.size()`、`ids[24]`、张量数 291、pos |
+| 前向 | 739 / 752 / 765 / 792 / 805 | `hidden[0]`、`q[0..4]`、`x[0]`、最终表示 |
+| 输出 | 809 / 910 | `best_id`、`next` |
+
+### 遇到的问题、定位与解决
+
+| 问题 | 定位 | 解决 |
+|---|---|---|
+| 断点命中但 `ids.size()=0` | 断在 886（赋值语句），`ids` 还没生成 | 断在 887（赋值之后） |
+| gdb 显示 "No such file or directory" | 板端没有源码 | 源码部署到板端对应路径 |
+| `print hidden[0]@5` 报错 | `@` 只能跟内存地址 | 逐元素 `print hidden[0]`、`hidden[1]` |
+
+### 效果
+
+BP887 得 `ids.size()=30`、`ids[24]=108386`、`ids[25]=151645`，与 HF tokenizer 逐 id 一致；BP752 得 `hidden.size()=896`、`hidden[0]=0.00139`，变量可打印。
+
+---
+
+## 阶段 3：NPU 后端接入
+
+### 目的
+
+在纯 CPU 实现上增加 NPU 调度能力，让用户后续能逐步学习 NPU 调度策略。先做**单层验证**（只让 `L0.q` 走 NPU），确认链路通。
+
+### 实现方法（代码辅助）
+
+**调度边界**：所有 `matvec` 调用点走 NPU（7 类投影 × 24 层 + lm_head），RMSNorm / RoPE / attention / softmax / SiLU / KV cache / argmax 留 CPU——与 rkllm 分工一致（NPU 只提供裸 `rknn_matmul`，无这些算子）。
+
+**核心 API 五步**（`rknn_matmul_create → set_io_mem → sync → run → sync`）：
+
+```cpp
+rknn_matmul_info info{};
+info.M = 1; info.K = K; info.N = N;
+info.type = RKNN_FLOAT16_MM_FLOAT16_TO_FLOAT32;   // 类型1：无量化
+rknn_matmul_io_attr io{};
+CHECK(rknn_matmul_create(&ctx, &info, &io));
+a = rknn_create_mem(ctx, io.A.size);   // 激活
+b = rknn_create_mem(ctx, io.B.size);   // 权重
+c = rknn_create_mem(ctx, io.C.size);   // 输出
+rknn_matmul_set_io_mem(ctx, a, &io.A); // B、C 同理
+```
+
+**ABC 语义与 sync 方向**：A=`[M,K]` 激活、B=`[K,N]` 权重、C=`[M,N]` 输出。A/B 由 CPU 写 → `TO_DEVICE`（刷出）；C 由 NPU 写 → `FROM_DEVICE`（失效）。
+
+### 遇到的问题、定位与解决
+
+| 问题 | 定位 | 解决 |
+|---|---|---|
+| 3 处笔误 | 对照头文件 | `rknn_tenser_mem`→`rknn_tensor_mem`、`vir_addr`→`virt_addr`、`TO_HOST`→`FROM_DEVICE` |
+| `gemv` 缺两处 memcpy | 代码审查 | 补 `x→A`（FP32→FP16）、`C→y`（FP32 直接读） |
+| `static matvec` 访问非静态 `npu_` | 编译错误 | 去掉 `static` |
+| `gemv` 参数 3 个 vs 调用 6 个 | 编译错误 `candidate expects 6 arguments, 5 provided` | 补齐签名为 `(name,w,x,y,n,k)` |
+| `CHECK` 未定义 | 编译错误 | 加 `#define CHECK(rc) ...abort()` |
+| `use_npu_` 恒 false | 代码审查 | 改 true，并在首次调用时 upload |
+
+### 效果
+
+编译通过后，单层 `L0.q` 输出与 CPU 版一致（首 token 108386），证明链路可通。
+
+---
+
+## 阶段 4：转置布局修正（解决乱码）
+
+### 目的
+
+全层 NPU 首次运行输出乱码，需定位权重读取问题。
+
+### 遇到的问题
+
+- **现象**：`step 1 -> id 102168`（应为 108386），输出 `集体isl.incyeноural戏olina` 乱码
+- **定位**：首 token 就错 → 第一层数值错 → 权重读取/布局问题（不是解码问题）
+
+### 根因
+
+用了 **INT4 量化的 32×32 分块 + `B_layout=NATIVE`**，但当前是 **FP16 无量化**，两套布局混用。证据来自项目已验证的 `fp16_check.cpp`（板端 1152/1152 one-hot 精确通过）：
+
+```cpp
+info.type = RKNN_FLOAT16_MM_FLOAT16_TO_FLOAT32;
+// 没有设置 B_layout → 默认 NORM
+for (int n = 0; n < 128; ++n)
+    for (int k = 0; k < 896; ++k)
+        matrix[k * 128 + n] = bf16(w[n * 896 + k]);   // [K,N] 转置
+```
+
+### 解决
+
+```cpp
+// 1) 删掉 B_layout 那行
+// info.B_layout = RKNN_MM_LAYOUT_NATIVE;
+
+// 2) 转置函数改为 [K,N]
+static std::vector<__fp16> to_fp16_transposed(const uint16_t *w, int n, int k,
+                                              int col0, int col_step) {
+    std::vector<__fp16> out(size_t(n) * k);
+    for (int row = 0; row < n; ++row)
+        for (int c = 0; c < k; ++c) {
+            uint32_t u = uint32_t(w[size_t(row)*col_step + col0 + c]) << 16;
+            float f; std::memcpy(&f, &u, 4);
+            out[size_t(c)*n + row] = (__fp16)f;   // 转置
+        }
+    return out;
+}
+```
+
+同时修了一个真 bug：切块时原来 `w + done` 对二维权重 `[n,k]` 是错的（每行宽 k），正确做法是 `col0=done, col_step=k`。
+
+### 效果
+
+8 个 token 与 CPU 版**逐 id 完全一致**：`108386, 6313, 104198, 48, 16948, 3837, 67071, 102661`。
+
+---
+
+## 阶段 5：全层 NPU 卡死定位
+
+### 目的
+
+单层验证通过后，放开全部 168 个投影走 NPU，观察是否能全层加速。
+
+### 遇到的问题
+
+- **现象**：跑到 `L14.up init` 卡死；ssh 连不上（`Connection timed out during banner exchange`）
+- **定位**：ssh 都起不来 → 系统级资源耗尽；查 `CmaTotal` 仅 16 MB，但 `rknn_create_mem` 从别的池分到 417 MB
+
+### 内存账
+
+| 项 | 大小 |
+|---|---:|
+| 每层 7 投影权重（q 1.6 + k/v 0.46 + o 1.6 + gate/up/down 26.1） | 29.8 MB |
+| 到 L14 已分配 | 417 MB |
+| 24 层全开 | 716 MB |
+| 加上 943 MB mmap + 417 MB 设备缓冲 | ≈ 1.36 GB，逼近 1.66 GB 可用 |
+
+**结论**：系统内存耗尽（非 16 MB CMA 限制），内核回收内存导致 sshd 都起不来。
+
+### 解决
+
+- 回到单层验证（`name == "L0.q"`）
+- 提出 7-context 轮转方案（按投影类型复用 context，仅 ~30 MB）+ K=4864 切块 → 后续阶段实现
+
+### 效果
+
+明确约束：FP16 全层常驻在这块 2 GB 板子上不可能；必须换入换出或量化。
+
+---
+
+## 阶段 6：计时框架 + 并行版本
+
+### 目的
+
+用户提出「CPU 和 NPU 都不是单核，可以利用」+「加计时看完整工作周期时间是否下降」。直接改代码，实现可对比的多模式版本。
+
+### 实现方法（代码辅助）
+
+**① 计时框架**（`Stats`）：分阶段累计 tokenize / load / prefill / decode / greedy，以及 CPU GEMV 与 NPU 五阶段（convert / upload B / write A / run / read C），末尾 `report()` 打印表。
+
+```cpp
+struct Stopwatch {
+    std::chrono::steady_clock::time_point t0;
+    double elapsed_ms() const { /* steady_clock 差值 */ }
+};
+```
+
+**② 模式开关**：`--mode cpu|npu-one|npu-all` + `--threads N`
+
+- `cpu`：CPU GEMV 按输出行、greedy 按词表行分给 `std::thread`：
+  ```cpp
+  int nt = std::min(threads_, n);
+  std::vector<std::thread> ts;
+  for (int t = 0; t < nt; ++t) {
+      int beg = n*t/nt, end = n*(t+1)/nt;
+      ts.emplace_back(row_range, beg, end);
+  }
+  for (auto &t : ts) t.join();
+  ```
+- `npu-one`：仅 L0.q 走 NPU，权重常驻
+- `npu-all`：7 类投影各建 1 个 context 轮转（~30 MB），`down_proj` 的 K=4864 自动切 4096+768
+
+**③ 缓存逻辑**（原始版本，后有缺陷）：每次 `gemv_once` 都 `to_fp16_transposed(...)` + memcpy（阶段 7 修复）。
+
+### 遇到的问题、定位与解决
+
+| 问题 | 定位 | 解决 |
+|---|---|---|
+| `vector<float> part(size_t(n))` 被解析成函数声明 | 编译错误 `request for member data in part, non-class type` | 改 `part(size_t(n), 0.f)`（花括号/加初值避免 most vexing parse） |
+| `set_mode` 是 private | 编译错误 `private within this context` | 前面加 `public:` |
+| `Ctx` 删拷贝构造导致 map[] 无法默认构造 | 编译错误 `no matching function for Ctx::Ctx()` | 加 `Ctx() = default` |
+
+### 效果（板端实测，prompt=你好, steps=2）
+
+| 模式 | 完整周期 | GEMV |
+|---|---:|---:|
+| CPU 1 线程 | 39.25 s | 33.38 s（85%） |
+| **CPU 8 线程** | **18.75 s** | 14.81 s（79%） |
+| NPU-one（L0.q 常驻） | 27.98 s | CPU 23.89 s + NPU 0.29 s |
+
+**结论**：多核 CPU 几乎减半（最有效）；NPU 单次 GEMV 均 9.5 ms，慢于 CPU 8 线程均 2.75 ms（blocking run + 双向 sync 开销），FP16 换入换出无收益。`npu-all` 卡在 prefill 第 8 token（NPU load 100%、内存充足），判定为 gate/up 的 N=4864 形状触发驱动挂起。
+
+---
+
+## 阶段 7：L0.gate 单独测试 + 缓存修复
+
+### 目的
+
+验证阶段 6 的推断：gate 的 N=4864 是否真的触发 NPU 挂起。
+
+### 实现方法
+
+把 `matvec` 判断从 `name == "L0.q"` 改成 `name == "L0.gate"`，重新编译部署，带 `timeout 120` 运行。
+
+### 遇到的问题
+
+- **好消息**：`exit=0`，完整跑完 → gate 形状本身**不卡死**，阶段 6 的卡死是多个 context 累积/切换问题
+- **坏消息 1**：输出 `id 11`（应为 108386），数值错误
+- **坏消息 2**：TIMING 暴露缓存缺陷：
+
+```
+convert      : 3446.81 ms / 31 calls = 111.2 ms/次   ← 瓶颈
+upload B     :  125.19 ms / 31 calls =   4.0 ms/次
+run          :   28.07 ms / 31 calls =   0.9 ms/次
+read C       :    0.29 ms / 31 calls =   0.01 ms/次
+```
+
+**根因**：重写 `NpuBackend` 时丢了「权重只转一次」的缓存逻辑——每次调 gate 都把 4864×896 的 BF16 权重重新转置（4.36M 元素纯标量循环），99% 的 NPU 时间花在 CPU 转置上。
+
+### 解决（用户自行操作）
+
+给 `Ctx` 加 `weight_uploaded` 标记，`gemv_once` 里只在首次转置+上传：
+
+```cpp
+struct Ctx {
+    bool ready = false;
+    bool weight_uploaded = false;   // 新增
+    void init(int k, int n) {
+        ...
+        K = k; N = n; ready = true;
+        weight_uploaded = false;    // 形状变化时重置
+    }
+};
+
+// gemv_once 内
+if (!(mode == ONE && q.weight_uploaded)) {
+    Stopwatch sw;
+    auto native = to_fp16_transposed(w, n, k, col0, col_step);
+    if (stats) stats->npu_convert_ms += sw.elapsed_ms();
+    sw.reset();
+    std::memcpy(q.b->virt_addr, native.data(), native.size() * sizeof(__fp16));
+    CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+    if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+    if (mode == ONE) q.weight_uploaded = true;
+}
+```
+
+> 只有 `mode == ONE` 才缓存：ONE 模式 key 是 `L0.gate`，全局唯一权重；ALL 模式 key 是 `gate`，24 层共用 context 但权重不同，缓存会全算成第 0 层。
+
+### 预期效果
+
+convert 从 3446 ms 降到 ~110 ms（1 次），NPU 总时间从 3600 ms 降到 ~140 ms；但**数值错误不由此解决**（缓存只管速度），需另查布局/数值。
+
+---
+
+## 版本管理
+
+按项目规范（`docs/workflow.md` §5）做了两个提交并推送到远端：
+
+| 提交 | 内容 |
+|---|---|
+| `295d257` `feat(qwen-cpu)` | 纯 CPU 参考实现 + NPU 调度实验与计时框架（源码 1358 行 + 运行/调试脚本 + 结果 JSON） |
+| `e7925e8` `docs(env)` | 交叉 C++ 编译器口径修正、`VM_CROSS_CXX` 变量、命令台账 |
+
+`git push origin main`：范围 `1e76832..e7925e8`（8 个提交），远端 `git@github.com:OGpig/AI-Infra.git`。
+
+---
+
+## 关键结论与后续
+
+1. **NPU 不是当前瓶颈**：FP16 GEMV 单次 run 仅 0.9~9.5 ms，而 CPU 侧转置/搬运要 111 ms/次。README 的「decode 是带宽墙」在本实验中再次验证。
+2. **多核 CPU 是有效优化**：8 线程让端到端从 39.25 s 降到 18.75 s。
+3. **FP16 全层 NPU 在这块板子上不可行**：716 MB 权重超内存；换入换出每 token 搬 716 MB，无收益。
+4. **真正的路是量化**：INT4 让权重从 716 MB 降到 179 MB，一次常驻、全层走 NPU——这正是项目主线（W4A8 枚举 11）在做的。
+5. **待办**：① 验证缓存修复后的数值（首 token 是否回到 108386）；② 若仍错，对拍 `act[0..4]` 定位 gate 输出问题；③ 实现 INT4 打包 + per-group scale。
