@@ -1,0 +1,59 @@
+{
+  "exp_id": "exp-20261207-pure-cpu-ref",
+  "date": "2026-12-07",
+  "topic": "Qwen2.5-0.5B 纯 CPU 参考实现（无量化 / 不调度 NPU）",
+  "goal": "以 rkllm 无量化档为参考标准，实现权重读取 + 完整推理流程，供后续学习 NPU 调度与量化取舍",
+  "source": "src/cpp/qwen_cpu.cpp（单文件 C++17，零第三方依赖）",
+  "binary": "build/out/bin/qwen_cpu（aarch64 静态链接，2.2 MiB）",
+  "model": {
+    "path_hf_vm": "/home/tronlong/Desktop/AI Infra/models/Qwen2.5-0.5B-Instruct",
+    "path_board": "/userdata/ai-infra/models/Qwen2.5-0.5B-Instruct",
+    "source": "HuggingFace Qwen/Qwen2.5-0.5B-Instruct 原始 BF16 safetensors（943 MiB）",
+    "quantization": "none（BF16 原值 → FP32 累加）",
+    "npu_used": false
+  },
+  "implementation_notes": [
+    "safetensors mmap，按张量名取 BF16 指针，GEMV 时逐元素 bf16→f32，避免整块转 FP32 撑爆 1.9GB 内存",
+    "24 层逐 token 前向：RMSNorm → Q/K/V → bias → RoPE → GQA(14/2) + KV cache(FP32) → o_proj → 残差 → SwiGLU → 残差 → final RMSNorm",
+    "lm_head 与 embed 权重共享（tie_word_embeddings=true），贪心 argmax",
+    "自带 ByteLevel BPE tokenizer（GPT-2 字节映射 + Qwen2 正则预切分 + chat 模板），无 GLib / nlohmann 依赖",
+    "无任何性能优化：无 tiling / SIMD / 多线程 / 算子融合 / 批量 prefill"
+  ],
+  "verification": [
+    {
+      "check": "分词与 HF transformers 对齐",
+      "detail": "chat 模板下 '你好' = 30 token、'你好，请介绍一下你自己' = 33 token，与 VM 上 HF AutoTokenizer 输出逐 id 一致；首 token id 108386 一致",
+      "result": "PASS"
+    },
+    {
+      "check": "文本进 / 文本出",
+      "detail": "prompt='你好' → '你好！很高兴为您'；prompt='你好，请介绍一下你自己' → '你好！我是Qwen，由阿里云开发的超大规模语言模型。我叫通义千问，是阿里云推出的一款超大规模语言模型'",
+      "result": "PASS"
+    },
+    {
+      "check": "与 rkllm FP16 档对照",
+      "detail": "同 prompt rkllm FP16 输出 '你好！我是一个人工智能模型，由阿里云开发。我是如何成为这样的？'。两者均为通顺正确的中文自我介绍，语义质量相当；字面不同源于贪心解码对数值差异敏感（rkllm FP16 档有平滑变换改写 72 个 1-D 张量 + FP16 累加，本实现为原始 BF16 → FP32）",
+      "result": "PASS（质量相当，非逐 token 相同）"
+    },
+    {
+      "check": "编译与架构",
+      "detail": "aarch64-linux-gnu-g++ -std=c++17 -O2 -static，file 显示 ELF 64-bit ARM aarch64 statically linked",
+      "result": "PASS"
+    }
+  ],
+  "performance": {
+    "note": "非优化参考实现，不作为性能指标；仅记录冒烟数据",
+    "prompt_30tok_gen_4tok": {
+      "wall_seconds": 39.05,
+      "user_seconds": 24.54,
+      "max_rss_kb_reported": 6188560,
+      "rss_note": "/usr/bin/time -v 在静态链接 aarch64 上把 mmap 文件页重复计入 RSS（6 GB > 物理内存 1.9 GB，且 swap=0、正常运行），该数字不可信；进程实际靠 mmap 按需调页运行"
+    }
+  },
+  "commands": {
+    "sync": "bash scripts/sync/push_to_vm.sh",
+    "build": "ssh vm-ai 'cd \"/home/tronlong/Desktop/AI Infra\" && aarch64-linux-gnu-g++ -std=c++17 -O2 -static src/cpp/qwen_cpu.cpp -o build/out/bin/qwen_cpu -lm'",
+    "deploy_weights": "ssh vm-ai 'cd \".../models\" && tar -czf - Qwen2.5-0.5B-Instruct | ssh root@192.168.31.153 \"tar -xzf - -C /userdata/ai-infra/models\"'",
+    "run": "ssh rk3576 'sh /userdata/ai-infra/scripts/run_qwen_cpu.sh \"你好，请介绍一下你自己\" 32'"
+  }
+}

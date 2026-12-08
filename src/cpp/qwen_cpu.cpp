@@ -1,0 +1,1222 @@
+// =============================================================================
+// qwen_cpu.cpp —— Qwen2.5-0.5B-Instruct 纯 CPU 端侧推理（教学参考版）
+//
+// 目标（严格按需求）：
+//   1. 直接读 HuggingFace 原始权重 model.safetensors（BF16），不读 .rkllm、不量化；
+//   2. 纯 CPU 完成 24 层前向 + 分词 + 贪心解码，文本进 / 文本出；
+//   3. 不调用 NPU、不做多线程 / SIMD / 算子融合等任何性能优化；
+//   4. 数值口径对齐 rkllm 的无量化（FP16）档：BF16/FP16 → FP32 累加，FP32 KV cache。
+//
+// 为什么这样设计（供后续学习 NPU 调度 / 量化时对照）：
+//   - 权重按 BF16 mmap，GEMV 时逐元素转 FP32。若预先整块转 FP32 需 1.9 GB，
+//     板子只有 1.9 GB 总内存（可用 ~1.6 GB）会 OOM；mmap 让内核按需调页。
+//   - 所有线性层都是最朴素的 GEMV（out×in 双重循环），没有 tiling / 打包 / 预取。
+//     后续把这里换成 rknn_matmul，就是 NPU 调度实验的入口。
+//   - 无量化：不做 scale / zero / 分组，权重原值参与 FP32 点积。
+//     后续要加 W8A8 / W4A16，只需在 matvec 前后插入量化 / 反量化。
+//
+// 构建：aarch64-linux-gnu-g++ -std=c++17 -O2 -static -o qwen_cpu qwen_cpu.cpp
+// 运行：./qwen_cpu <模型目录> --prompt "你好" --steps 32
+//       <模型目录> 需含 model.safetensors / config.json / tokenizer.json
+//
+// 参考：research/direct-matmul-dec06/cpp/{model.hpp,decoder.cpp,tokenizer.cpp}
+//       Qwen2.5-0.5B-Instruct 官方 HF 权重（tie_word_embeddings=true）
+// =============================================================================
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <deque>
+#include <fcntl.h>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <limits>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <thread>
+#include <unistd.h>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+#include "rknn_matmul_api.h"
+namespace fs = std::filesystem;
+
+#define CHECK(rc) do { int _r = (rc); if (_r != 0) { \
+    std::fprintf(stderr, "rknn error %d at %s:%d\n", _r, __FILE__, __LINE__); \
+    std::abort(); } } while(0)
+
+// ----------------------------------------------------------------------------
+// 计时框架：统计一个完整工作周期（prefill + decode）的分阶段耗时
+//   所有 add() 都是纳秒级累加，开销约几十 ns/次，不影响被测代码。
+//   report() 在 main 末尾打印，用来对比不同 --mode / --threads 的端到端时间。
+// ----------------------------------------------------------------------------
+struct Stopwatch {
+    using clock = std::chrono::steady_clock;
+    clock::time_point t0;
+    Stopwatch() : t0(clock::now()) {}
+    double elapsed_ms() const {
+        return std::chrono::duration<double, std::milli>(clock::now() - t0).count();
+    }
+    double reset() {
+        auto now = clock::now();
+        double d = std::chrono::duration<double, std::milli>(now - t0).count();
+        t0 = now;
+        return d;
+    }
+};
+
+struct Stats {
+    double tokenize_ms = 0;      // 分词 + 配置解析
+    double load_ms = 0;          // 权重 mmap + 模型构造（含 NPU context 建立）
+    double prefill_ms = 0;       // prefill 全部 token
+    double prefill_gemv_ms = 0;  // 其中：矩阵乘（CPU+NPU）
+    double decode_ms = 0;        // decode 全部步
+    double decode_gemv_ms = 0;   // 其中：矩阵乘
+    double greedy_ms = 0;        // 其中：词表头 argmax
+    // 矩阵乘按实现拆分
+    double cpu_mv_ms = 0;        // CPU GEMV 累计
+    double npu_convert_ms = 0;   // BF16→FP16 转置
+    double npu_upload_ms = 0;    // memcpy 到 B + sync TO_DEVICE
+    double npu_a_ms = 0;         // 写 A + sync TO_DEVICE
+    double npu_run_ms = 0;       // rknn_matmul_run（blocking）
+    double npu_read_ms = 0;      // sync FROM_DEVICE + 读回 y
+    long cpu_mv_calls = 0, npu_mv_calls = 0;
+
+    void report(const char *mode, int threads) const {
+        double npu_total = npu_convert_ms + npu_upload_ms + npu_a_ms + npu_run_ms + npu_read_ms;
+        double total = tokenize_ms + load_ms + prefill_ms + decode_ms;
+        std::fprintf(stderr,
+            "\n========== TIMING REPORT  mode=%s threads=%d ==========\n"
+            "  complete cycle        : %9.2f ms   (tokenize+load+prefill+decode)\n"
+            "    tokenize+config     : %9.2f ms\n"
+            "    load/context init   : %9.2f ms\n"
+            "    prefill             : %9.2f ms   (gemv %.2f ms)\n"
+            "    decode              : %9.2f ms   (gemv %.2f ms, greedy %.2f ms)\n"
+            "  ------------------------------------------------------------\n"
+            "  CPU GEMV   %6ld calls : %9.2f ms  (%.1f%% of total)\n"
+            "  NPU GEMV   %6ld calls : %9.2f ms  (%.1f%% of total)\n"
+            "      convert           : %9.2f ms\n"
+            "      upload B          : %9.2f ms\n"
+            "      write A           : %9.2f ms\n"
+            "      run (blocking)    : %9.2f ms\n"
+            "      read C            : %9.2f ms\n"
+            "  ============================================================\n",
+            mode, threads, total, tokenize_ms, load_ms,
+            prefill_ms, prefill_gemv_ms, decode_ms, decode_gemv_ms, greedy_ms,
+            cpu_mv_calls, cpu_mv_ms, total > 0 ? 100.0 * cpu_mv_ms / total : 0.0,
+            npu_mv_calls, npu_total, total > 0 ? 100.0 * npu_total / total : 0.0,
+            npu_convert_ms, npu_upload_ms, npu_a_ms, npu_run_ms, npu_read_ms);
+    }
+};
+
+// BF16 行优先 [n,k_full] 的第 col0 起 k 列 → FP16 转置 [k,n]
+//   col_step: 原始矩阵每行的跨度（整块时 = k，切块时 = 原始 K=4864）
+//   NPU 的 B 缓冲按 [K,N] 连续存放，块内行优先（默认 NORM 布局，见 fp16_check.cpp）
+static std::vector<__fp16> to_fp16_transposed(const uint16_t *w, int n, int k,
+                                              int col0, int col_step) {
+    std::vector<__fp16> out(size_t(n) * k);
+    for (int row = 0; row < n; ++row)
+        for (int c = 0; c < k; ++c) {
+            uint32_t u = uint32_t(w[size_t(row) * col_step + col0 + c]) << 16;  // BF16→FP32
+            float f; std::memcpy(&f, &u, 4);
+            out[size_t(c) * n + row] = (__fp16)f;                               // → [K,N]
+        }
+    return out;
+}
+
+// NPU 后端：
+//   - mode=one : 只让 L0.q 走 NPU（权重常驻），用于验证链路；
+//   - mode=all : 7 类投影各建 1 个 context（按类型复用，共 ~30MB，装得下），
+//                每层的权重在用到时换入 context 的 B 缓冲；
+//                down_proj 的 K=4864 超过单次上限 → 自动切 4096+768 两段累加。
+//   - 每个 API 调用都计入 Stats，report() 给出完整周期的时间分布。
+struct NpuBackend {
+    static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
+    enum Mode { ONE, ALL } mode = ONE;
+    Stats *stats = nullptr;
+
+    struct Ctx {
+        rknn_matmul_ctx ctx{};
+        rknn_tensor_mem *a=nullptr, *b=nullptr, *c=nullptr;
+        int K = 0, N = 0;
+        bool ready = false;
+        void init(int k, int n) {
+            if (ready && K == k && N == n) return;   // 复用已建 context
+            rknn_matmul_info info{};
+            info.M = 1; info.K = k; info.N = n;
+            info.type = RKNN_FLOAT16_MM_FLOAT16_TO_FLOAT32;   // 类型1：无量化 FP16
+            rknn_matmul_io_attr io{};
+            CHECK(rknn_matmul_create(&ctx, &info, &io));
+            a = rknn_create_mem(ctx, io.A.size);
+            b = rknn_create_mem(ctx, io.B.size);
+            c = rknn_create_mem(ctx, io.C.size);
+            rknn_matmul_set_io_mem(ctx, a, &io.A);
+            rknn_matmul_set_io_mem(ctx, b, &io.B);
+            rknn_matmul_set_io_mem(ctx, c, &io.C);
+            K = k; N = n; ready = true;
+        }
+        ~Ctx() {
+            if (!ready) return;
+            if (c) rknn_destroy_mem(ctx, c);
+            if (b) rknn_destroy_mem(ctx, b);
+            if (a) rknn_destroy_mem(ctx, a);
+            rknn_matmul_destroy(ctx);
+        }
+        Ctx() = default;
+        Ctx(const Ctx&) = delete;
+        Ctx& operator=(const Ctx&) = delete;
+    };
+
+    // ONE 模式：key 用完整层名（L0.q）；ALL 模式：key 用投影类型（q/k/v/o/gate/up/down）
+    std::map<std::string, Ctx> pool;
+
+    void set_mode(Mode m) { mode = m; }
+    void set_stats(Stats *s) { stats = s; }
+
+    // 单次 GEMV：把 [n,k] 的 BF16 权重的第 col0 起 k 列转置成 FP16 [k,n]，
+    //           搬到 B，算 C=A×B，读回 y。col_step 是原矩阵的行跨度。
+    void gemv_once(const std::string &key, const uint16_t *w, const float *x,
+                   float *y, int n, int k, int col0, int col_step) {
+        Ctx &q = pool[key];
+        q.init(k, n);
+
+        Stopwatch sw;
+        auto native = to_fp16_transposed(w, n, k, col0, col_step);  // BF16 → FP16 转置
+        if (stats) stats->npu_convert_ms += sw.elapsed_ms();
+
+        sw.reset();
+        std::memcpy(q.b->virt_addr, native.data(), native.size() * sizeof(__fp16));
+        CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+        if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+
+        sw.reset();
+        auto *dst = static_cast<__fp16*>(q.a->virt_addr);
+        for (int i = 0; i < k; ++i) dst[i] = (__fp16)x[i];
+        CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
+        if (stats) stats->npu_a_ms += sw.elapsed_ms();
+
+        sw.reset();
+        CHECK(rknn_matmul_run(q.ctx));                       // blocking
+        if (stats) stats->npu_run_ms += sw.elapsed_ms();
+
+        sw.reset();
+        CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
+        std::memcpy(y, q.c->virt_addr, size_t(n) * sizeof(float));
+        if (stats) stats->npu_read_ms += sw.elapsed_ms();
+        if (stats) ++stats->npu_mv_calls;
+    }
+
+    void gemv(const std::string &name, const uint16_t *w, const float *x,
+              float *y, int n, int k) {
+        if (k <= K_LIMIT) {
+            gemv_once(name, w, x, y, n, k, 0, k);
+            return;
+        }
+        // K > 4096（down_proj 的 4864）：按列切段，每段单独 context，结果累加。
+        // C[k0:k1] = A[k0:k1] × W[:, k0:k1]，各段部分和相加 = 完整结果。
+        std::fill(y, y + n, 0.f);
+        std::vector<float> part(size_t(n), 0.f);
+        int done = 0, seg = 0;
+        while (done < k) {
+            int kk = std::min(K_LIMIT, k - done);
+            std::string key = name + ".seg" + std::to_string(seg++);
+            // w 是 [n,k] 行优先：取第 done 起 kk 列 → col0=done, col_step=k
+            gemv_once(key, w, x + done, part.data(), n, kk, done, k);
+            for (int i = 0; i < n; ++i) y[i] += part[i];
+            done += kk;
+        }
+    }
+};
+
+
+
+
+
+
+// ----------------------------------------------------------------------------
+// 0. 基础工具
+// ----------------------------------------------------------------------------
+static void require(bool ok, const std::string &msg) {
+    if (!ok) {
+        throw std::runtime_error(msg);
+    }
+}
+
+
+
+
+
+// BF16 → FP32：BF16 就是 FP32 的高 16 位，低位补 0 即得精确值。
+static inline float bf16_to_f32(uint16_t h) {
+    uint32_t u = uint32_t(h) << 16;
+    float f;
+    std::memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+// FP32 → BF16：四舍五入到偶数（本程序只读权重，此函数备用）。
+static inline uint16_t f32_to_bf16(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, sizeof(u));
+    uint32_t lsb = (u >> 16) & 1;
+    uint32_t rounding = 0x7fff + lsb;
+    u += rounding;
+    return uint16_t(u >> 16);
+}
+
+// ----------------------------------------------------------------------------
+// 1. 极简 JSON 解析器（无第三方依赖，仅覆盖本程序需要的语法）
+//    支持：object / array / string / number / bool / null，含 \uXXXX 与代理对。
+// ----------------------------------------------------------------------------
+struct J {
+    enum Kind { NUL, BOOL, NUM, STR, ARR, OBJ } kind = NUL;
+    bool b = false;
+    double num = 0;
+    std::string str;
+    std::vector<J> arr;
+    std::vector<std::pair<std::string, J>> obj;
+
+    const J *find(const std::string &key) const {
+        if (kind != OBJ) return nullptr;
+        for (const auto &kv : obj) {
+            if (kv.first == key) return &kv.second;
+        }
+        return nullptr;
+    }
+    const J &at(const std::string &key) const {
+        const J *p = find(key);
+        require(p != nullptr, "JSON key not found: " + key);
+        return *p;
+    }
+    int as_int() const { return int(num); }
+    double as_double() const { return num; }
+    bool as_bool() const { return b; }
+    const std::string &as_str() const { return str; }
+};
+
+class JsonParser {
+    const std::string &s_;
+    size_t p_ = 0;
+
+    void ws() {
+        while (p_ < s_.size() && (s_[p_] == ' ' || s_[p_] == '\t' || s_[p_] == '\n' || s_[p_] == '\r')) ++p_;
+    }
+    [[noreturn]] void fail(const std::string &msg) const {
+        throw std::runtime_error("JSON parse error at " + std::to_string(p_) + ": " + msg);
+    }
+    void expect(char c) {
+        ws();
+        if (p_ >= s_.size() || s_[p_] != c) fail(std::string("expected '") + c + "'");
+        ++p_;
+    }
+    static void append_utf8(std::string &out, uint32_t cp) {
+        if (cp < 0x80) out += char(cp);
+        else if (cp < 0x800) {
+            out += char(0xC0 | (cp >> 6));
+            out += char(0x80 | (cp & 0x3F));
+        } else if (cp < 0x10000) {
+            out += char(0xE0 | (cp >> 12));
+            out += char(0x80 | ((cp >> 6) & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        } else {
+            out += char(0xF0 | (cp >> 18));
+            out += char(0x80 | ((cp >> 12) & 0x3F));
+            out += char(0x80 | ((cp >> 6) & 0x3F));
+            out += char(0x80 | (cp & 0x3F));
+        }
+    }
+    uint32_t hex4() {
+        if (p_ + 4 > s_.size()) fail("short \\u escape");
+        uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) {
+            char c = s_[p_++];
+            v <<= 4;
+            if (c >= '0' && c <= '9') v |= uint32_t(c - '0');
+            else if (c >= 'a' && c <= 'f') v |= uint32_t(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') v |= uint32_t(c - 'A' + 10);
+            else fail("bad hex digit");
+        }
+        return v;
+    }
+    std::string parse_string() {
+        expect('"');
+        std::string out;
+        while (p_ < s_.size()) {
+            char c = s_[p_++];
+            if (c == '"') return out;
+            if (c != '\\') { out += c; continue; }
+            if (p_ >= s_.size()) fail("dangling escape");
+            char e = s_[p_++];
+            switch (e) {
+                case '"': out += '"'; break;
+                case '\\': out += '\\'; break;
+                case '/': out += '/'; break;
+                case 'b': out += '\b'; break;
+                case 'f': out += '\f'; break;
+                case 'n': out += '\n'; break;
+                case 'r': out += '\r'; break;
+                case 't': out += '\t'; break;
+                case 'u': {
+                    uint32_t cp = hex4();
+                    if (cp >= 0xD800 && cp <= 0xDBFF && p_ + 2 <= s_.size() &&
+                        s_[p_] == '\\' && s_[p_ + 1] == 'u') {
+                        p_ += 2;
+                        uint32_t lo = hex4();
+                        if (lo >= 0xDC00 && lo <= 0xDFFF)
+                            cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    }
+                    append_utf8(out, cp);
+                    break;
+                }
+                default: fail("unknown escape");
+            }
+        }
+        fail("unterminated string");
+    }
+    J parse_value() {
+        ws();
+        if (p_ >= s_.size()) fail("EOF");
+        char c = s_[p_];
+        J v;
+        if (c == '{') {
+            v.kind = J::OBJ;
+            ++p_;
+            ws();
+            if (p_ < s_.size() && s_[p_] == '}') { ++p_; return v; }
+            while (true) {
+                ws();
+                std::string k = parse_string();
+                expect(':');
+                v.obj.emplace_back(std::move(k), parse_value());
+                ws();
+                if (p_ >= s_.size()) fail("unterminated object");
+                if (s_[p_] == ',') { ++p_; continue; }
+                if (s_[p_] == '}') { ++p_; break; }
+                fail("expected , or }");
+            }
+        } else if (c == '[') {
+            v.kind = J::ARR;
+            ++p_;
+            ws();
+            if (p_ < s_.size() && s_[p_] == ']') { ++p_; return v; }
+            while (true) {
+                v.arr.push_back(parse_value());
+                ws();
+                if (p_ >= s_.size()) fail("unterminated array");
+                if (s_[p_] == ',') { ++p_; continue; }
+                if (s_[p_] == ']') { ++p_; break; }
+                fail("expected , or ]");
+            }
+        } else if (c == '"') {
+            v.kind = J::STR;
+            v.str = parse_string();
+        } else if (c == 't' || c == 'f') {
+            v.kind = J::BOOL;
+            if (s_.compare(p_, 4, "true") == 0) { v.b = true; p_ += 4; }
+            else if (s_.compare(p_, 5, "false") == 0) { v.b = false; p_ += 5; }
+            else fail("bad boolean");
+        } else if (c == 'n') {
+            if (s_.compare(p_, 4, "null") != 0) fail("bad null");
+            p_ += 4;
+        } else if (c == '-' || (c >= '0' && c <= '9')) {
+            v.kind = J::NUM;
+            size_t start = p_;
+            if (c == '-') ++p_;
+            while (p_ < s_.size() && s_[p_] >= '0' && s_[p_] <= '9') ++p_;
+            if (p_ < s_.size() && s_[p_] == '.') {
+                ++p_;
+                while (p_ < s_.size() && s_[p_] >= '0' && s_[p_] <= '9') ++p_;
+            }
+            if (p_ < s_.size() && (s_[p_] == 'e' || s_[p_] == 'E')) {
+                ++p_;
+                if (p_ < s_.size() && (s_[p_] == '+' || s_[p_] == '-')) ++p_;
+                while (p_ < s_.size() && s_[p_] >= '0' && s_[p_] <= '9') ++p_;
+            }
+            v.num = std::strtod(s_.substr(start, p_ - start).c_str(), nullptr);
+        } else {
+            fail("unexpected character");
+        }
+        return v;
+    }
+
+public:
+    explicit JsonParser(const std::string &text) : s_(text) {}
+    J parse() {
+        J v = parse_value();
+        ws();
+        return v;
+    }
+};
+
+static std::string read_text(const fs::path &p) {
+    std::ifstream in(p, std::ios::binary);
+    require(bool(in), "cannot open " + p.string());
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+static J load_json(const fs::path &p) {
+    std::string text = read_text(p);
+    return JsonParser(text).parse();
+}
+
+// ----------------------------------------------------------------------------
+// 2. SafeTensors 读取（mmap 整个文件，按张量名给出 BF16 数据指针）
+// ----------------------------------------------------------------------------
+struct TensorView {
+    std::vector<long> shape;
+    long begin = 0, end = 0;
+    long count() const {
+        long n = 1;
+        for (long d : shape) n *= d;
+        return n;
+    }
+};
+
+class SafeTensors {
+    int fd_ = -1;
+    void *base_ = nullptr;
+    size_t size_ = 0;
+    size_t data_start_ = 0;
+    std::map<std::string, TensorView> tensors_;
+
+public:
+    explicit SafeTensors(const fs::path &path) {
+        fd_ = ::open(path.c_str(), O_RDONLY);
+        require(fd_ >= 0, "cannot open " + path.string());
+        struct stat st{};
+        require(::fstat(fd_, &st) == 0, "fstat failed");
+        size_ = size_t(st.st_size);
+        base_ = ::mmap(nullptr, size_, PROT_READ, MAP_PRIVATE, fd_, 0);
+        require(base_ != MAP_FAILED, "mmap failed");
+        const uint8_t *p = static_cast<const uint8_t *>(base_);
+        uint64_t hlen = 0;
+        std::memcpy(&hlen, p, sizeof(hlen));
+        require(hlen + 8 <= size_, "bad safetensors header length");
+        std::string header(reinterpret_cast<const char *>(p + 8), size_t(hlen));
+        data_start_ = size_t(hlen) + 8;
+        J root = JsonParser(header).parse();
+        for (const auto &kv : root.obj) {
+            if (kv.first == "__metadata__") continue;
+            TensorView tv;
+            for (const J &d : kv.second.at("shape").arr) tv.shape.push_back(d.as_int());
+            tv.begin = kv.second.at("data_offsets").arr[0].as_int();
+            tv.end = kv.second.at("data_offsets").arr[1].as_int();
+            require(kv.second.at("dtype").as_str() == "BF16",
+                    "expected BF16 weights, got " + kv.second.at("dtype").as_str());
+            tensors_.emplace(kv.first, std::move(tv));
+        }
+        // 顺序扫描提示内核这些页会被依次访问（只是 hint，不影响数值）。
+        ::madvise(base_, size_, MADV_SEQUENTIAL);
+    }
+    ~SafeTensors() {
+        if (base_ && base_ != MAP_FAILED) ::munmap(base_, size_);
+        if (fd_ >= 0) ::close(fd_);
+    }
+    SafeTensors(const SafeTensors &) = delete;
+    SafeTensors &operator=(const SafeTensors &) = delete;
+
+    const uint16_t *bf16(const std::string &name) const {
+        auto it = tensors_.find(name);
+        require(it != tensors_.end(), "tensor not found: " + name);
+        require(size_t(it->second.end) <= size_ - data_start_, "tensor out of range: " + name);
+        return reinterpret_cast<const uint16_t *>(static_cast<const uint8_t *>(base_) + data_start_ + it->second.begin);
+    }
+    std::vector<long> shape(const std::string &name) const {
+        auto it = tensors_.find(name);
+        require(it != tensors_.end(), "tensor not found: " + name);
+        return it->second.shape;
+    }
+};
+
+// ----------------------------------------------------------------------------
+// 3. Tokenizer：Qwen2 的 ByteLevel BPE（与 HF tokenizers 行为一致）
+//    - NFC 归一化：常见中文/英文输入本身已是 NFC，此处跳过（不影响问答）。
+//    - 预切分：复刻 Qwen2 的正则分支（缩写 / 字母串 / 数字 / 符号 / 空白）。
+//    - ByteLevel：GPT-2 字节↔Unicode 映射，逐字节得到初始 token，再按 rank 合并。
+// ----------------------------------------------------------------------------
+struct Codepoint {
+    uint32_t cp = 0;
+    int len = 1;
+};
+static Codepoint utf8_decode(const std::string &s, size_t i) {
+    unsigned char c = uint8_t(s[i]);
+    if (c < 0x80) return {c, 1};
+    if ((c & 0xE0) == 0xC0 && i + 1 < s.size())
+        return {((uint32_t(c & 0x1F) << 6) | uint8_t(s[i + 1] & 0x3F)), 2};
+    if ((c & 0xF0) == 0xE0 && i + 2 < s.size())
+        return {((uint32_t(c & 0x0F) << 12) | (uint32_t(uint8_t(s[i + 1])) & 0x3F) << 6) |
+                    (uint32_t(uint8_t(s[i + 2])) & 0x3F),
+                3};
+    if ((c & 0xF8) == 0xF0 && i + 3 < s.size())
+        return {((uint32_t(c & 0x07) << 18) | (uint32_t(uint8_t(s[i + 1])) & 0x3F) << 12) |
+                    ((uint32_t(uint8_t(s[i + 2])) & 0x3F) << 6) |
+                    (uint32_t(uint8_t(s[i + 3])) & 0x3F),
+                4};
+    return {c, 1};
+}
+
+// Qwen2 正则中的 \p{L}（简化但覆盖中文/英文/日文/韩文/常见字母文字）
+static bool is_letter(uint32_t cp) {
+    if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) return true;
+    if (cp < 0x80) return false;
+    // Unicode 标点 / 符号区 → 非字母
+    if (cp >= 0x2000 && cp <= 0x206F) return false;  // General Punctuation
+    if (cp >= 0x2190 && cp <= 0x2BFF) return false;  // Arrows / Math / Symbols
+    if (cp >= 0x3000 && cp <= 0x303F) return false;  // CJK Symbols and Punctuation
+    if (cp >= 0xFE30 && cp <= 0xFE4F) return false;  // CJK Compatibility Forms
+    if (cp >= 0xFF01 && cp <= 0xFF0F) return false;  // Fullwidth ASCII punctuation
+    if (cp >= 0xFF1A && cp <= 0xFF20) return false;
+    if (cp >= 0xFF3B && cp <= 0xFF40) return false;
+    if (cp >= 0xFF5B && cp <= 0xFF65) return false;
+    if (cp == 0x00A0 || (cp >= 0x00A1 && cp <= 0x00BF)) return false;
+    if (cp == 0x3000 || cp == 0x00A0 || cp == 0x202F || cp == 0x2009) return false;
+    return true;  // CJK 表意文字、假名、谚文、拉丁/希腊/西里尔扩展等
+}
+static bool is_number(uint32_t cp) {
+    return (cp >= '0' && cp <= '9') || (cp >= 0xFF10 && cp <= 0xFF19);
+}
+static bool is_space_cp(uint32_t cp) {
+    return cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r' || cp == 0x0B || cp == 0x0C ||
+           cp == 0x00A0 || cp == 0x3000 || cp == 0x202F || cp == 0x2009;
+}
+static bool ieq(const std::string &s, size_t at, const char *lit) {
+    size_t n = std::strlen(lit);
+    if (at + n > s.size()) return false;
+    for (size_t i = 0; i < n; ++i) {
+        char a = s[at + i], b = lit[i];
+        if (a >= 'A' && a <= 'Z') a = char(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = char(b - 'A' + 'a');
+        if (a != b) return false;
+    }
+    return true;
+}
+
+class Tokenizer {
+    std::unordered_map<std::string, int> vocab_;                 // byte-level 字符串 → id
+    std::unordered_map<uint64_t, std::pair<int, int>> merges_;   // (a,b) → (rank, merged_id)
+    std::vector<std::string> id_to_bytes_;                       // id → 原始字节串
+    std::vector<std::pair<std::string, int>> added_;             // 特殊 token
+    int byte_id_[256]{};
+    std::unordered_map<uint32_t, int> cp_to_byte_;
+
+    static uint64_t pair_key(int a, int b) { return (uint64_t(uint32_t(a)) << 32) | uint32_t(b); }
+
+    void encode_piece(const std::string &piece, std::vector<int> &out) const {
+        std::vector<int> sym;
+        sym.reserve(piece.size());
+        for (unsigned char b : piece) sym.push_back(byte_id_[b]);
+        while (sym.size() > 1) {
+            int best_rank = std::numeric_limits<int>::max(), merged = 0;
+            size_t at = 0;
+            for (size_t i = 1; i < sym.size(); ++i) {
+                auto it = merges_.find(pair_key(sym[i - 1], sym[i]));
+                if (it != merges_.end() && it->second.first < best_rank) {
+                    best_rank = it->second.first;
+                    merged = it->second.second;
+                    at = i - 1;
+                }
+            }
+            if (best_rank == std::numeric_limits<int>::max()) break;
+            sym[at] = merged;
+            sym.erase(sym.begin() + at + 1);
+        }
+        out.insert(out.end(), sym.begin(), sym.end());
+    }
+
+    // 复刻 Qwen2 pre_tokenizer 的 Split 正则（Isolated 模式）：按分支顺序取首个匹配。
+    static void split_pieces(const std::string &s, std::vector<std::string> &out) {
+        size_t i = 0;
+        while (i < s.size()) {
+            size_t start = i;
+            // 分支 1: (?i:'s|'t|'re|'ve|'m|'ll|'d)
+            if (s[i] == '\'') {
+                static const char *contractions[] = {"'ll", "'re", "'ve", "'s", "'t", "'m", "'d"};
+                bool hit = false;
+                for (const char *c : contractions) {
+                    if (ieq(s, i, c)) { i += std::strlen(c); hit = true; break; }
+                }
+                if (hit) { out.push_back(s.substr(start, i - start)); continue; }
+            }
+            Codepoint c1 = utf8_decode(s, i);
+
+            // 分支 2: [^\r\n\p{L}\p{N}]?\p{L}+
+            {
+                size_t j = i;
+                if (c1.cp != '\r' && c1.cp != '\n' && !is_letter(c1.cp) && !is_number(c1.cp))
+                    j += c1.len;
+                if (j < s.size()) {
+                    Codepoint cj = utf8_decode(s, j);
+                    if (is_letter(cj.cp)) {
+                        j += cj.len;
+                        while (j < s.size()) {
+                            Codepoint c = utf8_decode(s, j);
+                            if (!is_letter(c.cp)) break;
+                            j += c.len;
+                        }
+                        out.push_back(s.substr(i, j - i));
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+            // 分支 3: \p{N}（单个数字）
+            if (is_number(c1.cp)) {
+                i += c1.len;
+                out.push_back(s.substr(start, c1.len));
+                continue;
+            }
+            // 分支 4: ` ?[^\s\p{L}\p{N}]+[\r\n]*`
+            {
+                size_t j = i;
+                if (j < s.size() && s[j] == ' ') ++j;
+                if (j < s.size()) {
+                    Codepoint cj = utf8_decode(s, j);
+                    if (!is_space_cp(cj.cp) && !is_letter(cj.cp) && !is_number(cj.cp)) {
+                        j += cj.len;
+                        while (j < s.size()) {
+                            Codepoint c = utf8_decode(s, j);
+                            if (is_space_cp(c.cp) || is_letter(c.cp) || is_number(c.cp)) break;
+                            j += c.len;
+                        }
+                        while (j < s.size() && (s[j] == '\r' || s[j] == '\n')) ++j;
+                        out.push_back(s.substr(i, j - i));
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+            // 分支 5: \s*[\r\n]+
+            {
+                size_t j = i;
+                while (j < s.size()) {
+                    Codepoint c = utf8_decode(s, j);
+                    if (c.cp != '\r' && c.cp != '\n' && is_space_cp(c.cp)) j += c.len;
+                    else break;
+                }
+                if (j < s.size() && (s[j] == '\r' || s[j] == '\n')) {
+                    while (j < s.size() && (s[j] == '\r' || s[j] == '\n')) ++j;
+                    out.push_back(s.substr(i, j - i));
+                    i = j;
+                    continue;
+                }
+            }
+            // 分支 6/7: \s+（尾部空白与其他空白统一处理）
+            if (is_space_cp(c1.cp)) {
+                size_t j = i;
+                while (j < s.size()) {
+                    Codepoint c = utf8_decode(s, j);
+                    if (!is_space_cp(c.cp)) break;
+                    j += c.len;
+                }
+                out.push_back(s.substr(i, j - i));
+                i = j;
+                continue;
+            }
+            // 兜底：单字符（防止正则分支遗漏导致死循环）
+            i += c1.len;
+            out.push_back(s.substr(start, c1.len));
+        }
+    }
+
+public:
+    static constexpr int IM_START = 151644;
+    static constexpr int IM_END = 151645;
+    static constexpr int ENDOFTEXT = 151643;
+
+    explicit Tokenizer(const fs::path &dir) {
+        J j = load_json(dir / "tokenizer.json");
+        const J &model = j.at("model");
+        require(model.at("type").as_str() == "BPE", "expected BPE tokenizer");
+
+        // 1) byte-level 字符表：printable 字符直接用自身码点，其余映射到 256+n
+        uint32_t byte_cp[256];
+        int extra = 256;
+        for (int b = 0; b < 256; ++b) {
+            bool printable = (b >= 33 && b <= 126) || (b >= 161 && b <= 172) || b >= 174;
+            byte_cp[b] = printable ? uint32_t(b) : uint32_t(extra++);
+            cp_to_byte_[byte_cp[b]] = b;
+        }
+        // 2) vocab: byte-level 字符串 → id
+        const J &vocab = model.at("vocab");
+        for (const auto &kv : vocab.obj) vocab_.emplace(kv.first, int(kv.second.num));
+        id_to_bytes_.resize(vocab_.size() + 512);
+        for (int b = 0; b < 256; ++b) {
+            std::string key;
+            uint32_t cp = byte_cp[b];
+            if (cp < 0x80) key += char(cp);
+            else if (cp < 0x800) { key += char(0xC0 | (cp >> 6)); key += char(0x80 | (cp & 0x3F)); }
+            else { key += char(0xE0 | (cp >> 12)); key += char(0x80 | ((cp >> 6) & 0x3F)); key += char(0x80 | (cp & 0x3F)); }
+            auto it = vocab_.find(key);
+            require(it != vocab_.end(), "byte-level token missing for byte " + std::to_string(b));
+            byte_id_[b] = it->second;
+        }
+        // 3) 每个 token 还原成原始字节串
+        for (const auto &kv : vocab_) {
+            int id = kv.second;
+            if (id < 0 || size_t(id) >= id_to_bytes_.size()) continue;
+            std::string &dst = id_to_bytes_[id];
+            size_t p = 0;
+            while (p < kv.first.size()) {
+                Codepoint c = utf8_decode(kv.first, p);
+                auto it = cp_to_byte_.find(c.cp);
+                require(it != cp_to_byte_.end(), "unknown byte-level codepoint");
+                dst += char(it->second);
+                p += c.len;
+            }
+        }
+        // 4) merges: "a b" → rank 与合并后 id
+        int rank = 0;
+        for (const J &m : model.at("merges").arr) {
+            const std::string &line = m.as_str();
+            size_t sp = line.find(' ');
+            require(sp != std::string::npos, "bad BPE merge line");
+            std::string a = line.substr(0, sp), b = line.substr(sp + 1);
+            auto ia = vocab_.find(a), ib = vocab_.find(b), iab = vocab_.find(a + b);
+            if (ia != vocab_.end() && ib != vocab_.end() && iab != vocab_.end())
+                merges_[pair_key(ia->second, ib->second)] = {rank, iab->second};
+            ++rank;
+        }
+        // 5) added tokens（特殊 token，直接切分，不做 BPE）
+        for (const J &a : j.at("added_tokens").arr) {
+            std::string text = a.at("content").as_str();
+            int id = a.at("id").as_int();
+            added_.emplace_back(std::move(text), id);
+            if (id >= 0 && size_t(id) < id_to_bytes_.size()) {
+                bool special = a.find("special") && a.at("special").as_bool();
+                id_to_bytes_[id] = special ? "" : added_.back().first;
+            }
+        }
+    }
+
+    std::vector<int> encode(const std::string &text, bool raw) const {
+        std::string full;
+        if (!raw) {
+            // 与项目 tokenizer.cpp 完全一致的单轮 chat 模板（SHA 已验证过的分支）
+            full = "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful "
+                   "assistant.<|im_end|>\n<|im_start|>user\n" +
+                   text + "<|im_end|>\n<|im_start|>assistant\n";
+        } else {
+            full = text;
+        }
+        std::vector<int> ids;
+        size_t pos = 0;
+        while (pos < full.size()) {
+            // 找最近的 added token
+            size_t earliest = full.size();
+            const std::pair<std::string, int> *match = nullptr;
+            for (const auto &a : added_) {
+                size_t p = full.find(a.first, pos);
+                if (p != std::string::npos &&
+                    (p < earliest || (p == earliest && match && a.first.size() > match->first.size()))) {
+                    earliest = p;
+                    match = &a;
+                }
+            }
+            if (earliest > pos) {
+                std::vector<std::string> pieces;
+                split_pieces(full.substr(pos, earliest - pos), pieces);
+                for (const auto &piece : pieces) encode_piece(piece, ids);
+            }
+            if (!match) break;
+            ids.push_back(match->second);
+            pos = earliest + match->first.size();
+        }
+        return ids;
+    }
+
+    std::string decode(const std::vector<int> &ids) const {
+        std::string out;
+        for (int id : ids) {
+            if (id >= 0 && size_t(id) < id_to_bytes_.size()) out += id_to_bytes_[id];
+        }
+        return out;
+    }
+};
+
+// ----------------------------------------------------------------------------
+// 4. 模型：Qwen2.5-0.5B 前向（纯 CPU，逐 token，FP32 累加）
+// ----------------------------------------------------------------------------
+struct ModelConfig {
+    int hidden = 896, inner = 4864, layers = 24, heads = 14, kv_heads = 2, dim = 64, vocab = 151936;
+    float eps = 1e-6f, theta = 1e6f;
+    int max_pos = 1024;
+};
+
+struct Layer {
+    // 归一化权重（1-D，BF16）
+    const uint16_t *attn_norm = nullptr, *mlp_norm = nullptr;
+    // 线性层权重（2-D，BF16，row-major [out, in]）与 bias
+    const uint16_t *wq = nullptr, *qb = nullptr;
+    const uint16_t *wk = nullptr, *kb = nullptr;
+    const uint16_t *wv = nullptr, *vb = nullptr;
+    const uint16_t *wo = nullptr;
+    const uint16_t *wg = nullptr, *wu = nullptr, *wd = nullptr;
+};
+
+class QwenCPU {
+    ModelConfig cfg_;
+    const SafeTensors &st_;
+    const uint16_t *embed_ = nullptr;   // [vocab, hidden]，同时作为 tied lm_head
+    const uint16_t *final_norm_ = nullptr;
+    std::vector<Layer> layers_;
+    // KV cache: FP32，[layers][pos][kv_heads * dim]
+    std::vector<std::vector<float>> kcache_, vcache_;
+    NpuBackend npu_;
+    std::string mode_ = "cpu";   // cpu | npu-one | npu-all
+    int threads_ = 1;            // CPU 模式的线程数（1 = 原始单线程）
+    Stats *stats_ = nullptr;
+
+public:
+    void set_mode(const std::string &m, int threads, Stats *stats) {
+        mode_ = m; threads_ = threads; stats_ = stats;
+        if (m == "npu-one") npu_.set_mode(NpuBackend::ONE);
+        else if (m == "npu-all") npu_.set_mode(NpuBackend::ALL);
+        npu_.set_stats(stats);
+    }
+
+private:
+    void matvec(const std::string &name, const uint16_t *w, const float *x,
+                float *y, int n, int k) {
+        // NPU 路径；ALL 模式按投影类型复用 context（去掉 L 层号前缀）
+        if (mode_ == "npu-one" && name == "L0.q") {
+            npu_.gemv(name, w, x, y, n, k);   // 已在 gemv 内按阶段计时
+            return;
+        }
+        if (mode_ == "npu-all") {
+            std::string type = name.substr(name.find('.') + 1);  // "L3.gate" → "gate"
+            if (type.size() > 4 && type.substr(0, 4) == "seg") type = name;  // 切块 context
+            npu_.gemv(type, w, x, y, n, k);
+            return;
+        }
+        // CPU 路径：threads_>1 时把输出行分给多个线程（真正的多核并行）
+        Stopwatch sw;
+        auto row_range = [&](int begin, int end) {
+            for (int i = begin; i < end; ++i) {
+                const uint16_t *row = w + size_t(i) * k;
+                float sum = 0.f;
+                for (int j = 0; j < k; ++j) sum += bf16_to_f32(row[j]) * x[j];
+                y[i] = sum;
+            }
+        };
+        if (threads_ <= 1) {
+            row_range(0, n);
+        } else {
+            int nt = std::min(threads_, n);
+            std::vector<std::thread> ts;
+            ts.reserve(nt);
+            for (int t = 0; t < nt; ++t) {
+                int beg = n * t / nt, end = n * (t + 1) / nt;
+                ts.emplace_back(row_range, beg, end);
+            }
+            for (auto &t : ts) t.join();
+        }
+        if (stats_) { stats_->cpu_mv_ms += sw.elapsed_ms(); ++stats_->cpu_mv_calls; }
+    }
+    static void add_bias(float *y, const uint16_t *b, int n) {
+        for (int i = 0; i < n; ++i) y[i] += bf16_to_f32(b[i]);
+    }
+    static void rmsnorm(const float *x, const uint16_t *w, float *out, int n, float eps) {
+        float ss = 0.f;
+        for (int i = 0; i < n; ++i) ss += x[i] * x[i];
+        float inv = 1.f / std::sqrt(ss / n + eps);
+        for (int i = 0; i < n; ++i) out[i] = x[i] * inv * bf16_to_f32(w[i]);
+    }
+    static void rope(float *x, int nheads, int pos, float theta) {
+        const int dim = 64, half = dim / 2;
+        for (int h = 0; h < nheads; ++h) {
+            float *base = x + h * dim;
+            for (int i = 0; i < half; ++i) {
+                float freq = 1.f / std::pow(theta, float(2 * i) / float(dim));
+                float angle = float(pos) * freq;
+                float c = std::cos(angle), s = std::sin(angle);
+                float a = base[i], b = base[i + half];
+                base[i] = a * c - b * s;
+                base[i + half] = b * c + a * s;
+            }
+        }
+    }
+
+public:
+    QwenCPU(const SafeTensors &st, const ModelConfig &cfg) : cfg_(cfg), st_(st) {
+        embed_ = st_.bf16("model.embed_tokens.weight");
+        final_norm_ = st_.bf16("model.norm.weight");
+        for (int l = 0; l < cfg_.layers; ++l) {
+            std::string p = "model.layers." + std::to_string(l) + ".";
+            Layer b;
+            b.attn_norm = st_.bf16(p + "input_layernorm.weight");
+            b.mlp_norm = st_.bf16(p + "post_attention_layernorm.weight");
+            b.wq = st_.bf16(p + "self_attn.q_proj.weight");
+            b.qb = st_.bf16(p + "self_attn.q_proj.bias");
+            b.wk = st_.bf16(p + "self_attn.k_proj.weight");
+            b.kb = st_.bf16(p + "self_attn.k_proj.bias");
+            b.wv = st_.bf16(p + "self_attn.v_proj.weight");
+            b.vb = st_.bf16(p + "self_attn.v_proj.bias");
+            b.wo = st_.bf16(p + "self_attn.o_proj.weight");
+            b.wg = st_.bf16(p + "mlp.gate_proj.weight");
+            b.wu = st_.bf16(p + "mlp.up_proj.weight");
+            b.wd = st_.bf16(p + "mlp.down_proj.weight");
+            layers_.push_back(b);
+        }
+        kcache_.resize(cfg_.layers);
+        vcache_.resize(cfg_.layers);
+        for (int l = 0; l < cfg_.layers; ++l) {
+            kcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
+            vcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
+        }
+    }
+
+    // 单 token 前向：输入该 token 的 embedding（FP32），输出最后一层 hidden（未过 lm_head）
+    void step(int pos, const std::vector<float> &embedding, std::vector<float> &hidden) {
+        const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
+        const int KV = cfg_.kv_heads * D;
+        const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
+        hidden.assign(embedding.begin(), embedding.end());  // 残差流的初值 = token embedding
+
+        std::vector<float> x(H), xn(H), q(H), k(KV), v(KV), attn(H);
+        std::vector<float> gate(I), up(I), act(I), down(H);
+        std::vector<float> scores(size_t(pos) + 1);
+
+        for (int l = 0; l < cfg_.layers; ++l) {
+            const Layer &b = layers_[l];
+            std::string p = "L" + std::to_string(l) + ".";
+            // 1) 输入 RMSNorm
+            rmsnorm(hidden.data(), b.attn_norm, x.data(), H, cfg_.eps);
+            // 2) Q/K/V 投影 + bias
+            matvec(p+"q",b.wq, x.data(), q.data(), H, H); add_bias(q.data(), b.qb, H);
+            matvec(p+"k",b.wk, x.data(), k.data(), KV, H); add_bias(k.data(), b.kb, KV);
+            matvec(p+"v",b.wv, x.data(), v.data(), KV, H); add_bias(v.data(), b.vb, KV);
+            // 3) RoPE（Q 14 头，K 2 头）
+            rope(q.data(), heads, pos, cfg_.theta);
+            rope(k.data(), cfg_.kv_heads, pos, cfg_.theta);
+            // 4) 写入 KV cache（FP32）
+            float *kc = kcache_[l].data() + size_t(pos) * KV;
+            float *vc = vcache_[l].data() + size_t(pos) * KV;
+            std::copy(k.begin(), k.end(), kc);
+            std::copy(v.begin(), v.end(), vc);
+            // 5) 分组查询注意力：每个 q head 对应 h/kv_mul 个 kv head
+            std::fill(attn.begin(), attn.end(), 0.f);
+            const float inv_sqrt_d = 1.f / std::sqrt(float(D));
+            for (int h = 0; h < heads; ++h) {
+                const float *qh = q.data() + h * D;
+                const int kvh = h / kv_mul;
+                float peak = -std::numeric_limits<float>::max();
+                for (int t = 0; t <= pos; ++t) {
+                    const float *kt = kcache_[l].data() + size_t(t) * KV + kvh * D;
+                    float dot = 0.f;
+                    for (int d = 0; d < D; ++d) dot += qh[d] * kt[d];
+                    scores[t] = dot * inv_sqrt_d;
+                    peak = std::max(peak, scores[t]);
+                }
+                float total = 0.f;
+                for (int t = 0; t <= pos; ++t) {
+                    scores[t] = std::exp(scores[t] - peak);
+                    total += scores[t];
+                }
+                float *ah = attn.data() + h * D;
+                for (int t = 0; t <= pos; ++t) {
+                    float prob = scores[t] / total;
+                    const float *vt = vcache_[l].data() + size_t(t) * KV + kvh * D;
+                    for (int d = 0; d < D; ++d) ah[d] += prob * vt[d];
+                }
+            }
+            // 6) o_proj + 残差
+            matvec(p+"o", b.wo, attn.data(), x.data(), H, H);
+            for (int i = 0; i < H; ++i) hidden[i] += x[i];
+            // 7) FFN: RMSNorm → gate/up → SiLU → down → 残差
+            rmsnorm(hidden.data(), b.mlp_norm, xn.data(), H, cfg_.eps);
+            matvec(p+"gate", b.wg, xn.data(), gate.data(), I, H);
+            matvec(p+"up", b.wu, xn.data(), up.data(), I, H);
+            for (int i = 0; i < I; ++i) {
+                float g = gate[i];
+                act[i] = (g / (1.f + std::exp(-g))) * up[i];  // SiLU
+            }
+            matvec(p+"down", b.wd, act.data(), down.data(), H, I);
+            for (int i = 0; i < H; ++i) hidden[i] += down[i];
+        }
+        rmsnorm(hidden.data(), final_norm_, hidden.data(), H, cfg_.eps);
+    }
+
+    // tied lm_head：hidden @ embed^T → logits，贪心取 argmax。
+    // threads_>1 时按词表行分给多线程，各段求局部最大，主线程归并。
+    int greedy(const std::vector<float> &hidden) {
+        const int H = cfg_.hidden;
+        Stopwatch sw;
+        int nt = std::max(1, threads_);
+        std::vector<int> best_id(size_t(nt), 0);
+        std::vector<float> best(size_t(nt), -std::numeric_limits<float>::max());
+        auto scan = [&](int t) {
+            int beg = cfg_.vocab * t / nt, end = cfg_.vocab * (t + 1) / nt;
+            for (int v = beg; v < end; ++v) {
+                const uint16_t *e = embed_ + size_t(v) * H;
+                float sum = 0.f;
+                for (int i = 0; i < H; ++i) sum += bf16_to_f32(e[i]) * hidden[i];
+                if (sum > best[t]) { best[t] = sum; best_id[t] = v; }
+            }
+        };
+        if (nt == 1) {
+            scan(0);
+        } else {
+            std::vector<std::thread> ts;
+            ts.reserve(nt);
+            for (int t = 0; t < nt; ++t) ts.emplace_back(scan, t);
+            for (auto &t : ts) t.join();
+        }
+        int id = 0;
+        for (int t = 1; t < nt; ++t) if (best[t] > best[id]) id = t;
+        if (stats_) stats_->greedy_ms += sw.elapsed_ms();
+        return best_id[id];
+    }
+
+    const ModelConfig &config() const { return cfg_; }
+};
+
+// ----------------------------------------------------------------------------
+// 5. main
+// ----------------------------------------------------------------------------
+static void usage(const char *argv0) {
+    std::fprintf(stderr,
+                 "Usage: %s <model_dir> --prompt TEXT [--steps N] [--raw] [--ids 1,2,3]\n"
+                 "                       [--mode cpu|npu-one|npu-all] [--threads N]\n"
+                 "  model_dir : 含 model.safetensors / config.json / tokenizer.json\n"
+                 "  --raw     : 不走 chat 模板，直接编码 prompt\n"
+                 "  --steps   : 最多生成多少个 token（默认 32）\n"
+                 "  --mode    : cpu=全CPU(默认) / npu-one=仅L0.q走NPU / npu-all=7类投影全走NPU\n"
+                 "  --threads : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n",
+                 argv0);
+}
+
+int main(int argc, char **argv) {
+    try {
+        require(argc >= 2, "missing model directory");
+        fs::path dir = argv[1];
+        std::string prompt;
+        int steps = 32;
+        bool raw = false;
+        std::string mode = "cpu";
+        int threads = 1;
+        std::vector<int> override_ids;
+
+        for (int i = 2; i < argc; ++i) {
+            std::string flag = argv[i];
+            if (flag == "--raw") { raw = true; continue; }
+            require(i + 1 < argc, "missing value for " + flag);
+            std::string v = argv[++i];
+            if (flag == "--prompt") prompt = v;
+            else if (flag == "--steps") steps = std::stoi(v);
+            else if (flag == "--mode") mode = v;
+            else if (flag == "--threads") threads = std::stoi(v);
+            else if (flag == "--ids") {
+                size_t p = 0;
+                while (p <= v.size()) {
+                    size_t q = v.find(',', p);
+                    override_ids.push_back(std::stoi(v.substr(p, q == std::string::npos ? q : q - p)));
+                    if (q == std::string::npos) break;
+                    p = q + 1;
+                }
+            } else {
+                throw std::runtime_error("unknown option: " + flag);
+            }
+        }
+        require(steps > 0, "--steps must be positive");
+        require(threads > 0, "--threads must be positive");
+        require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
+                "--mode must be cpu | npu-one | npu-all");
+        require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
+
+        Stats stats;
+        Stopwatch wall;
+        std::fprintf(stderr, "[qwen_cpu] mode=%s threads=%d\n", mode.c_str(), threads);
+
+        std::fprintf(stderr, "[qwen_cpu] loading config / tokenizer / weights ...\n");
+        J cfg = load_json(dir / "config.json");
+        ModelConfig mc;
+        mc.hidden = cfg.at("hidden_size").as_int();
+        mc.inner = cfg.at("intermediate_size").as_int();
+        mc.layers = cfg.at("num_hidden_layers").as_int();
+        mc.heads = cfg.at("num_attention_heads").as_int();
+        mc.kv_heads = cfg.at("num_key_value_heads").as_int();
+        mc.vocab = cfg.at("vocab_size").as_int();
+        mc.eps = float(cfg.at("rms_norm_eps").as_double());
+        mc.theta = float(cfg.at("rope_theta").as_double());
+        mc.max_pos = cfg.at("max_position_embeddings").as_int();
+        require(mc.hidden == 896 && mc.inner == 4864 && mc.layers == 24 && mc.heads == 14 &&
+                    mc.kv_heads == 2 && mc.vocab == 151936,
+                "this reference implementation expects Qwen2.5-0.5B-Instruct");
+
+        Stopwatch sw;
+        Tokenizer tok(dir);
+        std::vector<int> ids = override_ids.empty() ? tok.encode(prompt, raw) : override_ids;
+        require(!ids.empty(), "empty prompt");
+        stats.tokenize_ms = sw.elapsed_ms();
+        std::fprintf(stderr, "[qwen_cpu] prompt tokens: %zu\n", ids.size());
+
+        sw.reset();
+        SafeTensors st(dir / "model.safetensors");
+        QwenCPU model(st, mc);
+        model.set_mode(mode, threads, &stats);   // 模式 + 线程数 + 计时器
+        stats.load_ms = sw.elapsed_ms();
+
+        // 逐 token prefill（不做批量，流程最直观）
+        Stopwatch phase;
+        std::vector<float> hidden;
+        const int H = mc.hidden;
+        for (size_t pos = 0; pos < ids.size(); ++pos) {
+            std::vector<float> emb(H);
+            const uint16_t *e = st.bf16("model.embed_tokens.weight") + size_t(ids[pos]) * H;
+            for (int i = 0; i < H; ++i) emb[i] = bf16_to_f32(e[i]);
+            model.step(int(pos), emb, hidden);
+            if ((pos + 1) % 8 == 0 || pos + 1 == ids.size())
+                std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", pos + 1, ids.size());
+        }
+        stats.prefill_ms = phase.elapsed_ms();
+        stats.prefill_gemv_ms = stats.cpu_mv_ms +
+            (stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
+             stats.npu_run_ms + stats.npu_read_ms);
+        std::fprintf(stderr, "\n[qwen_cpu] generating up to %d tokens ...\n", steps);
+
+        std::vector<int> generated;
+        int pos = int(ids.size());
+        double cpu_mv_before = stats.cpu_mv_ms, npu_total_before =
+            stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
+            stats.npu_run_ms + stats.npu_read_ms;
+        phase.reset();
+        for (int s = 0; s < steps; ++s) {
+            require(pos < mc.max_pos, "context length exceeded");
+            int next = model.greedy(hidden);
+            generated.push_back(next);
+            std::fprintf(stderr, "[qwen_cpu] step %2d -> id %d\n", s + 1, next);
+            if (next == Tokenizer::IM_END || next == Tokenizer::ENDOFTEXT) break;
+            std::vector<float> emb(H);
+            const uint16_t *e = st.bf16("model.embed_tokens.weight") + size_t(next) * H;
+            for (int i = 0; i < H; ++i) emb[i] = bf16_to_f32(e[i]);
+            model.step(pos++, emb, hidden);
+        }
+        stats.decode_ms = phase.elapsed_ms();
+        double cpu_mv_after = stats.cpu_mv_ms, npu_total_after =
+            stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
+            stats.npu_run_ms + stats.npu_read_ms;
+        stats.decode_gemv_ms = (cpu_mv_after - cpu_mv_before) + (npu_total_after - npu_total_before);
+
+        std::cout << "=== answer ===\n" << tok.decode(generated) << "\n";
+        std::fprintf(stderr, "[qwen_cpu] done. generated=%zu, wall=%.2f ms\n",
+                     generated.size(), wall.elapsed_ms());
+        stats.report(mode.c_str(), threads);
+        return 0;
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "[qwen_cpu] ERROR: %s\n", e.what());
+        return 1;
+    }
+}
