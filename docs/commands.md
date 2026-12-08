@@ -475,3 +475,32 @@ ssh rk3576 "cd .../cpp && python3 /tmp/bench_external.py --repeats 1,16 -- \
 | pkg_sq_a015 | 608–640 ms | 14.6–15.0 tok/s | 622/623 MiB |
 
 结论：质量收益明确，decode 代价约 19%；下一步把 s 折进 RMSNorm 权重与 V 投影行 scale 以消掉大部分运行时除法。
+
+---
+
+## 2026-12-07：纯 CPU 参考实现（exp-20261207-pure-cpu-ref）
+
+```bash
+# [WIN] 1) 写 src/cpp/qwen_cpu.cpp（单文件 C++17，零第三方依赖）
+# [WIN] 2) 同步源码到 VM
+bash scripts/sync/push_to_vm.sh
+
+# [VM] 3) 交叉编译（交叉 C++ 实测已可用，修正 environment.md §3.1 旧口径）
+ssh vm-ai 'cd "/home/tronlong/Desktop/AI Infra" && aarch64-linux-gnu-g++ -std=c++17 -O2 -static src/cpp/qwen_cpu.cpp -o build/out/bin/qwen_cpu -lm'
+# -> ELF 64-bit LSB executable, ARM aarch64, statically linked, 2.2M
+
+# [VM->WIN] 取回二进制
+scp vm-ai:"/home/tronlong/Desktop/AI Infra/build/out/bin/qwen_cpu" build/out/bin/qwen_cpu
+
+# [VM->BOARD] HF 权重直传（避免 WIN 中转 943M）
+ssh vm-ai 'cd "/home/tronlong/Desktop/AI Infra/models" && tar -czf - Qwen2.5-0.5B-Instruct | ssh root@192.168.31.153 "tar -xzf - -C /userdata/ai-infra/models"'
+
+# [WIN->BOARD] 部署二进制 + 运行脚本
+tar -czf - --transform 's|^build/out/bin/|bin/|' --transform 's|^scripts/board/|scripts/|' -C . build/out/bin/qwen_cpu scripts/board | ssh root@192.168.31.153 "tar -xzf - -C /userdata/ai-infra && chmod +x /userdata/ai-infra/bin/qwen_cpu"
+
+# [BOARD] 运行
+ssh rk3576 'sh /userdata/ai-infra/scripts/run_qwen_cpu.sh "你好，请介绍一下你自己" 32'
+# -> 你好！我是Qwen，由阿里云开发的超大规模语言模型。我叫通义千问，是阿里云推出的一款超大规模语言模型
+```
+
+核对：HF AutoTokenizer（VM conda RKLLM-Toolkit）确认 chat 模板下 "你好"=30 token、"你好，请介绍一下你自己"=33 token，与 C++ 实现逐 id 一致；首 token 108386 一致。同 prompt rkllm FP16 输出语义相当（字面分叉源于其平滑变换 + FP16 累加 vs 本实现原始 BF16→FP32）。细节见 results/exp-20261207-pure-cpu-ref.json。

@@ -17,6 +17,7 @@ export VM_CONDA_ROOT="/home/tronlong/miniforge3"
 export VM_RKNN_ENV="RKNN-Toolkit2"                   # CNN 转换环境
 export VM_RKLLM_ENV="RKLLM-Toolkit"                  # LLM 转换环境
 export VM_CROSS_CC="aarch64-linux-gnu-gcc"
+export VM_CROSS_CXX="aarch64-linux-gnu-g++"   # 2026-12-07 核验已安装，交叉 C++17 可用
 
 # ---- RK3576 开发板（部署 / 实测 / debug）---------------------------------
 export BOARD_USER="root"

@@ -88,7 +88,7 @@ RKNPU driver: v0.9.8
 | 交叉 binutils | `/usr/bin/aarch64-linux-gnu-{ar,ld,objdump,strip,readelf,…}` | 2.38 | 完整可用 |
 | 本机 gcc / g++ | `/usr/bin/gcc` `/usr/bin/g++` | 11.4.0 | 仅用于 VM 上逻辑自测（`NATIVE=1`） |
 | make / cmake | `/usr/bin/make` `/usr/bin/cmake` | 4.3 / 3.22.1 | — |
-| 交叉 C++ 编译器 | **缺失** | — | `aarch64-linux-gnu-g++` 未安装；需 C++ 时执行 `sudo apt install g++-aarch64-linux-gnu` |
+| 交叉 C++ 编译器 | `/usr/bin/aarch64-linux-gnu-g++` | **11.4.0** | 2026-12-07 核验已安装（旧记录"缺失"已过时）；静态链接 C++17 实测可在板上运行（见 `exp-20261207-pure-cpu-ref`） |
 
 **编译规范**：默认 `-O2 -static`，静态链接规避 Buildroot 的 glibc 版本差异（实测直接可跑）。
 需要动态链接 NPU 库（`-lrknnrt`）时改为动态，并确保板上 `/usr/lib/librknnrt.so` 版本匹配。
