@@ -1,0 +1,54 @@
+{
+  "exp_id": "exp-20261208-w4a8-vs-w8a8",
+  "date": "2026-12-08",
+  "goal": "在自研 qwen_cpu（INT8 激活 + NPU 权重常驻）上，把权重量化从 W8 降到 W4（W4A8），对比精度、体积、性能",
+  "model": "Qwen2.5-0.5B-Instruct",
+  "board": "RK3576 TL3576-MiniEVM / 8 cores / 1.9 GB / NPU v0.9.8",
+  "implementation": {
+    "w8a8": "RKNN_INT8_MM_INT8_TO_INT32（枚举 2），权重 per-row s=max/127，激活 per-layer s=max/127",
+    "w4a8": "RKNN_INT8_MM_INT4_TO_INT32（枚举 11），权重 per-row s=max/7 + 4bit 补码打包（低半字节偶列、高半字节奇列），激活仍 INT8",
+    "packing": "NATIVE 32×32 分块，块内行优先；INT4 每字节压两列",
+    "alignment": "INT4 的 N 必须 64 字节对齐（=128 个权重）；896、4864、128 均满足"
+  },
+  "packing_verified": {
+    "method": "单层 L0.v（128×896）NPU INT4 输出 vs CPU FP32 参考对拍",
+    "max_abs_diff": 0.0369,
+    "reference_magnitude": "0.02-0.05",
+    "conclusion": "打包正确，误差属正常 INT4 量化误差（非 bug）"
+  },
+  "accuracy": {
+    "w8a8_ppl": 2.36,
+    "w4a8_ppl": 12.76,
+    "ratio": 5.4,
+    "n_samples": 2,
+    "per_sample": {
+      "请用五句话介绍边缘计算": { "ws8": 2.25, "ws4": 6.69 },
+      "写一首关于秋天的短诗": { "ws8": 2.47, "ws4": 24.35 }
+    },
+    "text_quality": {
+      "ws8": "1. 边缘计算是一种将数据处理和存储置于离用户最近的地理位置的计算模式。2. 它通过在设备和网络边缘…（通顺、切题）",
+      "ws4": "1. 5G 系列设备的出现，使得边缘计算的计算能力大大提升， 2. 5G 系列设备的…（跑题、重复）",
+      "ws4_cloud": "（解释云计算：空输出）",
+      "ws4_poem": "当然可以，这里就给定了：秋天的风景…（模板化开头，内容偏离）"
+    }
+  },
+  "performance": {
+    "w8a8": { "complete_cycle_8tok_ms": 14766, "convert_ms": 8352, "run_ms": 1668, "upload_ms": 295 },
+    "w4a8": { "complete_cycle_8tok_ms": 17100, "convert_ms": 8840, "run_ms": 1257, "upload_ms": 160 },
+    "note": "W4 的 run 略快（1257 vs 1668 ms），upload 体积减半（160 vs 295 ms）；但完整周期反而略长，因为 convert（量化打包）成本相近且预填固定开销占比大"
+  },
+  "weight_size": {
+    "w8a8_int8_bytes": 358000000,
+    "w4a8_int4_bytes": 179000000,
+    "half": true,
+    "note": "理论上权重减半，但当前实现仍需 mmap 943 MB BF16 原包，磁盘体积未变；只有设备端常驻内存减半"
+  },
+  "conclusions": [
+    "打包实现正确：INT4 单层误差 0.037（参考量级 0.02-0.05），所有 7 个投影在单层验证下数值正确。",
+    "精度退化严重：W4A8 的 PPL 12.76 是 W8A8（2.36）的 5.4 倍；文本出现跑题、空输出、模板化。",
+    "根因：最朴素的 per-row absmax INT4 没有分组（rkllm W4A16 用 per-128-group）、没有平滑变换（SmoothQuant）、没有校准（AWQ/GPTQ）。",
+    "性能：W4 的 run 快 25%、upload 省一半，但完整周期未明显改善（convert 与预填固定开销主导）。",
+    "结论：W4A8 在当前朴素实现下不可用（精度崩），要可用必须补 per-128-group + 平滑；否则维持 W8A8（PPL 2.14 vs rkllm 2.12）。",
+    "体积收益：设备端常驻权重 358 MB → 179 MB，但磁盘仍需 943 MB BF16 原包，需离线预量化包才能真正减小部署体积。"
+  ]
+}

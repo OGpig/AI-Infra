@@ -126,39 +126,48 @@ struct Stats {
     }
 };
 
-// BF16 行优先 [n,k_full] 的第 col0 起 k 列 → INT8 NATIVE 布局，同时算 per-row scale。
-//   最朴素的对称量化：每行 s = max|x| / 127，q = round(x / s) 截断到 [-127,127]。
-//   NATIVE 布局：按 [K/32][N/32][32][32] 分块，块内行优先（NPU MAC 阵列的 tile 形状）。
+// BF16 行优先 [n,k_full] 的第 col0 起 k 列 → INT4/INT8 NATIVE 布局，同时算 per-row scale。
+//   对称量化：每行 s = max|x| / limit（INT8: limit=127，INT4: limit=7），
+//             q = clamp(round(x/s), -limit, limit)，INT4 取低 4 位补码。
+//   NATIVE 布局：按 [K/32][N/32][32][32] 分块，块内行优先（NPU MAC 阵列 tile）。
+//   INT4 每字节压两列：低半字节 = 偶列，高半字节 = 奇列（与 rkllm 的打包同构）。
 //   col_step: 原始矩阵每行的跨度（整块时 = k，K 切块时 = 原始 K=4864）
-static std::vector<int8_t> to_int8_native(const uint16_t *w, int n, int k,
-                                          int col0, int col_step,
-                                          std::vector<float> &scales) {
+static std::vector<uint8_t> to_quant_native(const uint16_t *w, int n, int k,
+                                            int col0, int col_step,
+                                            std::vector<float> &scales, int bits) {
+    const int limit = bits == 4 ? 7 : 127;
     scales.assign(size_t(n), 1.f);
-    std::vector<int8_t> out(size_t(n) * k, 0);
+    std::vector<uint8_t> out(size_t(n) * k * bits / 8, 0);
     size_t p = 0;
     for (int nb = 0; nb < n; nb += 32)
         for (int kb = 0; kb < k; kb += 32) {
             int rows = std::min(32, n - nb), cols = std::min(32, k - kb);
             for (int r = 0; r < rows; ++r) {
                 const uint16_t *row = w + size_t(nb + r) * col_step + col0;
-                // 每个 32 列块单独算 absmax？不——per-row scale 要用整行，
-                // 这里先只为该行第 0 次出现（kb==0）算一次，写入 scales。
-                if (kb == 0) {
+                if (kb == 0) {   // per-row scale 只在该行首个 32 列块算一次
                     float peak = 0.f;
                     for (int c = 0; c < k; ++c) {
                         uint32_t u = uint32_t(row[c]) << 16;
                         float f; std::memcpy(&f, &u, 4);
                         peak = std::max(peak, std::fabs(f));
                     }
-                    scales[nb + r] = peak == 0.f ? 1.f : peak / 127.f;
+                    scales[nb + r] = peak == 0.f ? 1.f : peak / float(limit);
                 }
                 float s = scales[nb + r];
-                for (int c = 0; c < cols; ++c) {
+                auto quant = [&](int c) {
                     uint32_t u = uint32_t(row[kb + c]) << 16;
                     float f; std::memcpy(&f, &u, 4);
                     int q = int(std::nearbyint(f / s));
-                    q = std::max(-127, std::min(127, q));
-                    out[p++] = int8_t(q);
+                    return std::max(-limit, std::min(limit, q));
+                };
+                if (bits == 4) {
+                    for (int c = 0; c < cols; c += 2) {
+                        uint8_t lo = uint8_t(quant(c) & 15);
+                        uint8_t hi = uint8_t(quant(c + 1) & 15);
+                        out[p++] = uint8_t(lo | (hi << 4));
+                    }
+                } else {
+                    for (int c = 0; c < cols; ++c) out[p++] = uint8_t(quant(c) & 0xFF);
                 }
             }
         }
@@ -174,20 +183,30 @@ static std::vector<int8_t> to_int8_native(const uint16_t *w, int n, int k,
 struct NpuBackend {
     static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
     enum Mode { ONE, ALL } mode = ONE;
+    int bits = 8;                          // 权重量化位宽：4（W4A8）或 8（W8A8）
     Stats *stats = nullptr;
 
     struct Ctx {
         rknn_matmul_ctx ctx{};
         rknn_tensor_mem *a=nullptr, *b=nullptr, *c=nullptr;
-        int K = 0, N = 0;
+        int K = 0, N = 0, bits = 8;
         bool ready = false;
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
-        void init(int k, int n) {
-            if (ready && K == k && N == n) return;   // 复用已建 context
+        void init(int k, int n, int b_) {
+            if (ready && K == k && N == n && bits == b_) return;   // 复用已建 context
+            if (ready) {   // 形状/位宽变了：销毁旧 context
+                if (c) rknn_destroy_mem(ctx, c);
+                if (b) rknn_destroy_mem(ctx, b);
+                if (a) rknn_destroy_mem(ctx, a);
+                rknn_matmul_destroy(ctx);
+                ready = false;
+            }
             rknn_matmul_info info{};
             info.M = 1; info.K = k; info.N = n;
-            info.type = RKNN_INT8_MM_INT8_TO_INT32;    // 类型2：INT8×INT8→INT32（W8A8）
+            // bits=8: INT8×INT8→INT32（W8A8，枚举2）
+            // bits=4: INT8×INT4→INT32（W4A8，枚举11，权重 4bit + 激活 8bit）
+            info.type = b_ == 4 ? RKNN_INT8_MM_INT4_TO_INT32 : RKNN_INT8_MM_INT8_TO_INT32;
             info.B_layout = RKNN_MM_LAYOUT_NATIVE;     // 权重按 32×32 分块
             rknn_matmul_io_attr io{};
             CHECK(rknn_matmul_create(&ctx, &info, &io));
@@ -197,7 +216,7 @@ struct NpuBackend {
             rknn_matmul_set_io_mem(ctx, a, &io.A);
             rknn_matmul_set_io_mem(ctx, b, &io.B);
             rknn_matmul_set_io_mem(ctx, c, &io.C);
-            K = k; N = n; ready = true;
+            K = k; N = n; bits = b_; ready = true;
             weight_uploaded = false;
             w_scale.assign(size_t(n), 1.f);
         }
@@ -218,23 +237,24 @@ struct NpuBackend {
 
     void set_mode(Mode m) { mode = m; }
     void set_stats(Stats *s) { stats = s; }
+    void set_bits(int b) { bits = b; }
 
     // 单次 GEMV（W8A8）：权重 INT8 + 激活 INT8 → NPU 出 INT32，再乘两级 scale 回 FP32。
     //   B: NATIVE 布局 + per-row scale；A: per-layer scale；C: int32。
     void gemv_once(const std::string &key, const uint16_t *w, const float *x,
                    float *y, int n, int k, int col0, int col_step) {
         Ctx &q = pool[key];
-        q.init(k, n);
+        q.init(k, n, bits);
         Stopwatch sw;
         // 权重常驻：每个 key 只量化+上传一次。key 唯一标识一份权重
         // （ONE 模式是 "L0.q"；ALL 模式是 "L3.gate" 等完整层名 + 切块后缀），
         // 因此同一权重在整个推理期间只付一次 convert/upload 成本。
         if (!q.weight_uploaded) {
-            auto native = to_int8_native(w, n, k, col0, col_step, q.w_scale);
+            auto native = to_quant_native(w, n, k, col0, col_step, q.w_scale, bits);
             if (stats) stats->npu_convert_ms += sw.elapsed_ms();
 
             sw.reset();
-            std::memcpy(q.b->virt_addr, native.data(), native.size());  // int8 = 1 byte
+            std::memcpy(q.b->virt_addr, native.data(), native.size());  // 4bit: n*k/2 字节
             CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
             if (stats) stats->npu_upload_ms += sw.elapsed_ms();
 
@@ -943,7 +963,7 @@ class QwenCPU {
 
 public:
     void set_mode(const std::string &m, int threads, Stats *stats,
-                  const std::string &npu_layer = "L0.q") {
+                  const std::string &npu_layer = "L0.q", int bits = 8) {
         mode_ = m; threads_ = threads; stats_ = stats;
         npu_layers_.clear();
         size_t p = 0;
@@ -955,6 +975,7 @@ public:
         }
         if (m == "npu-one") npu_.set_mode(NpuBackend::ONE);
         else if (m == "npu-all") npu_.set_mode(NpuBackend::ALL);
+        npu_.set_bits(bits);
         npu_.set_stats(stats);
     }
 
@@ -1166,7 +1187,8 @@ static void usage(const char *argv0) {
                  "  --steps    : 最多生成多少个 token（默认 32）\n"
                  "  --mode     : cpu=全CPU(默认) / npu-one=单个投影走NPU / npu-all=7类投影全走NPU\n"
                  "  --npu-layer: npu-one 模式走 NPU 的投影名，逗号分隔（默认 L0.q，如 L0.q,L0.k,L0.v）\n"
-                 "  --threads  : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n",
+                 "  --threads  : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n"
+                 "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n",
                  argv0);
 }
 
@@ -1196,6 +1218,7 @@ int main(int argc, char **argv) {
         bool raw = false;
         std::string mode = "cpu";
         std::string npu_layer = "L0.q";
+        int qbits = 8;
         int threads = 1;
         std::vector<int> override_ids;
 
@@ -1208,6 +1231,7 @@ int main(int argc, char **argv) {
             else if (flag == "--steps") steps = std::stoi(v);
             else if (flag == "--mode") mode = v;
             else if (flag == "--npu-layer") npu_layer = v;
+            else if (flag == "--bits") qbits = std::stoi(v);
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -1223,6 +1247,7 @@ int main(int argc, char **argv) {
         }
         require(steps > 0, "--steps must be positive");
         require(threads > 0, "--threads must be positive");
+        require(qbits == 4 || qbits == 8, "--bits must be 4 or 8");
         require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
                 "--mode must be cpu | npu-one | npu-all");
         require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
@@ -1257,7 +1282,7 @@ int main(int argc, char **argv) {
         sw.reset();
         SafeTensors st(dir / "model.safetensors");
         QwenCPU model(st, mc);
-        model.set_mode(mode, threads, &stats, npu_layer);   // 模式 + 线程数 + 计时器 + NPU 投影
+        model.set_mode(mode, threads, &stats, npu_layer, qbits);   // 模式 + 线程 + 计时 + 投影 + 位宽
         stats.load_ms = sw.elapsed_ms();
 
         // 逐 token prefill（不做批量，流程最直观）
