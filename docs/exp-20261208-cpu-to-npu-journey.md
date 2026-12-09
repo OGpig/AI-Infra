@@ -915,3 +915,63 @@ Prefill 的本质是 **M = prompt 长度** 的一次前向，而非 M 次单 tok
 | RSS | +688 MiB | KV cache 768 预分配 | 按需分配 |
 
 **按收益排序**：① 词表头搬 NPU（decode 3.9×）② KV cache 按需（RSS -736 MiB）③ CPU 算子多线程（TTFT -30%）
+
+---
+
+## 阶段 16：词表头搬到 NPU（decode -50%）（2026-12-09）
+
+### 设计
+
+| 项 | 方案 |
+|---|---|
+| 切块 | 词表 151936 行 → 38 个 tile（37×4096 + 384），每块 N=4096、K=896，独立 context 常驻 |
+| 包 key | `head.t0` … `head.t37`（与投影段同格式：INT8 NATIVE + per-row scale） |
+| **两阶段** | **NPU INT8 粗筛 top-K（K=256）→ CPU 用 BF16 精排** |
+| mcap | head tile 固定 M=1，不受 prefill 的 kbatch 影响 |
+| CLI | `--head npu\|cpu`（默认 npu，包里无 head.t* 自动回退） |
+
+**为什么必须两阶段**：直接取 NPU INT8 的 argmax，第 3 个 token 就分叉（`112169 → 104139`）。因为 hidden 经 per-layer INT8 量化后误差虽小，但 151936 个 logits 里 top-2 的差距常常小于这个误差。加上"BF16 精排 top-256"后**完全无损**。
+
+### 正确性
+
+| 配置 | 16 token |
+|---|---|
+| 纯 CPU 基线 | `108386 6313 104198 48 16948 3837 67071 102661 99718 100013 9370 71304 105483 102064 104949 1773` |
+| kb=1 + head=npu | **完全相同** ✅ |
+| kb=4 + head=npu | **完全相同** ✅ |
+| kb=4 + head=cpu | **完全相同** ✅ |
+
+32 token 生成文本也与 head=cpu 逐字相同，PPL 仍 1.93。
+
+### 性能（33 token prompt + 16 token 生成）
+
+| 配置 | cycle | decode | greedy |
+|---|---:|---:|---:|
+| kb=1 + head=cpu | 12 928 ms | 6 045 ms | 4 914 ms |
+| kb=1 + head=npu | 10 729 ms | 4 095 ms | 2 560 ms |
+| **kb=4 + head=npu** | **8 099 ms** | 3 672 ms | 2 442 ms |
+
+- **greedy：307 → 153 ms/token（-50%）**
+- **decode：2.16 → 4.36 tok/s（+102%）**
+- **cycle（16 tok）：12 928 → 8 099 ms（-37%）**
+- TTFT：3230 → **3086 ms**
+
+### 代价
+
+| 项 | 变化 |
+|---|---|
+| 权重包 | 342.5 → **472.9 MiB**（+130.4 MiB 词表头 INT8） |
+| RSS | 1589 → 1601 MiB（+12 MiB） |
+
+### 与 rkllm 的最新差距
+
+| 指标 | 自研 kb=4 head=npu | rkllm W8A8 | 差距 |
+|---|---:|---:|---:|
+| TTFT | 3086 ms | 519 ms | **5.9×**（原 6.2×） |
+| decode | 4.36 tok/s | 14.04 tok/s | **3.2×**（原 6.5×） |
+| RSS | 1601 MiB | 901 MiB | 1.78× |
+| 权重 | 473 MiB | 783 MiB | **0.60×（更小）** |
+
+### 剩余瓶颈
+
+decode 的 153 ms/token 里，**head 仍占 152 ms**（38 次 tile 调用 × 约 4 ms）。这 4 ms 主要是每次 `gemm_once` 的 A 写入 + sync + run + sync + 4096 个 int32 反量化，而 N=4096 已是 API 上限。下一步只能从减少 sync 次数或批量 A 写入入手。

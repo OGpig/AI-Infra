@@ -120,8 +120,28 @@ int main(int argc, char **argv) {
                 for (const SegSpec &s : segs) items.push_back({s, st.bf16(full)});
             }
         }
-        std::fprintf(stderr, "[quantize] %zu segments, bits=%d, H=%d I=%d L=%d KV=%d\n",
-                     items.size(), bits, H, I, L, KV);
+
+        // ---- 词表头（lm_head = tied embed_tokens）：按 4096 行切 tile ----
+        //   N=151936，每 tile 4096 行（最后一块 151936 - 37*4096 = 384 行），
+        //   K=896。key 形如 "head.t0" … "head.t37"。
+        const int vocab = int(cfg.at("vocab_size").as_int());
+        const uint16_t *emb = st.bf16("model.embed_tokens.weight");
+        int head_tiles = 0;
+        for (int v0 = 0; v0 < vocab; v0 += K_LIMIT) {
+            const int n = std::min(K_LIMIT, vocab - v0);
+            SegSpec s;
+            s.key = "head.t" + std::to_string(head_tiles++);
+            s.n = n;
+            s.k = H;
+            s.row0 = v0;
+            s.col0 = 0;
+            s.col_step = H;
+            items.push_back({s, emb});
+        }
+
+        std::fprintf(stderr,
+                     "[quantize] %zu segments (%d head tiles), bits=%d, H=%d I=%d L=%d KV=%d\n",
+                     items.size(), head_tiles, bits, H, I, L, KV);
 
         // ---- 逐段量化 ----
         struct Out { PackDesc desc; std::vector<uint8_t> data; std::vector<float> scales; };

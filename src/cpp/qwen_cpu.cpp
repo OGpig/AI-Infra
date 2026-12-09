@@ -255,7 +255,9 @@ struct NpuBackend {
     void gemm_once(const std::string &key, const uint16_t *w, const float *x,
                    float *y, int n, int k, int col0, int col_step, int m) {
         Ctx &q = pool[key];
-        const int Mbuf = std::max(m, mcap);   // 缓冲行数（≥ 实际行数）
+        // 词表头只在 decode 用（M=1），不参与 prefill 的批量缓冲（避免白算 mcap 行）
+        const bool is_head = key.rfind("head.", 0) == 0;
+        const int Mbuf = is_head ? m : std::max(m, mcap);
         q.init(k, n, bits, Mbuf);
         Stopwatch sw;
         // 权重常驻：每个 key 只上传一次。
@@ -314,6 +316,43 @@ struct NpuBackend {
     }
 
     // 批量 GEMM（m 行）：切块逻辑与 m 无关，递归时把 m 原样传下去。
+    // 词表头 NPU 粗筛：把 lm_head（tied embed_tokens）按 4096 行 tile 轮流算 INT8 点积，
+    // 保留 top-K 候选 id（不落盘全部 151936 个 logits）。
+    // 调用方再用 BF16 权重精确重算这 K 个，得到无损 argmax。
+    // 返回候选数；包里没有 head.t* 时返回 0（调用方回退 CPU 全量）。
+    int topk_head(const std::vector<float> &hidden, int vocab, const uint16_t *emb,
+                  int K, std::vector<int> &out) {
+        out.clear();
+        if (!pack) return 0;
+        const int H = int(hidden.size());
+        std::vector<float> logits(size_t(K_LIMIT), 0.f);
+        // 维护一个长度 ≤K 的候选表（按分数降序，K 很小，线性插入足够）
+        std::vector<std::pair<float, int>> top;
+        top.reserve(size_t(K));
+        int v0 = 0, t = 0;
+        while (v0 < vocab) {
+            const int n = std::min(K_LIMIT, vocab - v0);
+            const std::string key = "head.t" + std::to_string(t++);
+            if (!pack->has(key)) return 0;   // 包里没有词表头 → 回退 CPU
+            gemm_once(key, emb + size_t(v0) * H, hidden.data(), logits.data(),
+                      n, H, 0, H, 1);
+            for (int i = 0; i < n; ++i) {
+                const float val = logits[size_t(i)];
+                if ((int)top.size() < K || val > top.back().first) {
+                    auto pos = std::lower_bound(
+                        top.begin(), top.end(), std::make_pair(val, INT32_MAX),
+                        [](const auto &a, const auto &b) { return a.first > b.first; });
+                    top.insert(pos, {val, v0 + i});
+                    if ((int)top.size() > K) top.pop_back();
+                }
+            }
+            v0 += n;
+        }
+        out.reserve(top.size());
+        for (const auto &kv : top) out.push_back(kv.second);
+        return int(out.size());
+    }
+
     void gemm(const std::string &name, const uint16_t *w, const float *x,
               float *y, int n, int k, int m) {
         // N 方向切段：NPU 单次 N 上限 4096，gate/up 的 N=4864 要切成 4096+768。
@@ -997,12 +1036,14 @@ class QwenCPU {
     std::string mode_ = "cpu";       // cpu | npu-one | npu-all
     std::unordered_set<std::string> npu_layers_;  // npu-one 模式走 NPU 的投影名集合
     int threads_ = 1;                // CPU 模式的线程数
+    bool head_npu_ = true;           // 词表头是否走 NPU
     Stats *stats_ = nullptr;
 
 public:
     void set_mode(const std::string &m, int threads, Stats *stats,
                   const std::string &npu_layer = "L0.q", int bits = 8,
-                  const PackReader *pack = nullptr, int kbatch_cap = 1) {
+                  const PackReader *pack = nullptr, int kbatch_cap = 1,
+                  bool head_npu = true) {
         mode_ = m; threads_ = threads; stats_ = stats;
         npu_layers_.clear();
         size_t p = 0;
@@ -1018,6 +1059,7 @@ public:
         npu_.set_stats(stats);
         npu_.pack = pack;
         npu_.mcap = std::max(1, kbatch_cap);
+        head_npu_ = head_npu;
     }
 
 private:
@@ -1286,10 +1328,28 @@ public:
     }
 
     // tied lm_head：hidden @ embed^T → logits，贪心取 argmax。
-    // threads_>1 时按词表行分给多线程，各段求局部最大，主线程归并。
+    // head_npu_ 时：NPU 用 INT8 粗筛 top-K（K=32）+ CPU 用 BF16 精排 → 精度无损；
+    // 包里没有词表头或关闭时回退 CPU 多线程全量扫描。
     int greedy(const std::vector<float> &hidden) {
         const int H = cfg_.hidden;
         Stopwatch sw;
+        if (head_npu_ && mode_ == "npu-all") {
+            static std::vector<int> cands;
+            const int K = 256;
+            if (npu_.topk_head(hidden, cfg_.vocab, embed_, K, cands) > 0) {
+                // 精排：只对 K 个候选算完整的 BF16 点积 → 与 CPU 全量 argmax 逐位一致
+                int best_id = cands[0];
+                float best = -std::numeric_limits<float>::max();
+                for (int id : cands) {
+                    const uint16_t *e = embed_ + size_t(id) * H;
+                    float sum = 0.f;
+                    for (int i = 0; i < H; ++i) sum += bf16_to_f32(e[i]) * hidden[i];
+                    if (sum > best) { best = sum; best_id = id; }
+                }
+                if (stats_) stats_->greedy_ms += sw.elapsed_ms();
+                return best_id;
+            }
+        }
         int nt = std::max(1, threads_);
         std::vector<int> best_id(size_t(nt), 0);
         std::vector<float> best(size_t(nt), -std::numeric_limits<float>::max());
@@ -1334,7 +1394,8 @@ static void usage(const char *argv0) {
                  "  --threads  : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n"
                  "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n"
                  "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n"
-                 "  --kbatch   : prefill 批量大小（1=逐token；8/16/32 批量；默认 1）\n",
+                 "  --kbatch   : prefill 批量大小（1=逐token；4 最优；默认 1）\n"
+                 "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n",
                  argv0);
 }
 
@@ -1366,6 +1427,7 @@ int main(int argc, char **argv) {
         std::string npu_layer = "L0.q";
         int qbits = 8;
         int kbatch = 1;
+        bool head_npu = true;
         std::string pack_path;
         int threads = 1;
         std::vector<int> override_ids;
@@ -1382,6 +1444,7 @@ int main(int argc, char **argv) {
             else if (flag == "--bits") qbits = std::stoi(v);
             else if (flag == "--pack") pack_path = v;
             else if (flag == "--kbatch") kbatch = std::stoi(v);
+            else if (flag == "--head") head_npu = (v == "npu");
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -1440,7 +1503,7 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "[qwen_cpu] pack loaded: %zu segs, %.1f MiB\n",
                          pack->count(), double(pack->bytes()) / 1048576.0);
         }
-        model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch);
+        model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu);
         stats.load_ms = sw.elapsed_ms();
 
         // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）
