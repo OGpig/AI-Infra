@@ -42,6 +42,7 @@ struct Stats {
     double head_rerank_ms = 0;   // BF16 精排 K 个候选
     // 精排期间的缺页计数：用于区分「TLB miss」与「page fault（磁盘 IO）」
     long rerank_majflt = 0, rerank_minflt = 0;
+    long scan_majflt = 0, scan_minflt = 0;   // tile scan 期间的缺页
     double prefill_ms = 0;       // prefill 全部 token
     double prefill_gemv_ms = 0;  // 其中：矩阵乘（CPU+NPU）
     double decode_ms = 0;        // decode 全部步
@@ -92,6 +93,7 @@ struct Stats {
             "  词表头两阶段拆分（运行期累计，head_threads=1 时有效）\n"
             "      tile scan / top-K 维护 / 精排 : %.1f / %.1f / %.1f ms\n"
             "      精排缺页：major %ld / minor %ld 次\n"
+            "      tile scan 缺页：major %ld / minor %ld 次\n"
             "  ============================================================\n",
             mode, threads, total, tokenize_ms, load_ms, warmup_ms,
             prefill_ms, prefill_gemv_ms, decode_ms, decode_gemv_ms, greedy_ms,
@@ -101,7 +103,7 @@ struct Stats {
             npu_convert_ms, npu_pack_ms, npu_upload_ms, npu_a_ms, npu_run_ms,
             npu_read_ms, warm_upload_ms, warm_run_ms, warm_a_ms, warm_read_ms,
             warm_greedy_ms, head_scan_ms, head_topk_ms, head_rerank_ms,
-            rerank_majflt, rerank_minflt);
+            rerank_majflt, rerank_minflt, scan_majflt, scan_minflt);
         if (!by_n.empty()) {
             std::fprintf(stderr, "  NPU calls by N  (count / total_ms / avg_us):\n");
             for (const auto &kv : by_n) {

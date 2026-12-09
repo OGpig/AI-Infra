@@ -17,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <sys/resource.h>
 #include <thread>
 #include <vector>
 
@@ -269,6 +270,8 @@ struct NpuBackend {
 
         // ---- 阶段 3：逐 tile run + 读回 + 维护局部 top-K（可多线程） ----
         const bool prof_head = (head_threads == 1 && stats != nullptr);
+        struct rusage ru_a{}, ru_b{};
+        if (prof_head) getrusage(RUSAGE_SELF, &ru_a);
         auto scan = [&](int beg, int end, std::vector<std::pair<float, int>> &local) {
             Stopwatch sw_scan_all, sw_topk;
             for (int t = beg; t < end; ++t) {
@@ -291,7 +294,12 @@ struct NpuBackend {
                 }
                 if (prof_head) stats->head_topk_ms += sw_topk.elapsed_ms();
             }
-            if (prof_head) stats->head_scan_ms += sw_scan_all.elapsed_ms();
+            if (prof_head) {
+                stats->head_scan_ms += sw_scan_all.elapsed_ms();
+                getrusage(RUSAGE_SELF, &ru_b);
+                stats->scan_majflt = ru_b.ru_majflt - ru_a.ru_majflt;
+                stats->scan_minflt = ru_b.ru_minflt - ru_a.ru_minflt;
+            }
         };
 
         std::vector<std::pair<float, int>> top;
