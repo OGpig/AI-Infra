@@ -12,6 +12,7 @@
 #include <sys/resource.h>
 
 #include <iostream>
+#include <unordered_set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -36,7 +37,8 @@ static void usage(const char *argv0) {
                  "  --head-threads : 词表头 tile 并行线程数（默认 4）\n"
                  "  --topk     : 词表头粗筛候选数（默认 64；影响精排成本与召回）\n"
                  "  --no-prefetch-embed : 关闭词表页预读（用于对比 major fault 开销）\n"
-                 "  --no-par-gate-up   : 关闭 gate/up 并行提交（用于对比 DMA 重叠收益）\n",
+                 "  --no-par-gate-up   : 关闭 gate/up 并行提交（用于对比 DMA 重叠收益）\n"
+                 "  --skip-layers      : 逗号分隔层号，实验用（跳过执行，不改变权重包）\n",
                  argv0);
 }
 
@@ -72,7 +74,8 @@ int main(int argc, char **argv) {
         int head_threads = 4;
         int topk = 64;
         bool prefetch_embed = true;
-        bool par_gate_up = true;    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
+        bool par_gate_up = true;
+        std::string skip_layers;   // 逗号分隔的层号，实验中跳过执行    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
         std::string pack_path;
         int threads = 1;   // 默认单线程：多线程在 RK3576 上实测负优化（内存带宽受限）
         std::vector<int> override_ids;
@@ -95,6 +98,7 @@ int main(int argc, char **argv) {
             else if (flag == "--head") head_npu = (v == "npu");
             else if (flag == "--head-threads") head_threads = std::stoi(v);
             else if (flag == "--topk") topk = std::stoi(v);
+            else if (flag == "--skip-layers") skip_layers = v;
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -159,6 +163,19 @@ int main(int argc, char **argv) {
                        head_threads);
         model.set_topk(topk);
         model.set_par_gate_up(par_gate_up);
+        if (!skip_layers.empty()) {
+            std::unordered_set<int> sk;
+            size_t p0 = 0;
+            while (p0 <= skip_layers.size()) {
+                size_t q0 = skip_layers.find(',', p0);
+                std::string tok = skip_layers.substr(p0, q0 == std::string::npos ? q0 : q0 - p0);
+                if (!tok.empty()) sk.insert(std::stoi(tok));
+                if (q0 == std::string::npos) break;
+                p0 = q0 + 1;
+            }
+            model.set_skip_layers(sk);
+            std::fprintf(stderr, "[qwen_cpu] skip layers: %s\n", skip_layers.c_str());
+        }
         stats.load_ms = sw.elapsed_ms();
 
         // 预热：跑 1 个 token 的前向 + 一次 greedy，触发全部 NPU context 创建与权重上传。

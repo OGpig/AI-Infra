@@ -57,6 +57,7 @@ class QwenCPU {
     bool head_npu_ = true;           // 词表头是否走 NPU
     bool fused_qkv_ = false;         // 是否有融合 qkv 段（"L0.qkv"）
     bool fused_gu_ = false;          // 是否有融合 gate/up 段（"L0.gu"）
+    std::unordered_set<int> skip_layers_;   // 实验中跳过执行的层（用于测剪层速度收益）
     bool par_gate_up_ = true;        // gate/up 是否并行提交（仅 decode m=1 时）
     int topk_ = 64;                  // 词表头粗筛候选数（32 召回不足，64 为安全下限）
     Stats *stats_ = nullptr;
@@ -64,6 +65,7 @@ class QwenCPU {
 public:
     void set_topk(int k) { topk_ = std::max(8, k); }
     void set_par_gate_up(bool v) { par_gate_up_ = v; }
+    void set_skip_layers(const std::unordered_set<int> &v) { skip_layers_ = v; }
 
     // 把词表权重（tied embed）所在文件页一次性预读进页缓存。
     //   精排要随机访问 K 行；若这些页不在缓存会触发 major fault（eMMC 随机读约 0.5-1 ms），
@@ -286,6 +288,7 @@ public:
         const bool prof = (stats_ != nullptr);   // prefill 与 decode 都统计，便于时间轴分析
 
         for (int l = 0; l < cfg_.layers; ++l) {
+            if (skip_layers_.count(l)) continue;   // 实验中跳过该层
             const Layer &b = layers_[l];
             std::string p = "L" + std::to_string(l) + ".";
             // 1) 输入 RMSNorm（逐行）
