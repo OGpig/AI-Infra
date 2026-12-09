@@ -34,7 +34,8 @@ static void usage(const char *argv0) {
                  "  --kbatch   : prefill 批量大小（1=逐token；4 最优；默认 1）\n"
                  "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
                  "  --head-threads : 词表头 tile 并行线程数（默认 4）\n"
-                 "  --topk     : 词表头粗筛候选数（默认 256；影响精排成本与召回）\n",
+                 "  --topk     : 词表头粗筛候选数（默认 64；影响精排成本与召回）\n"
+                 "  --no-prefetch-embed : 关闭词表页预读（用于对比 major fault 开销）\n",
                  argv0);
 }
 
@@ -68,7 +69,8 @@ int main(int argc, char **argv) {
         int kbatch = 1;
         bool head_npu = true;
         int head_threads = 4;
-        int topk = 64;    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
+        int topk = 64;
+        bool prefetch_embed = true;    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
         std::string pack_path;
         int threads = 1;   // 默认单线程：多线程在 RK3576 上实测负优化（内存带宽受限）
         std::vector<int> override_ids;
@@ -88,6 +90,7 @@ int main(int argc, char **argv) {
             else if (flag == "--head") head_npu = (v == "npu");
             else if (flag == "--head-threads") head_threads = std::stoi(v);
             else if (flag == "--topk") topk = std::stoi(v);
+            else if (flag == "--no-prefetch-embed") prefetch_embed = false;
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -175,9 +178,24 @@ int main(int argc, char **argv) {
             stats.npu_mv_calls = stats.cpu_mv_calls = 0;
             stats.cpu_mv_ms = stats.greedy_ms = 0;
             stats.head_scan_ms = stats.head_topk_ms = stats.head_rerank_ms = 0;
+            stats.rerank_majflt = stats.rerank_minflt = 0;
             stats.by_n.clear();
             std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms (upload %.0f, run %.0f)\n",
                          stats.warmup_ms, stats.warm_upload_ms, stats.warm_run_ms);
+            // 预读放在 warmup 之后：KV cache(768MB) 与 NPU 缓冲(342MB) 已分配完，
+            // 此时读入的词表页不会再被后续大块分配挤掉。
+            if (prefetch_embed && mode == "npu-all") {
+                Stopwatch sw_pf;
+                const bool locked = model.prefetch_embed();
+                std::fprintf(stderr, "[qwen_cpu] prefetch embed: %.0f ms (locked=%d)\n",
+                             sw_pf.elapsed_ms(), int(locked));
+                // 精排成本取决于词表页是否常驻：
+                //   mlock 成功 → 精排与 K 几乎无关（K=256 仅 8.9 ms），用大 K 换零召回风险
+                //   mlock 失败 → 每次 random read 都可能 major fault，必须收回小 K
+                model.set_topk(locked ? 256 : 64);
+                std::fprintf(stderr, "[qwen_cpu] topk -> %d (%s)\n", locked ? 256 : 64,
+                             locked ? "页已锁定，精排便宜" : "页可回收，精排昂贵");
+            }
         }
 
         // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）

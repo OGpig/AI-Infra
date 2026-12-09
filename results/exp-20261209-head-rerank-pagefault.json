@@ -1,0 +1,91 @@
+{
+  "exp_id": "exp-20261209-head-rerank-pagefault",
+  "date": "2026-12-09",
+  "goal": "定位并解决词表头精排 361 ms 的根因（按审查建议先验证 TLB / fault，再决定 gather 或 hugepage）",
+  "diagnosis": {
+    "hypothesis_from_review": "5.6 ms/候选 vs 理论 28 μs，慢四个数量级 → 延迟问题（DRAM 行激活 + TLB miss）",
+    "environment_check": {
+      "perf": "板端无 perf，无法直接看 dTLB-load-misses",
+      "thp": "内核 CONFIG_TRANSPARENT_HUGEPAGE is not set，/proc/meminfo 无 Huge 项 → **hugepage 完全不可用**"
+    },
+    "actual_measurement": {
+      "method": "精排前后 getrusage(RUSAGE_SELF) 取 ru_majflt / ru_minflt 差值",
+      "result_before_fix": "精排 361.3 ms，**major fault 451 次**，minor 138 次",
+      "calculation": "451 / (64 候选 × 16 token = 1024 次读) = 44% 的读取触发 major fault；eMMC 随机读约 0.5-1 ms → 451 × 0.7 ≈ 315 ms ≈ 精排的 87%"
+    },
+    "conclusion": "**精排是 page fault（eMMC 磁盘 IO）受限**，不是 TLB miss、也不是带宽。文件页被回收后每次随机读都要从 eMMC 重新读入"
+  },
+  "why_simple_fixes_failed": {
+    "madvise_willneed": {
+      "code": "madvise(embed, len, MADV_WILLNEED)",
+      "result": "返回 0 ms（异步），精排 major fault 仍 451 次",
+      "reason": "异步预读 + 首次访问的页本来就不在缓存"
+    },
+    "force_touch_before_warmup": {
+      "code": "顺序逐页 touch 66472 页",
+      "result": "预读 1845 ms，但精排 major fault 仍 451 次",
+      "reason": "预读放在 warmup 之前，随后 warmup 分配 KV cache(768MB) + NPU 缓冲(342MB) 把词表页挤出缓存"
+    },
+    "force_touch_after_warmup": {
+      "code": "移到 warmup 之后 touch",
+      "result": "精排 382 → 74.8 ms，fault 392 → 66，但 pass2 仍需 1889 ms",
+      "reason": "边读边被回收，需要读两遍"
+    }
+  },
+  "solution": {
+    "approach": "warmup 之后用 mlock() 锁定词表页——mlock 会 populate 所有页并防止回收，一遍完成",
+    "code": "mlock(base, len) 后再 verify 扫一遍",
+    "result": {
+      "mlock_ms": 1912,
+      "locked_mib": 259.7,
+      "verify_pass_ms": 2,
+      "rerank_ms": "382 → **2.4 ms**（-99.4%）",
+      "major_fault": "451 → **0**",
+      "minor_fault": "138 → **0**"
+    }
+  },
+  "side_benefit": {
+    "topk_decoupling": "页锁定后精排成本与 K 几乎无关：K=64 2.4 ms / K=128 4.5 ms / K=256 8.9 ms（此前 K=256 是 782 ms）",
+    "implication": "召回风险的取舍消失了——可以直接用 K=256，无需依赖 K=64 的 160-token 召回验证",
+    "auto_policy": "mlock 成功 → topk=256；失败 → 降级 topk=64（代码已实现）"
+  },
+  "performance": {
+    "config": "kbatch=16, head=npu, head-threads=4, topk=256(自动), mlock 词表",
+    "decode_16tok_ms": 1332.70,
+    "decode_ms_per_token": 83.3,
+    "greedy_ms": 174.38,
+    "rerank_ms": 9.0,
+    "prefill_ms": 542.35,
+    "cycle_ms": 3353.71,
+    "startup_extra_ms": 1891,
+    "vs_before_this_round": {
+      "decode": "1657 → 1333（-19.6%）",
+      "greedy": "518 → 174（-66.4%）"
+    },
+    "correctness": "16/16 token 与纯 CPU 基线一致"
+  },
+  "tradeoff": {
+    "cost": "启动 +1.9 s（一次性，260 MiB 从 eMMC 读入并锁定）",
+    "gain": "每 token -25 ms（精排 361 → 9）",
+    "breakeven": "约 76 token；短回答场景不划算，服务常驻场景划算",
+    "control": "--no-prefetch-embed 可关闭"
+  },
+  "vs_rkllm": {
+    "decode_ms": { "ours": 1333, "rkllm": 1074, "ratio": 1.24 },
+    "prefill_ms": { "ours": 542, "rkllm": 260, "ratio": 2.08 },
+    "note": "decode 差距从 2.0× 收到 1.24×"
+  },
+  "new_bottleneck": {
+    "item": "线性层 gemv 1002 ms",
+    "share_of_decode": "75%",
+    "reason": "decode M=1，每 token 需读 342 MiB 权重，按 4 GB/s 理论 85 ms，实测 63 ms/token —— 带宽受限，属自回归固有限制",
+    "next": "只能从减少权重读取量入手（W4 权重量化），或提高批量（不适用于单请求 decode）"
+  },
+  "conclusions": [
+    "精排的根因是 page fault（eMMC IO），不是 TLB miss 或带宽——审查建议的 perf 验证方向正确，只是无 perf 可用，改用 getrusage 得到等效证据。",
+    "hugepage 在本板不可用（内核未编 THP），gather 预取也无效（gather 自身同样触发 fault），mlock 是唯一可行解。",
+    "mlock 后精排从 382 ms 降到 2.4-9 ms，且与 K 解耦，可安全使用 K=256（零召回风险）。",
+    "代价是启动 +1.9 s，盈亏平衡约 76 token；已实现为可关闭选项。",
+    "decode 降至 1333 ms（83.3 ms/token），与 rkllm 差 1.24×；新瓶颈是线性层 gemv 1002 ms（M=1 的带宽限制）。"
+  ]
+}

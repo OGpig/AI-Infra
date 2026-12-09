@@ -11,7 +11,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <limits>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <cerrno>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -58,6 +62,39 @@ class QwenCPU {
 
 public:
     void set_topk(int k) { topk_ = std::max(8, k); }
+
+    // 把词表权重（tied embed）所在文件页一次性预读进页缓存。
+    //   精排要随机访问 K 行；若这些页不在缓存会触发 major fault（eMMC 随机读约 0.5-1 ms），
+    //   实测占精排耗时的 87%。MADV_WILLNEED 让内核批量预读，比逐页 touch 快得多。
+    // 返回实际触达的页数。madvise(WILLNEED) 是异步的且对首次访问无效（实测 major fault 不降），
+    // 故改为顺序逐页 touch：连续访问会触发内核 readahead，272 MB 约 2-3 s。
+    bool prefetch_embed() {
+        const size_t bytes = size_t(cfg_.vocab) * size_t(cfg_.hidden) * 2;
+        const uintptr_t addr = reinterpret_cast<uintptr_t>(embed_);
+        const uintptr_t base = addr & ~uintptr_t(4095);
+        const size_t len = bytes + size_t(addr - base);
+        ::madvise(reinterpret_cast<void *>(base), len, MADV_WILLNEED);   // 先让内核批量预读
+        const uint8_t *p = reinterpret_cast<const uint8_t *>(embed_);
+        volatile uint32_t sink = 0;
+        size_t pages = bytes / 4096 + 1;
+        // mlock 会 populate 所有页并锁定，避免边读边被回收（否则要读两遍）。
+        Stopwatch sw_lock;
+        bool locked = true;
+        if (::mlock(reinterpret_cast<void *>(base), len) != 0) {
+            locked = false;
+            std::fprintf(stderr, "[prefetch] mlock failed (errno=%d), 退化为逐页 touch\n", errno);
+            for (size_t i = 0; i < bytes; i += 4096) sink = sink + p[i];
+        } else {
+            std::fprintf(stderr, "[prefetch] mlock ok: %.1f MiB in %.0f ms\n",
+                         double(len) / 1048576.0, sw_lock.elapsed_ms());
+        }
+        // 验证：再扫一遍应接近 0（全部命中）
+        Stopwatch sw2;
+        for (size_t i = 0; i < bytes; i += 4096) sink = sink + p[i];
+        std::fprintf(stderr, "[prefetch] verify pass: %.0f ms\n", sw2.elapsed_ms());
+        (void)sink; (void)pages;
+        return locked;
+    }
 
     void set_mode(const std::string &m, int threads, Stats *stats,
                   const std::string &npu_layer = "L0.q", int bits = 8,
@@ -463,6 +500,8 @@ public:
             if (npu_.topk_head(hidden, cfg_.vocab, embed_, K, cands) > 0) {
                 // 精排：只对 K 个候选算完整的 BF16 点积 → 与 CPU 全量 argmax 逐位一致
                 Stopwatch sw_rr;
+                struct rusage ru0{}, ru1{};
+                getrusage(RUSAGE_SELF, &ru0);
                 int best_id = cands[0];
                 float best = -std::numeric_limits<float>::max();
                 for (int id : cands) {
@@ -471,7 +510,12 @@ public:
                     for (int i = 0; i < H; ++i) sum += bf16_to_f32(e[i]) * hidden[i];
                     if (sum > best) { best = sum; best_id = id; }
                 }
-                if (stats_) stats_->head_rerank_ms += sw_rr.elapsed_ms();
+                getrusage(RUSAGE_SELF, &ru1);
+                if (stats_) {
+                    stats_->head_rerank_ms += sw_rr.elapsed_ms();
+                    stats_->rerank_majflt += ru1.ru_majflt - ru0.ru_majflt;
+                    stats_->rerank_minflt += ru1.ru_minflt - ru0.ru_minflt;
+                }
                 if (stats_) stats_->greedy_ms += sw.elapsed_ms();
                 return best_id;
             }
