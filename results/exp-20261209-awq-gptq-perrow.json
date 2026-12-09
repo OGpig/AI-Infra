@@ -1,0 +1,48 @@
+{
+  "exp_id": "exp-20261209-awq-gptq-perrow",
+  "date": "2026-12-09",
+  "goal": "在 NPU 可落地的 per-row scale 约束下实现 AWQ 与 GPTQ，与朴素 RTN 对比质量",
+  "setup": {
+    "constraint": "rknn_matmul 的 B 侧只能 per-row scale；GPTQ 用 group_size=-1，AWQ 用 per-channel(输出)+输入侧缩放，均不改变量化粒度",
+    "calibration": "wikitext rows[:400]，取 64 段 × 256 token（约 16k token）",
+    "evaluation": "wikitext rows[400:700]，不同片段，避免过拟合",
+    "fp32_baseline_ppl": 38.0299,
+    "note": "此评测集与之前 +5.2% 那组不同，绝对值不可跨集比较，只看同集内的相对排序"
+  },
+  "results": {
+    "W8": {
+      "rtn": { "ppl": 41.2992, "delta": "+8.6%" },
+      "awq": { "ppl": 40.5748, "delta": "+6.7%" },
+      "gptq": { "ppl": 39.3732, "delta": "+3.5%" }
+    },
+    "W4": {
+      "rtn": { "ppl": 118.7210, "delta": "+212.2%" },
+      "awq": { "failed": "裁剪搜索 20 次 × 169 层 超时" },
+      "gptq": { "ppl": 103.5056, "delta": "+172.2%" }
+    }
+  },
+  "key_finding": "**W8 下 GPTQ 把 PPL 从 +8.6% 降到 +3.5%（改善 5.1 个百分点）**，且 per-row 约束不变、可直接落地到现有 pack 格式。W4 即使 GPTQ 也只从 +212% 降到 +172%，仍不可用",
+  "implementation_bugs_found": [
+    "① H 收集用 Linear 自名做 key，应用时用父模块名 → H.get() 全返回 None，补偿用单位矩阵（W8 崩到 +220%）",
+    "② damp 用固定绝对值 0.05，而 H 对角是激活二阶矩（量级数百）→ H 近奇异、Hinv 爆炸；应改为 percdamp × mean(diag(H))",
+    "③ QLinear 对已量化的结果重新估 scale 再编码一次 → 二次量化误差；应让量化函数返回它实际使用的 scale"
+  ],
+  "algorithm_validation": {
+    "method": "单层单元测试：随机 W(512×896)、X(512×896)，比较 X@Wᵀ 的重建误差",
+    "bits8": { "rtn_err": 2.175e-05, "gptq_err": 6.335e-06, "ratio": 0.291 },
+    "bits4": { "rtn_err": 7.149e-03, "gptq_err": 2.093e-03, "ratio": 0.293 },
+    "note": "GPTQ 的权重 L2 距离反而比 RTN 更大（0.18 vs 0.11）——正常，它优化的是层输出误差而非权重距离"
+  },
+  "conclusions": [
+    "**GPTQ 在 W8 下是真实收益**：同集 +8.6% → +3.5%，速度与体积不变（仍是 W8，带宽不减）。",
+    "**AWQ 在 W8 下有效但不如 GPTQ**（+6.7% vs +3.5%），且裁剪搜索在 CPU 上很慢。",
+    "**W4 per-row 即使 GPTQ 也不可用**（+172%）：4bit 下每行 896 个权重共用一个 scale，量化步长太粗，误差补偿无法弥补。",
+    "所以量化方向的收益是 **质量提升**（W8 + GPTQ），不是 **带宽节省**（W4 走不通）。"
+  ],
+  "next_steps_if_adopted": [
+    "把 GPTQ 生成的反量化权重 + per-row scale 写进 pack（格式不变，仍是 INT8 NATIVE + per-row scale）",
+    "量化器加 --method gptq，离线跑 GPTQ（需校准数据 + Hessian，0.5B 在 CPU 上约 3 分钟）",
+    "用全量 wikitext 复核（当前仅 256 token 评测）",
+    "验证下游任务（不能只看 PPL）"
+  ]
+}
