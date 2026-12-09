@@ -51,7 +51,7 @@
   },
   "performance": {
     "config": "kbatch=16, head=npu, head-threads=4, topk=256(自动), mlock 词表",
-    "decode_16tok_ms": 1332.70,
+    "decode_16tok_ms": 1332.7,
     "decode_ms_per_token": 83.3,
     "greedy_ms": 174.38,
     "rerank_ms": 9.0,
@@ -71,15 +71,23 @@
     "control": "--no-prefetch-embed 可关闭"
   },
   "vs_rkllm": {
-    "decode_ms": { "ours": 1333, "rkllm": 1074, "ratio": 1.24 },
-    "prefill_ms": { "ours": 542, "rkllm": 260, "ratio": 2.08 },
+    "decode_ms": {
+      "ours": 1333,
+      "rkllm": 1074,
+      "ratio": 1.24
+    },
+    "prefill_ms": {
+      "ours": 542,
+      "rkllm": 260,
+      "ratio": 2.08
+    },
     "note": "decode 差距从 2.0× 收到 1.24×"
   },
   "new_bottleneck": {
     "item": "线性层 gemv 1002 ms",
     "share_of_decode": "75%",
-    "reason": "decode M=1，每 token 需读 342 MiB 权重，按 4 GB/s 理论 85 ms，实测 63 ms/token —— 带宽受限，属自回归固有限制",
-    "next": "只能从减少权重读取量入手（W4 权重量化），或提高批量（不适用于单请求 decode）"
+    "reason": "decode M=1，每 token 需读 341 MiB 线性层权重（357.6 MB）。实测 56.1 ms/token，反推有效带宽 6.4 GB/s（非此前假设的 4 GB/s）；按 6.4 GB/s 理论下限 55.9 ms，确实已打满。属自回归单请求的带宽固有限制",
+    "next": "两条不混精度的路：① 多请求批处理（M>1 摊薄带宽，不改精度）；② W4 独立对比线（换对手 rkllm W4A16，需同时报 PPL/召回）"
   },
   "conclusions": [
     "精排的根因是 page fault（eMMC IO），不是 TLB miss 或带宽——审查建议的 perf 验证方向正确，只是无 perf 可用，改用 getrusage 得到等效证据。",

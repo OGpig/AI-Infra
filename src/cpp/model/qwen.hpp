@@ -281,7 +281,7 @@ public:
 
         // CPU 算子分项计时（只统计 prefill，即 m>1 时，避免污染 decode 读数）
         Stopwatch swt;
-        const bool prof = (m > 1 && stats_ != nullptr);
+        const bool prof = (stats_ != nullptr);   // prefill 与 decode 都统计，便于时间轴分析
 
         for (int l = 0; l < cfg_.layers; ++l) {
             const Layer &b = layers_[l];

@@ -227,6 +227,13 @@ int main(int argc, char **argv) {
         double cpu_mv_before = stats.cpu_mv_ms, npu_total_before =
             stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
             stats.npu_run_ms + stats.npu_read_ms;
+        // decode 阶段的精确分段快照（只统计生成期，用于时间轴分析）
+        const double d_cpu_mv0 = stats.cpu_mv_ms, d_up0 = stats.npu_upload_ms,
+                     d_a0 = stats.npu_a_ms, d_run0 = stats.npu_run_ms,
+                     d_rd0 = stats.npu_read_ms, d_norm0 = stats.cpu_norm_ms,
+                     d_rope0 = stats.cpu_rope_ms, d_attn0 = stats.cpu_attn_ms,
+                     d_silu0 = stats.cpu_silu_ms, d_res0 = stats.cpu_res_ms,
+                     d_greedy0 = stats.greedy_ms;
         phase.reset();
         for (int s = 0; s < steps; ++s) {
             require(pos < mc.max_pos, "context length exceeded");
@@ -241,6 +248,28 @@ int main(int argc, char **argv) {
             model.step_batch(pos++, 1, emb, hidden);
         }
         stats.decode_ms = phase.elapsed_ms();
+        {
+            const double tot = stats.decode_ms;
+            const double a = stats.npu_a_ms - d_a0, rn = stats.npu_run_ms - d_run0,
+                         rd = stats.npu_read_ms - d_rd0, up = stats.npu_upload_ms - d_up0,
+                         nm = stats.cpu_norm_ms - d_norm0, rp = stats.cpu_rope_ms - d_rope0,
+                         at = stats.cpu_attn_ms - d_attn0, si = stats.cpu_silu_ms - d_silu0,
+                         re = stats.cpu_res_ms - d_res0, gr = stats.greedy_ms - d_greedy0;
+            const double cpu_ops = nm + rp + at + si + re;
+            const double xfer = a + rd + up;
+            // greedy 里含 head 的 NPU run 与精排，单独看
+            auto pc = [&](double v) { return tot > 0 ? 100.0 * v / tot : 0.0; };
+            std::fprintf(stderr,
+                "\n[decode 时间轴] 总 %.1f ms / %d token = %.1f ms/token\n"
+                "    NPU 执行(run)      : %7.1f ms (%5.1f%%)  ← 期间 CPU 阻塞等待\n"
+                "    CPU 搬运(A写+C读)  : %7.1f ms (%5.1f%%)\n"
+                "    CPU 算子(norm/rope/attn/silu) : %7.1f ms (%5.1f%%)\n"
+                "    greedy 合计(含 head run+精排) : %7.1f ms (%5.1f%%)\n"
+                "    其余(embedding/拆分/bias 等)  : %7.1f ms (%5.1f%%)\n",
+                tot, steps, tot / steps,
+                rn, pc(rn), xfer, pc(xfer), cpu_ops, pc(cpu_ops), gr, pc(gr),
+                tot - rn - xfer - cpu_ops - gr, pc(tot - rn - xfer - cpu_ops - gr));
+        }
         double cpu_mv_after = stats.cpu_mv_ms, npu_total_after =
             stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
             stats.npu_run_ms + stats.npu_read_ms;
