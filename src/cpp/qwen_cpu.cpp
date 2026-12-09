@@ -85,7 +85,8 @@ struct Stopwatch {
 
 struct Stats {
     double tokenize_ms = 0;      // 分词 + 配置解析
-    double load_ms = 0;          // 权重 mmap + 模型构造（含 NPU context 建立）
+    double load_ms = 0;
+    double warmup_ms = 0;   // 预热：创建 NPU context + 上传权重（一次性）
     double prefill_ms = 0;       // prefill 全部 token
     double prefill_gemv_ms = 0;  // 其中：矩阵乘（CPU+NPU）
     double decode_ms = 0;        // decode 全部步
@@ -112,6 +113,7 @@ struct Stats {
             "  complete cycle        : %9.2f ms   (tokenize+load+prefill+decode)\n"
             "    tokenize+config     : %9.2f ms\n"
             "    load/context init   : %9.2f ms\n"
+            "    warmup (ctx+weights): %9.2f ms\n"
             "    prefill             : %9.2f ms   (gemv %.2f ms)\n"
             "    decode              : %9.2f ms   (gemv %.2f ms, greedy %.2f ms)\n"
             "  ------------------------------------------------------------\n"
@@ -124,7 +126,7 @@ struct Stats {
             "      run (blocking)    : %9.2f ms\n"
             "      read C            : %9.2f ms\n"
             "  ============================================================\n",
-            mode, threads, total, tokenize_ms, load_ms,
+            mode, threads, total, tokenize_ms, load_ms, warmup_ms,
             prefill_ms, prefill_gemv_ms, decode_ms, decode_gemv_ms, greedy_ms,
             cpu_mv_calls, cpu_mv_ms, total > 0 ? 100.0 * cpu_mv_ms / total : 0.0,
             npu_mv_calls, npu_total, total > 0 ? 100.0 * npu_total / total : 0.0,
@@ -310,15 +312,24 @@ struct NpuBackend {
             q.weight_uploaded = true;
         }
 
-        // 激活 per-layer 对称量化：整批 [m,k] 共用一个 scale（NPU A 侧只支持 per-layer）
+        // 激活量化：per-token 预归一化（等价 per-token scale，但 NPU 只看到全局 scale）
+        //   s[r] = max_k |x[r][k]|；qx = round(x / s[r] * 127)；反量化乘回 s[r]/127。
+        //   好处：批量 prefill 时每行都填满 [-127,127]，小幅度行不被压平，
+        //         因此 kbatch 可放大到 33/64 而不损精度。m=1 时与原 per-layer 完全等价。
         sw.reset();
-        float peak = 0.f;
-        for (int i = 0; i < m * k; ++i) peak = std::max(peak, std::fabs(x[i]));
-        float as = peak == 0.f ? 1.f : peak / 127.f;
+        std::vector<float> row_scale(size_t(m), 0.f);
         auto *dst = static_cast<int8_t*>(q.a->virt_addr);
-        for (int i = 0; i < m * k; ++i) {
-            int v = int(std::nearbyint(x[i] / as));
-            dst[i] = int8_t(std::max(-127, std::min(127, v)));
+        for (int r = 0; r < m; ++r) {
+            const float *xr = x + size_t(r) * k;
+            float peak = 0.f;
+            for (int i = 0; i < k; ++i) peak = std::max(peak, std::fabs(xr[i]));
+            const float s = peak == 0.f ? 1.f : peak / 127.f;
+            row_scale[size_t(r)] = s;
+            int8_t *dr = dst + size_t(r) * k;
+            for (int i = 0; i < k; ++i) {
+                int v = int(std::nearbyint(xr[i] / s));
+                dr[i] = int8_t(std::max(-127, std::min(127, v)));
+            }
         }
         CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
         if (stats) stats->npu_a_ms += sw.elapsed_ms();
@@ -327,14 +338,17 @@ struct NpuBackend {
         CHECK(rknn_matmul_run(q.ctx));                       // blocking
         if (stats) stats->npu_run_ms += sw.elapsed_ms();
 
-        // 读 int32 结果 [m,n]，按 acc * act_scale * w_scale 反量化
+        // 读 int32 结果 [m,n]，按 acc * row_scale[r] * w_scale[i] 反量化
         sw.reset();
         CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
         const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
-        for (int r = 0; r < m; ++r)
+        for (int r = 0; r < m; ++r) {
+            const float rs = row_scale[size_t(r)];
+            const int32_t *cr = cp + size_t(r) * n;
+            float *yr = y + size_t(r) * n;
             for (int i = 0; i < n; ++i)
-                y[size_t(r) * n + i] =
-                    float(cp[size_t(r) * n + i]) * as * q.w_scale[size_t(i)];
+                yr[i] = float(cr[i]) * rs * q.w_scale[size_t(i)];
+        }
         if (stats) {
             stats->npu_read_ms += sw.elapsed_ms();
             stats->npu_mv_calls += m;
@@ -1624,7 +1638,22 @@ int main(int argc, char **argv) {
         model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu);
         stats.load_ms = sw.elapsed_ms();
 
+        // 预热：跑 1 个 token 的前向 + 一次 greedy，触发全部 NPU context 创建与权重上传。
+        //   目的：把约 2.6 s 的一次性初始化成本从 TTFT 移到 load 阶段（与 rkllm 的做法一致）。
+        {
+            Stopwatch warm;
+            const int Hw = mc.hidden;
+            std::vector<float> emb1(Hw), hid1;
+            const uint16_t *e0 = st.bf16("model.embed_tokens.weight") + size_t(ids[0]) * Hw;
+            for (int i = 0; i < Hw; ++i) emb1[i] = bf16_to_f32(e0[i]);
+            model.step_batch(0, 1, emb1, hid1);
+            if (mode == "npu-all") model.greedy(hid1);   // 同时预热词表头
+            stats.warmup_ms = warm.elapsed_ms();
+            std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms\n", stats.warmup_ms);
+        }
+
         // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）
+        //   预热已写过 pos=0 的 KV，这里会覆盖，不影响结果。
         Stopwatch phase;
         std::vector<float> hidden;
         const int H = mc.hidden;

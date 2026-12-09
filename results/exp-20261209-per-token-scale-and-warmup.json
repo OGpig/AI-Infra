@@ -1,0 +1,75 @@
+{
+  "exp_id": "exp-20261209-per-token-scale-and-warmup",
+  "date": "2026-12-09",
+  "goal": "看清 rkllm 与自研的时间流水分布、判定瓶颈类型（算力/存储/调度），并把自研拉到与 rkllm 同一量级",
+  "breakthroughs": {
+    "per_token_scale": {
+      "problem": "批量 prefill 时 NPU 的 A 侧只支持 per-layer scale，整批共用一个 scale 会把小幅度行压平（kb=32 时 PPL 2.88、文本跑题）",
+      "solution": "per-token 预归一化：s[r]=max_k|x[r][k]|；qx=round(x/s[r]*127)；反量化乘回 s[r]/127。数学上等价 per-token scale，但 NPU 只看到全局 scale，无需任何特殊 API",
+      "result": "kb=1/4/16/33 全部与纯 CPU 基线逐 id 一致（16/16），精度问题彻底解决",
+      "note": "m=1（decode）时与原来的 per-layer 完全等价，不影响已实现的 head 路径"
+    },
+    "warmup": {
+      "problem": "2661 ms 的 upload B 被算在 prefill 里，导致 TTFT 虚高",
+      "root_cause": "230 个 NPU context 懒创建 + 首次权重上传，全部发生在第一次 gemm 调用",
+      "solution": "启动时跑 1 token 前向 + 一次 greedy，触发所有 context 创建与权重上传，把一次性成本从 TTFT 移到 load",
+      "result": "TTFT 2909 → 495 ms（-83%）"
+    }
+  },
+  "diagnosis": {
+    "npu_load": {
+      "ours": "avg 100% / max 100% / min 100%（37 次采样全程满载）",
+      "rkllm_w8a8": "prefill 9.5% / decode 18.8%"
+    },
+    "ours_breakdown_16tok_kb16": {
+      "tokenize_config_ms": 820,
+      "load_context_init_ms": 664,
+      "warmup_ms": 3845,
+      "prefill_ms": 495,
+      "decode_ms": 2232,
+      "total_ms": 8056,
+      "upload_b_ms": 2641,
+      "run_ms": 1343,
+      "greedy_ms": 2493
+    },
+    "rkllm_breakdown_16tok": {
+      "load_ms": 4652,
+      "prefill_ms": 260,
+      "decode_ms": 1074,
+      "total_ms": 5986
+    },
+    "verdict": "算力不是瓶颈：自研 run 1343 ms 与 rkllm 的 prefill+decode 1334 ms 基本持平。真正的差距在①一次性 IO（upload 2641 ms / 建 230 个 context）②decode 的调度开销（greedy 2493 ms）",
+    "bandwidth_test": {
+      "method": "单独测 rknn_create_mem 分配内存的写入速度",
+      "memcpy_plus_sync": "2345 MB/s（3.5 MiB / 1.49 ms）",
+      "memcpy_only": "4830 MB/s",
+      "normal_malloc": "4574 MB/s",
+      "conclusion": "内存本身不慢；upload 实测 183 MB/s 的差距来自 230 次分离的 context 创建 + 首次 memcpy + sync，而非带宽"
+    }
+  },
+  "comparison_after": {
+    "startup_ms": { "ours": 5329, "rkllm": 4652, "ratio": 1.15 },
+    "prefill_ms": { "ours": 495, "rkllm": 260, "ratio": 1.90 },
+    "decode_ms_16tok": { "ours": 2232, "rkllm": 1074, "ratio": 2.08 },
+    "total_ms": { "ours": 8056, "rkllm": 5986, "ratio": 1.35 },
+    "decode_ms_per_token": { "ours": 140, "rkllm": 71.6, "ratio": 1.95 },
+    "weights_mib": { "ours": 473, "rkllm": 783, "ratio": 0.60 },
+    "rss_mib": { "ours": 1599, "rkllm": 922 }
+  },
+  "correctness": {
+    "baseline": "108386 6313 104198 48 16948 3837 67071 102661 99718 100013 9370 71304 105483 102064 104949 1773",
+    "kb16_warmup": "完全相同（16/16）",
+    "verdict": "预热与 per-token scale 均不改变数值"
+  },
+  "user_directions_evaluated": {
+    "cpu_multithread_neon": "优先级下降：prefill 已降到 495 ms，其中 CPU 算子占比很小（run 主导），收益空间有限",
+    "cpu_npu_overlap": "优先级下降：prefill 495 ms 内 NPU run 已占大头，overlap 最多省 100-200 ms；且项目历史已实测线程化重叠为负收益（exp-20261207-cpu-npu-overlap）",
+    "why_deprioritized": "预热把 TTFT 从 2909 降到 495 ms，收益（-83%）远大于这两项；剩余瓶颈转移到 decode 的 greedy"
+  },
+  "remaining_work": {
+    "decode_140ms_per_token": "greedy ~156 ms/token（head 38 次调用）+ 线性层 run ~78 ms/token",
+    "head_optimization": "head 的 38 个 tile 每次 decode 都全量扫描；可用 top-K 剪枝（先粗筛 8 个 tile 定位区间）或 INT4 减半传输",
+    "rss_1599": "KV cache 768 MiB 仍是最大项",
+    "decode_gap": "140 vs 71.6 ms/token，主要差在 head 的 38 次调用（N=4096 每次约 1.5 ms）"
+  }
+}

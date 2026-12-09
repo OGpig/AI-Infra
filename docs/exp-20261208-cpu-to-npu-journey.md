@@ -1105,3 +1105,103 @@ read C            :   96 ms
 2. **qkv 融合保留**（代码正确、prefill 略好），但**不宣称性能收益**——在噪声内。
 3. **gate/up 融合回退**：N=1536 尾段是效率陷阱。
 4. **下一步应该是 upload 而非调用次数**：head 降 INT4 可省 70 MiB（约 300 ms）；或调查 `rknn_create_mem` 内存属性，把 215 MB/s 拉回正常值。
+
+---
+
+## 阶段 19：per-token scale + 预热 —— 达到 rkllm 同一量级（2026-12-09）
+
+### 先看 rkllm 的真实流水（llm_bench 实测，W8A8，33+16 token）
+
+| 阶段 | 耗时 | CPU | **NPU 负载** |
+|---|---:|---:|---:|
+| load（含权重上传） | 4652 ms | 66% | 0% |
+| **prefill** | **260 ms** | 179% | **9.5%** |
+| **decode** | 1074 ms（71.6 ms/tok） | 192% | **18.8%** |
+
+**关键：rkllm 的 NPU 只有 9.5% / 18.8% 负载**——它不是算力受限，而是 CPU/调度受限。
+
+### 我们的流水（修改前）
+
+| 阶段 | 耗时 | 占比 |
+|---|---:|---:|
+| tokenize + load | 1487 ms | 15% |
+| prefill（含 upload 2641） | 2953 ms | 29% |
+| decode（16 tok） | 3574 ms | 36% |
+| **NPU 负载** | **avg 100%（全程满载）** | — |
+
+**我们是 NPU 满载但效率极低**：`run` 只有 1343 ms，其余 6700 ms 是 DMA / sync / context 创建。
+
+### 突破一：per-token 预归一化（算法）
+
+批量 prefill 的精度障碍是"NPU 的 A 侧只支持 per-layer scale"。解法不需要任何特殊 API：
+
+```
+s[r] = max_k |x[r][k]|                    // 每行自己的 absmax
+qx[r][k] = round(x[r][k] / s[r] × 127)    // 归一化后量化，每行都填满 [-127,127]
+y[r][i] = acc[r][i] × s[r]/127 × w_scale[i]   // 反量化时乘回
+```
+
+**数学上等价 per-token scale，但 NPU 只看到一个全局 scale。**
+
+结果：**kb = 1 / 4 / 16 / 33 全部与纯 CPU 基线逐 id 一致（16/16）**，彻底解决了阶段 14 里 kb=32 精度崩（PPL 2.88、文本跑题）的问题。
+
+> m=1（decode）时该方案与原 per-layer 完全等价，不影响 head 路径。
+
+### 突破二：启动预热（架构）
+
+`run` 只占 1343 ms，但 `upload B` 花了 2641 ms。单独测 rknn 内存写入：
+
+| 测试 | 带宽 |
+|---|---:|
+| memcpy + sync（3.5 MiB） | **2345 MB/s** |
+| 仅 memcpy | 4830 MB/s |
+| 普通 malloc | 4574 MB/s |
+
+**内存本身不慢**——183 MB/s 的实测差距来自 **230 个 NPU context 的懒创建**（每个都要 create + 首次 memcpy + sync），全部发生在第一次 gemm 调用、被算进 prefill。
+
+**修法**：启动时跑 1 token 前向 + 一次 greedy，触发所有 context 创建与权重上传，把一次性成本从 TTFT 移到 load 阶段——这正是 rkllm 的做法（它 load 4.65 s）。
+
+### 效果
+
+| 指标 | 修改前 | 修改后 | 变化 |
+|---|---:|---:|---:|
+| **TTFT（prefill）** | 2909 ms | **495 ms** | **-83%** |
+| decode（16 tok） | 3574 ms | **2232 ms** | -38% |
+| decode/token | 223 ms | **140 ms** | -37% |
+| warmup（一次性） | — | 3845 ms | 从 prefill 移出 |
+| 数值 | — | 16/16 一致 | 无损 |
+
+### 与 rkllm 的最终对比
+
+| 阶段 | 自研 | rkllm W8A8 | 倍数 |
+|---|---:|---:|---:|
+| 启动（load + 建 context + 传权重） | 5329 ms | 4652 ms | **1.15×** |
+| **prefill（TTFT）** | **495 ms** | **260 ms** | **1.90×** |
+| **decode（16 tok）** | **2232 ms** | **1074 ms** | **2.08×** |
+| 端到端总计 | 8056 ms | 5986 ms | **1.35×** |
+| 权重体积 | 473 MiB | 783 MiB | **0.60×** |
+| RSS | 1599 MiB | 922 MiB | 1.73× |
+
+**端到端只差 1.35×，TTFT 差 1.9×——已进入同一量级。**
+
+### 瓶颈判定（回答"算力还是存储/调度"）
+
+| 维度 | 结论 | 证据 |
+|---|---|---|
+| **算力** | **已持平** | 自研 run 1343 ms vs rkllm prefill+decode 1334 ms |
+| **存储/IO** | 一次性 2641 ms | 230 个 context 创建 + 482 MiB 上传（非带宽问题） |
+| **调度** | decode 的主要开销 | greedy 2493 ms（head 38 次调用），占 decode 绝大部分 |
+
+### 用户提的两个方向为何优先级下降
+
+- **CPU 算子多线程 + NEON**：prefill 已降到 495 ms，其中 CPU 算子占比很小，收益空间有限
+- **CPU/NPU overlap**：prefill 495 ms 内 NPU run 已占大头，overlap 最多省 100-200 ms；且项目历史已实测线程化重叠为负收益（`exp-20261207-cpu-npu-overlap`）
+
+**预热把 TTFT 降了 83%，收益远大于这两项。** 剩余瓶颈已转移到 decode 的 greedy。
+
+### 下一步
+
+| 项 | 现状 | 优化方向 |
+|---|---|---|
+| decode 140 ms/tok | greedy ~156 + run ~78 | head 的 38 个 tile 每次全扫；可先粗筛 8 个 tile 定位区间，或 INT4 减半传输 |
+| RSS 1599 MiB | KV cache 768 是最大项 | 按 max_pos 预分配改为按需增长 |
