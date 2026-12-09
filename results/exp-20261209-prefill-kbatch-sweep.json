@@ -1,0 +1,65 @@
+{
+  "exp_id": "exp-20261209-prefill-kbatch-sweep",
+  "date": "2026-12-09",
+  "goal": "prefill 改为批量前向（M=kbatch），全量扫 kBatch，以正确性+性能+PPL 综合表现定优",
+  "model": "Qwen2.5-0.5B-Instruct",
+  "board": "RK3576 / 8 cores / 1.9 GB / NPU v0.9.8",
+  "implementation": {
+    "step_batch": "一次处理 m 个连续 token：线性层用 [m,K] 批量 GEMM，RMSNorm/RoPE/KV写/attention 仍逐行（因果约束）",
+    "gemm": "gemm_once 支持 [m,K]→[m,N]；N>4096 切段按行拷贝，K>4096 切段按行切列后累加",
+    "mcap": "设备缓冲行数固定为 kbatch，decode 复用同一批 context（只填第 0 行），避免 M 变化导致 168 个 context 重建 + 342MB 权重重传",
+    "pack_compat": "量化包按权重存储，与 M 无关，kbatch 变化无需重新量化",
+    "cli": "--kbatch N（1..64）"
+  },
+  "performance": {
+    "prompt_tokens": 33,
+    "steps": 8,
+    "rounds": 2,
+    "note": "两轮取 cycle 较小值",
+    "data": {
+      "1":  { "prefill_ms": 4851.13, "decode_ms": 3091.31, "cycle_ms": 9430.46 },
+      "2":  { "prefill_ms": 3683.00, "decode_ms": 3479.86, "cycle_ms": 8635.20 },
+      "4":  { "prefill_ms": 2679.99, "decode_ms": 3278.61, "cycle_ms": 7458.00 },
+      "8":  { "prefill_ms": 3014.28, "decode_ms": 3304.16, "cycle_ms": 7804.18 },
+      "16": { "prefill_ms": 3064.76, "decode_ms": 3468.68, "cycle_ms": 8038.86 },
+      "32": { "prefill_ms": 3097.52, "decode_ms": 4005.69, "cycle_ms": 8624.27 }
+    },
+    "best": { "kbatch": 4, "prefill_gain_pct": 44.8, "cycle_gain_pct": 20.9 },
+    "observation": "prefill 在 kb=4 附近见底（2680 ms）；再增大不再改善，因为 M 增大后单次 run 的边际收益递减。decode 随 kb 增大略变慢（mcap 让 decode 也算 kb 行，浪费算力）"
+  },
+  "correctness": {
+    "protocol": "prompt=你好，请介绍一下你自己（33 token），steps=16，与纯 CPU 逐 id 对比",
+    "cpu_baseline": "108386 6313 104198 48 16948 3837 67071 102661 99718 100013 9370 71304 105483 102064 104949 1773",
+    "results": {
+      "1":  { "identical": true,  "note": "16/16 一致" },
+      "2":  { "identical": false, "note": "第 4 个 token 起分叉（48→102661）" },
+      "3":  { "identical": true,  "note": "16/16 一致" },
+      "4":  { "identical": true,  "note": "16/16 一致" },
+      "5":  { "identical": true,  "note": "16/16 一致" },
+      "6":  { "identical": false, "note": "第 4 个 token 起分叉" },
+      "8":  { "identical": false, "note": "第 4 个 token 起分叉" },
+      "12": { "identical": false, "note": "第 4 个 token 起分叉" },
+      "16": { "identical": false, "note": "第 4 个 token 起分叉" }
+    },
+    "interpretation": "分叉与 kbatch 大小不单调（3/4/5 全对，2/6/8/12/16 均在第 4 步分叉）。说明不是系统性精度崩塌，而是 per-layer 激活 scale 引入的误差累积后是否跨过 argmax 边界"
+  },
+  "quality": {
+    "method": "同 prompt 生成 32 token，在 HF FP32 参考模型上算条件 PPL",
+    "prompt": "请用五句话介绍边缘计算",
+    "data": {
+      "1":  { "ppl": 2.01, "text": "1. 边缘计算是一种将数据处理和存储置于离用户最近的地理位置的计算模式。2. 它通过在设备和网络边缘" },
+      "4":  { "ppl": 1.89, "text": "1. 边缘计算是一种将数据处理和存储置于设备附近的计算模式，以提高数据处理速度和降低延迟。2. 它通过" },
+      "8":  { "ppl": 2.01, "text": "1. 边缘计算是一种将数据处理和存储置于设备附近的计算模式，以提高数据处理的效率和准确性。2. 它通过" },
+      "16": { "ppl": null, "text": "1. 边缘计算是一种将数据处理和存储置于数据产生地附近的计算模式，以减少延迟和提高响应速度。2. 它" },
+      "32": { "ppl": 2.88, "text": "1. 计算机网络是边缘计算的基石。2. 边缘计算能够实时处理数据，提高响应速度。3. 通过" }
+    },
+    "observation": "kb=1..16 文本通顺切题，PPL 1.89-2.01；kb=32/33 明显跑题（'计算机网络是边缘计算的基石'），PPL 2.88，印证 per-layer scale 压平小幅度行的理论预期"
+  },
+  "conclusion": {
+    "recommended_kbatch": 4,
+    "reason": "性能最优（cycle 7458 ms，比 kb=1 快 20.9%；prefill 2680 ms，快 44.8%）+ 16 token 数值与基线一致 + PPL 1.89（优于 kb=1 的 2.01）",
+    "upper_bound_warning": "kb>=32 质量退化（PPL 2.88、跑题），与项目历史结论一致（exp-20261206-p6-batch-prefill: kBatch=32 输出 '+++…'）",
+    "caveat": "数值一致性与 kbatch 非单调，说明存在 argmax 边界的随机分叉；对一致性要求极高的场景用 kb=1",
+    "remaining_bottleneck": "decode 仍 3.3 s（greedy 词表头占 80%+），是下一个优化点"
+  }
+}

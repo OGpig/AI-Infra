@@ -190,17 +190,22 @@ struct NpuBackend {
     int bits = 8;                          // 权重量化位宽：4（W4A8）或 8（W8A8）
     Stats *stats = nullptr;
     const PackReader *pack = nullptr;      // 非空时从量化包取权重，跳过运行时量化
+    // 设备缓冲的固定行数：prefill 用 kbatch，decode 复用同一批 context（只填第 0 行），
+    // 避免 M 变化导致 168 个 context 重建 + 342MB 权重重传。
+    int mcap = 1;
 
     struct Ctx {
         rknn_matmul_ctx ctx{};
         rknn_tensor_mem *a=nullptr, *b=nullptr, *c=nullptr;
-        int K = 0, N = 0, bits = 8;
+        int K = 0, N = 0, bits = 8, M = 1;
         bool ready = false;
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
-        void init(int k, int n, int b_) {
-            if (ready && K == k && N == n && bits == b_) return;   // 复用已建 context
-            if (ready) {   // 形状/位宽变了：销毁旧 context
+        void init(int k, int n, int b_, int m) {
+            if (ready && K == k && N == n && bits == b_ && M == m) return;   // 完全复用
+            // M 变化时 B 里的权重仍然有效，但 A/C 尺寸变了，必须重建；
+            // 重建后重新从量化包 memcpy（代价约 2 ms/段）。
+            if (ready) {
                 if (c) rknn_destroy_mem(ctx, c);
                 if (b) rknn_destroy_mem(ctx, b);
                 if (a) rknn_destroy_mem(ctx, a);
@@ -208,7 +213,7 @@ struct NpuBackend {
                 ready = false;
             }
             rknn_matmul_info info{};
-            info.M = 1; info.K = k; info.N = n;
+            info.M = m; info.K = k; info.N = n;
             // bits=8: INT8×INT8→INT32（W8A8，枚举2）
             // bits=4: INT8×INT4→INT32（W4A8，枚举11，权重 4bit + 激活 8bit）
             info.type = b_ == 4 ? RKNN_INT8_MM_INT4_TO_INT32 : RKNN_INT8_MM_INT8_TO_INT32;
@@ -221,8 +226,8 @@ struct NpuBackend {
             rknn_matmul_set_io_mem(ctx, a, &io.A);
             rknn_matmul_set_io_mem(ctx, b, &io.B);
             rknn_matmul_set_io_mem(ctx, c, &io.C);
-            K = k; N = n; bits = b_; ready = true;
-            weight_uploaded = false;
+            K = k; N = n; bits = b_; M = m; ready = true;
+            weight_uploaded = false;   // A/C 重建后需要重新灌 B
             w_scale.assign(size_t(n), 1.f);
         }
         ~Ctx() {
@@ -244,12 +249,14 @@ struct NpuBackend {
     void set_stats(Stats *s) { stats = s; }
     void set_bits(int b) { bits = b; }
 
-    // 单次 GEMV（W8A8）：权重 INT8 + 激活 INT8 → NPU 出 INT32，再乘两级 scale 回 FP32。
-    //   B: NATIVE 布局 + per-row scale；A: per-layer scale；C: int32。
-    void gemv_once(const std::string &key, const uint16_t *w, const float *x,
-                   float *y, int n, int k, int col0, int col_step) {
+    // 单次 GEMM（W8A8）：权重 INT8 + 激活 INT8 → NPU 出 INT32，再乘两级 scale 回 FP32。
+    //   B: NATIVE 布局 + per-row scale；A: [m,k] per-layer scale；C: [m,n] int32。
+    //   m=1 时就是 GEMV（decode 路径），m>1 是批量 prefill。
+    void gemm_once(const std::string &key, const uint16_t *w, const float *x,
+                   float *y, int n, int k, int col0, int col_step, int m) {
         Ctx &q = pool[key];
-        q.init(k, n, bits);
+        const int Mbuf = std::max(m, mcap);   // 缓冲行数（≥ 实际行数）
+        q.init(k, n, bits, Mbuf);
         Stopwatch sw;
         // 权重常驻：每个 key 只上传一次。
         //   有量化包时：直接从包里取「已量化+已 NATIVE 打包」的字节，memcpy 即可；
@@ -260,7 +267,6 @@ struct NpuBackend {
             int pn = 0, pk = 0, pbits = 0;
             if (pack && pack->get(key, &pdata, &pscale, &pn, &pk, &pbits) && pn == n &&
                 pk == k && pbits == bits) {
-                if (stats) stats->npu_pack_ms += sw.elapsed_ms();   // 查表耗时（近 0）
                 sw.reset();
                 std::memcpy(q.b->virt_addr, pdata, size_t(n) * k * bits / 8);
                 CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
@@ -278,13 +284,13 @@ struct NpuBackend {
             q.weight_uploaded = true;
         }
 
-        // 激活 per-layer 对称量化：scale = max|x| / 127
+        // 激活 per-layer 对称量化：整批 [m,k] 共用一个 scale（NPU A 侧只支持 per-layer）
         sw.reset();
         float peak = 0.f;
-        for (int i = 0; i < k; ++i) peak = std::max(peak, std::fabs(x[i]));
+        for (int i = 0; i < m * k; ++i) peak = std::max(peak, std::fabs(x[i]));
         float as = peak == 0.f ? 1.f : peak / 127.f;
         auto *dst = static_cast<int8_t*>(q.a->virt_addr);
-        for (int i = 0; i < k; ++i) {
+        for (int i = 0; i < m * k; ++i) {
             int v = int(std::nearbyint(x[i] / as));
             dst[i] = int8_t(std::max(-127, std::min(127, v)));
         }
@@ -295,46 +301,61 @@ struct NpuBackend {
         CHECK(rknn_matmul_run(q.ctx));                       // blocking
         if (stats) stats->npu_run_ms += sw.elapsed_ms();
 
-        // 读 int32 结果，按 acc * act_scale * w_scale 反量化
+        // 读 int32 结果 [m,n]，按 acc * act_scale * w_scale 反量化
         sw.reset();
         CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
         const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
-        for (int i = 0; i < n; ++i) y[i] = float(cp[i]) * as * q.w_scale[size_t(i)];
+        for (int r = 0; r < m; ++r)
+            for (int i = 0; i < n; ++i)
+                y[size_t(r) * n + i] =
+                    float(cp[size_t(r) * n + i]) * as * q.w_scale[size_t(i)];
         if (stats) stats->npu_read_ms += sw.elapsed_ms();
-        if (stats) ++stats->npu_mv_calls;
+        if (stats) stats->npu_mv_calls += m;
     }
 
-    void gemv(const std::string &name, const uint16_t *w, const float *x,
-              float *y, int n, int k) {
+    // 批量 GEMM（m 行）：切块逻辑与 m 无关，递归时把 m 原样传下去。
+    void gemm(const std::string &name, const uint16_t *w, const float *x,
+              float *y, int n, int k, int m) {
         // N 方向切段：NPU 单次 N 上限 4096，gate/up 的 N=4864 要切成 4096+768。
         // W 是 [n,k] 行优先，取第 done 起 nn 行 → 指针 w + done*k（连续）。
+        // 输出 y 是 [m,n] 行优先，取第 done 起 nn 列 → 每行偏移 done，需按行拷。
         if (n > K_LIMIT) {
             int done = 0, seg = 0;
+            std::vector<float> part;
             while (done < n) {
                 int nn = std::min(K_LIMIT, n - done);
                 std::string key = name + ".nseg" + std::to_string(seg++);
-                // 递归：此时子块 n=nn, k 不变，走下面的单次路径
-                gemv(key, w + size_t(done) * k, x, y + done, nn, k);
+                part.assign(size_t(m) * nn, 0.f);
+                gemm(key, w + size_t(done) * k, x, part.data(), nn, k, m);
+                for (int r = 0; r < m; ++r)
+                    std::copy(part.begin() + size_t(r) * nn,
+                              part.begin() + size_t(r + 1) * nn,
+                              y + size_t(r) * n + done);
                 done += nn;
             }
             return;
         }
         // K 方向切段：down_proj 的 K=4864 → 4096+768，部分和累加
         if (k > K_LIMIT) {
-            std::fill(y, y + n, 0.f);
-            std::vector<float> part(size_t(n), 0.f);
+            std::fill(y, y + size_t(m) * n, 0.f);
+            std::vector<float> part(size_t(m) * n, 0.f);
             int done = 0, seg = 0;
             while (done < k) {
                 int kk = std::min(K_LIMIT, k - done);
                 std::string key = name + ".kseg" + std::to_string(seg++);
-                gemv_once(key, w, x + done, part.data(), n, kk, done, k);
-                for (int i = 0; i < n; ++i) y[i] += part[i];
+                // 激活按行切列：第 r 行的第 done 起 kk 个元素 = x + r*k + done
+                std::vector<float> xseg(size_t(m) * kk);
+                for (int r = 0; r < m; ++r)
+                    std::copy(x + size_t(r) * k + done, x + size_t(r) * k + done + kk,
+                              xseg.begin() + size_t(r) * kk);
+                gemm_once(key, w, xseg.data(), part.data(), n, kk, done, k, m);
+                for (size_t i = 0; i < size_t(m) * n; ++i) y[i] += part[i];
                 done += kk;
             }
             return;
         }
-        // 单次 GEMV：K、N 都 ≤ 4096
-        gemv_once(name, w, x, y, n, k, 0, k);
+        // 单次 GEMM：K、N 都 ≤ 4096
+        gemm_once(name, w, x, y, n, k, 0, k, m);
     }
 
 };
@@ -981,7 +1002,7 @@ class QwenCPU {
 public:
     void set_mode(const std::string &m, int threads, Stats *stats,
                   const std::string &npu_layer = "L0.q", int bits = 8,
-                  const PackReader *pack = nullptr) {
+                  const PackReader *pack = nullptr, int kbatch_cap = 1) {
         mode_ = m; threads_ = threads; stats_ = stats;
         npu_layers_.clear();
         size_t p = 0;
@@ -996,45 +1017,56 @@ public:
         npu_.set_bits(bits);
         npu_.set_stats(stats);
         npu_.pack = pack;
+        npu_.mcap = std::max(1, kbatch_cap);
     }
 
 private:
-    void matvec(const std::string &name, const uint16_t *w, const float *x,
-                float *y, int n, int k) {
+    // 批量矩阵乘：x 是 [m,k] 行优先，y 是 [m,n] 行优先。m=1 即原 matvec。
+    void matmul_rows(const std::string &name, const uint16_t *w, const float *x,
+                     float *y, int n, int k, int m) {
         // NPU 路径：npu-one 只让 --npu-layer 指定的投影（逗号分隔）走 NPU
         if (mode_ == "npu-one" && npu_layers_.count(name)) {
-            npu_.gemv(name, w, x, y, n, k);
+            npu_.gemm(name, w, x, y, n, k, m);
             return;
         }
         if (mode_ == "npu-all") {
             // 用完整层名做 key（"L3.gate"），让每层每个投影各有一个常驻 context，
-            // 权重只在首次上传；切块后缀（.nseg/.kseg）由 gemv 内部追加。
-            npu_.gemv(name, w, x, y, n, k);
+            // 权重只在首次上传；切块后缀（.nseg/.kseg）由 gemm 内部追加。
+            npu_.gemm(name, w, x, y, n, k, m);
             return;
         }
-        // CPU 路径：threads_>1 时把输出行分给多个线程
+        // CPU 路径：按 (行块 × 输出行) 分给多线程
         Stopwatch sw;
-        auto row_range = [&](int begin, int end) {
-            for (int i = begin; i < end; ++i) {
-                const uint16_t *row = w + size_t(i) * k;
-                float sum = 0.f;
-                for (int j = 0; j < k; ++j) sum += bf16_to_f32(row[j]) * x[j];
-                y[i] = sum;
+        auto work = [&](int rbeg, int rend) {
+            for (int r = rbeg; r < rend; ++r) {
+                const float *xr = x + size_t(r) * k;
+                float *yr = y + size_t(r) * n;
+                for (int i = 0; i < n; ++i) {
+                    const uint16_t *row = w + size_t(i) * k;
+                    float sum = 0.f;
+                    for (int j = 0; j < k; ++j) sum += bf16_to_f32(row[j]) * xr[j];
+                    yr[i] = sum;
+                }
             }
         };
         if (threads_ <= 1) {
-            row_range(0, n);
+            work(0, m);
         } else {
-            int nt = std::min(threads_, n);
+            int nt = std::min(threads_, m);
             std::vector<std::thread> ts;
             ts.reserve(nt);
             for (int t = 0; t < nt; ++t) {
-                int beg = n * t / nt, end = n * (t + 1) / nt;
-                ts.emplace_back(row_range, beg, end);
+                int beg = m * t / nt, end = m * (t + 1) / nt;
+                ts.emplace_back(work, beg, end);
             }
             for (auto &t : ts) t.join();
         }
-        if (stats_) { stats_->cpu_mv_ms += sw.elapsed_ms(); ++stats_->cpu_mv_calls; }
+        if (stats_) { stats_->cpu_mv_ms += sw.elapsed_ms(); stats_->cpu_mv_calls += m; }
+    }
+    // 单行封装：decode 路径与既有调用点保持不变
+    void matvec(const std::string &name, const uint16_t *w, const float *x,
+                float *y, int n, int k) {
+        matmul_rows(name, w, x, y, n, k, 1);
     }
     static void add_bias(float *y, const uint16_t *b, int n) {
         for (int i = 0; i < n; ++i) y[i] += bf16_to_f32(b[i]);
@@ -1087,6 +1119,99 @@ public:
             kcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
             vcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
         }
+    }
+
+    // 批量前向：一次处理 m 个连续 token（pos0..pos0+m-1），用于 prefill。
+    //   embeddings 是 [m, H] 行优先；输出 hidden 是最后一行（第 m-1 个 token）的最终状态。
+    //   线性层用 M=m 的批量 GEMM；RoPE / KV 写 / attention 仍逐行（因果约束）。
+    void step_batch(int pos0, int m, const std::vector<float> &embeddings,
+                    std::vector<float> &hidden) {
+        const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
+        const int KV = cfg_.kv_heads * D;
+        const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
+
+        std::vector<float> h(embeddings.begin(), embeddings.begin() + size_t(m) * H);  // 残差流
+        std::vector<float> x(size_t(m) * H), q(size_t(m) * H), k(size_t(m) * KV),
+            v(size_t(m) * KV), att(size_t(m) * H);
+        std::vector<float> gate(size_t(m) * I), up(size_t(m) * I), act(size_t(m) * I),
+            down(size_t(m) * H);
+        std::vector<float> scores(size_t(pos0 + m));
+
+        for (int l = 0; l < cfg_.layers; ++l) {
+            const Layer &b = layers_[l];
+            std::string p = "L" + std::to_string(l) + ".";
+            // 1) 输入 RMSNorm（逐行）
+            for (int r = 0; r < m; ++r)
+                rmsnorm(h.data() + size_t(r) * H, b.attn_norm, x.data() + size_t(r) * H,
+                        H, cfg_.eps);
+            // 2) Q/K/V 批量投影 + 逐行 bias
+            matmul_rows(p + "q", b.wq, x.data(), q.data(), H, H, m);
+            matmul_rows(p + "k", b.wk, x.data(), k.data(), KV, H, m);
+            matmul_rows(p + "v", b.wv, x.data(), v.data(), KV, H, m);
+            for (int r = 0; r < m; ++r) {
+                add_bias(q.data() + size_t(r) * H, b.qb, H);
+                add_bias(k.data() + size_t(r) * KV, b.kb, KV);
+                add_bias(v.data() + size_t(r) * KV, b.vb, KV);
+            }
+            // 3) RoPE（逐行，pos = pos0 + r）+ 4) 写 KV cache
+            for (int r = 0; r < m; ++r) {
+                const int pos = pos0 + r;
+                rope(q.data() + size_t(r) * H, heads, pos, cfg_.theta);
+                rope(k.data() + size_t(r) * KV, cfg_.kv_heads, pos, cfg_.theta);
+                std::copy(k.begin() + size_t(r) * KV, k.begin() + size_t(r + 1) * KV,
+                          kcache_[l].data() + size_t(pos) * KV);
+                std::copy(v.begin() + size_t(r) * KV, v.begin() + size_t(r + 1) * KV,
+                          vcache_[l].data() + size_t(pos) * KV);
+            }
+            // 5) attention：逐行做因果（第 r 行只看 0..pos0+r）
+            const float inv_sqrt_d = 1.f / std::sqrt(float(D));
+            for (int r = 0; r < m; ++r) {
+                const int pos = pos0 + r;
+                float *ar = att.data() + size_t(r) * H;
+                std::fill(ar, ar + H, 0.f);
+                for (int hh = 0; hh < heads; ++hh) {
+                    const float *qh = q.data() + size_t(r) * H + hh * D;
+                    const int kvh = hh / kv_mul;
+                    float peak = -std::numeric_limits<float>::max();
+                    for (int t = 0; t <= pos; ++t) {
+                        const float *kt = kcache_[l].data() + size_t(t) * KV + kvh * D;
+                        float dot = 0.f;
+                        for (int d = 0; d < D; ++d) dot += qh[d] * kt[d];
+                        scores[t] = dot * inv_sqrt_d;
+                        peak = std::max(peak, scores[t]);
+                    }
+                    float total = 0.f;
+                    for (int t = 0; t <= pos; ++t) {
+                        scores[t] = std::exp(scores[t] - peak);
+                        total += scores[t];
+                    }
+                    float *ah = ar + hh * D;
+                    for (int t = 0; t <= pos; ++t) {
+                        const float prob = scores[t] / total;
+                        const float *vt = vcache_[l].data() + size_t(t) * KV + kvh * D;
+                        for (int d = 0; d < D; ++d) ah[d] += prob * vt[d];
+                    }
+                }
+            }
+            // 6) o_proj 批量 + 残差
+            matmul_rows(p + "o", b.wo, att.data(), x.data(), H, H, m);
+            for (size_t i = 0; i < size_t(m) * H; ++i) h[i] += x[i];
+            // 7) FFN：RMSNorm（逐行）→ gate/up 批量 → SiLU → down 批量 → 残差
+            for (int r = 0; r < m; ++r)
+                rmsnorm(h.data() + size_t(r) * H, b.mlp_norm, x.data() + size_t(r) * H,
+                        H, cfg_.eps);
+            matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
+            matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
+            for (size_t i = 0; i < size_t(m) * I; ++i) {
+                const float g = gate[i];
+                act[i] = (g / (1.f + std::exp(-g))) * up[i];
+            }
+            matmul_rows(p + "down", b.wd, act.data(), down.data(), H, I, m);
+            for (size_t i = 0; i < size_t(m) * H; ++i) h[i] += down[i];
+        }
+        // 最后一行做 final norm，作为下一个 token 的输入
+        hidden.assign(h.begin() + size_t(m - 1) * H, h.begin() + size_t(m) * H);
+        rmsnorm(hidden.data(), final_norm_, hidden.data(), H, cfg_.eps);
     }
 
     // 单 token 前向：输入该 token 的 embedding（FP32），输出最后一层 hidden（未过 lm_head）
@@ -1208,7 +1333,8 @@ static void usage(const char *argv0) {
                  "  --npu-layer: npu-one 模式走 NPU 的投影名，逗号分隔（默认 L0.q，如 L0.q,L0.k,L0.v）\n"
                  "  --threads  : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n"
                  "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n"
-                 "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n",
+                 "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n"
+                 "  --kbatch   : prefill 批量大小（1=逐token；8/16/32 批量；默认 1）\n",
                  argv0);
 }
 
@@ -1239,6 +1365,7 @@ int main(int argc, char **argv) {
         std::string mode = "cpu";
         std::string npu_layer = "L0.q";
         int qbits = 8;
+        int kbatch = 1;
         std::string pack_path;
         int threads = 1;
         std::vector<int> override_ids;
@@ -1254,6 +1381,7 @@ int main(int argc, char **argv) {
             else if (flag == "--npu-layer") npu_layer = v;
             else if (flag == "--bits") qbits = std::stoi(v);
             else if (flag == "--pack") pack_path = v;
+            else if (flag == "--kbatch") kbatch = std::stoi(v);
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -1270,13 +1398,14 @@ int main(int argc, char **argv) {
         require(steps > 0, "--steps must be positive");
         require(threads > 0, "--threads must be positive");
         require(qbits == 4 || qbits == 8, "--bits must be 4 or 8");
+        require(kbatch >= 1 && kbatch <= 64, "--kbatch must be 1..64");
         require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
                 "--mode must be cpu | npu-one | npu-all");
         require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
 
         Stats stats;
         Stopwatch wall;
-        std::fprintf(stderr, "[qwen_cpu] mode=%s threads=%d\n", mode.c_str(), threads);
+        std::fprintf(stderr, "[qwen_cpu] mode=%s threads=%d kbatch=%d\n", mode.c_str(), threads, kbatch);
 
         std::fprintf(stderr, "[qwen_cpu] loading config / tokenizer / weights ...\n");
         J cfg = load_json(dir / "config.json");
@@ -1311,20 +1440,25 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "[qwen_cpu] pack loaded: %zu segs, %.1f MiB\n",
                          pack->count(), double(pack->bytes()) / 1048576.0);
         }
-        model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get());
+        model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch);
         stats.load_ms = sw.elapsed_ms();
 
-        // 逐 token prefill（不做批量，流程最直观）
+        // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）
         Stopwatch phase;
         std::vector<float> hidden;
         const int H = mc.hidden;
-        for (size_t pos = 0; pos < ids.size(); ++pos) {
-            std::vector<float> emb(H);
-            const uint16_t *e = st.bf16("model.embed_tokens.weight") + size_t(ids[pos]) * H;
-            for (int i = 0; i < H; ++i) emb[i] = bf16_to_f32(e[i]);
-            model.step(int(pos), emb, hidden);
-            if ((pos + 1) % 8 == 0 || pos + 1 == ids.size())
-                std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", pos + 1, ids.size());
+        const uint16_t *emb_table = st.bf16("model.embed_tokens.weight");
+        for (size_t done = 0; done < ids.size();) {
+            const int m = int(std::min<size_t>(size_t(kbatch), ids.size() - done));
+            std::vector<float> embs(size_t(m) * H);
+            for (int r = 0; r < m; ++r) {
+                const uint16_t *e = emb_table + size_t(ids[done + r]) * H;
+                for (int i = 0; i < H; ++i) embs[size_t(r) * H + i] = bf16_to_f32(e[i]);
+            }
+            model.step_batch(int(done), m, embs, hidden);
+            done += size_t(m);
+            if (done % 8 == 0 || done == ids.size())
+                std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", done, ids.size());
         }
         stats.prefill_ms = phase.elapsed_ms();
         stats.prefill_gemv_ms = stats.cpu_mv_ms +
