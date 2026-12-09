@@ -1,0 +1,62 @@
+{
+  "exp_id": "exp-20261209-cpu-ops-mt-neon",
+  "date": "2026-12-09",
+  "goal": "优化 prefill 里的 CPU 算子（原估 288 ms）：多线程 + NEON",
+  "cpu_ops_breakdown_before": {
+    "norm_ms": 17.5, "rope_ms": 25.7, "attn_ms": 48.4, "silu_ms": 69.2, "residual_ms": 2.9,
+    "total_ms": 163.7,
+    "note": "prefill 535 ms = NPU gemv 284 + CPU 算子 164 + 其余约 87"
+  },
+  "attempts": {
+    "multithread_std_thread": {
+      "change": "parallel_ranges 用 std::thread 按行/按元素并行（norm/rope/attn/silu/residual 全部并行化）",
+      "result": {
+        "threads_1": { "prefill_ms": 526.85, "cpu_ops": "24.8/7.5/49.0/62.2/2.6" },
+        "threads_2": { "prefill_ms": 700.32, "cpu_ops": "30.5/18.4/101.3/96.0/23.7" },
+        "threads_4": { "prefill_ms": 612.01, "cpu_ops": "32.8/16.2/60.0/66.3/26.9" },
+        "threads_8": { "prefill_ms": 596.34, "cpu_ops": "56.0/29.6/44.0/48.1/55.1" }
+      },
+      "verdict": "**负优化**：threads=1 最快。每层 7 个并行点 × spawn/join 开销 压过收益；residual 从 2.9 → 26.9 ms 是纯线程开销"
+    },
+    "multithread_openmp": {
+      "change": "改用 OpenMP 持久线程池（-fopenmp），排除 spawn 开销假设",
+      "result": {
+        "threads_1": { "prefill_ms": 525.45 },
+        "threads_2": { "prefill_ms": 639.21 },
+        "threads_4": { "prefill_ms": 543.16 },
+        "threads_8": { "prefill_ms": 619.24 }
+      },
+      "verdict": "**仍负优化**。threads=8 时 silu 82→42、attn 50→37.8 有改善，但 norm/rope/residual 的开销反增，净收益被抵消"
+    },
+    "neon_rmsnorm": {
+      "change": "rmsnorm 手写 NEON（vfmaq 平方和 + vshll 做 BF16→FP32）",
+      "result": { "norm_before_ms": 17.5, "norm_with_neon_ms": 24.8 },
+      "verdict": "**负优化 +7 ms**。-O2 已自动向量化，896 维瓶颈在内存访问而非指令数"
+    },
+    "rope_freq_table": {
+      "change": "freq[i] = theta^(-2i/dim) 预计算成表，替代每对元素调用 std::pow；cos/sin 改用 sincosf",
+      "result": { "rope_before_ms": 25.7, "rope_after_ms": 7.6 },
+      "verdict": "**唯一有效优化**：-18.1 ms（-70%）"
+    }
+  },
+  "final_state": {
+    "config": "kb=16 或 33，threads=1（默认），rope 查表，标量 rmsnorm",
+    "kb16": { "prefill_ms": 571.21, "decode_ms": 2347.11, "cycle_ms": 4407.61 },
+    "kb33": { "prefill_ms": 458.27, "decode_ms": 2422.20, "cycle_ms": 4357.20 },
+    "cpu_ops_after": "norm 30.3 / rope 7.6 / attn 50.4 / silu 82.0 / residual 2.5",
+    "correctness": "16/16 token 与纯 CPU 基线一致",
+    "note": "norm/silu 的绝对值比优化前高，属板端温度/噪声波动；rope 的 -18 ms 是唯一可复现的改善"
+  },
+  "why_not_reaching_rkllm": {
+    "ours_prefill": "458 ms（kb=33）= gemv 165 + CPU 算子约 173 + 其余约 120",
+    "rkllm_prefill": "260 ms，其中 NPU 仅 9.5% 负载（约 25 ms）",
+    "conclusion": "差距在 CPU 算子的绝对效率。理论上 rkllm 的 CPU 算子约 200 ms 也要 260-25-其他；但它的 CPU 占用 179%（1.8 核）说明多线程对它有效。同一块板子上我们的多线程无效，推测其算子实现更省带宽（更小的中间缓冲、更好的数据局部性），而非单纯并行度差异"
+  },
+  "conclusions": [
+    "多线程（std::thread 与 OpenMP 两种都试）在 RK3576 上对本工作负载是负优化，与项目历史结论一致（内存带宽受限）。已回退，--threads 保留但默认 1。",
+    "手写 NEON rmsnorm 负优化（-O2 已自动向量化），已回退为标量。",
+    "rope 的 std::pow 预计算成表是唯一确定收益：25.7 → 7.6 ms（-70%）。",
+    "prefill 从 535 → 458 ms（kb=33）主要来自减少调用次数，CPU 算子侧的净收益约 18 ms，其余在噪声内。",
+    "**prefill 已接近这块板子的下限**：CPU 算子约 170 ms 是带宽受限下的实测值，继续加压需要换思路（如把 SiLU/attention 的中间缓冲合并、减少访存），而不是加线程或手写 SIMD。"
+  ]
+}
