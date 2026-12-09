@@ -1,0 +1,71 @@
+{
+  "exp_id": "exp-20261209-hqq-dualquant-feasibility",
+  "date": "2026-12-09",
+  "goal": "评估 HQQ / DualQuant 能否在 rknn_matmul 的硬件约束下优于朴素量化",
+  "hardware_constraints": {
+    "matmul_types": "RKNN_INT8_MM_INT8_TO_INT32（W8A8）、RKNN_INT8_MM_INT4_TO_INT32（W4A8）",
+    "scale_granularity": "B 侧只能 per-row（每输出通道一个 scale）",
+    "group_wise_blocker": "NPU 一次算完 K=896 的累加只返回一个 int32；group-wise 需要按 group 分别累加再乘各自 scale，除非把 K 切成 group_size 段跑多次（896/128=7 次），代价不可接受",
+    "set_quant_params_limit": "注释写明 only support INT8×INT8→INT8/INT32，不支持 INT4 路径",
+    "conclusion": "PER_GROUP_SYM 枚举存在，但实际不可用于我们的场景"
+  },
+  "methods_analyzed": {
+    "hqq": {
+      "principle": "半二次分裂，交替优化 scale 与 code；免校准；支持 1-8 bit；group-wise（如 group=128）",
+      "reported_quality": "INT4 下 PPL +0.14（5.68→5.82），接近 GPTQ 的 +0.10",
+      "feasibility": "**不可落地**——其收益依赖 group-wise scale，而硬件只支持 per-row"
+    },
+    "dualquant": {
+      "principle": "双尺度（per-row 权重 + per-column 激活 rescale），免校准，通过最小化权重重建 MSE 求 scale；目标是 W4A4",
+      "feasibility": "**理论上可折进权重**（x@W^T = (x/s)@(W·diag(s))^T），不改变量化粒度",
+      "measured": "**实测反而更差**：W4 + 列缩放 PPL 168.161（+768%），远差于朴素 RTN 的 51.687（+167%）",
+      "why_fails": "① 其 per-column scale 是为 A4 设计，我们激活是 A8 已经够准，做 rescale 只破坏权重 per-row 量化；② 我们用『列 absmax^0.5』近似，而论文的 scale 是解优化问题得到的，近似方向不对"
+    },
+    "awq_style": {
+      "principle": "per-channel scale（用激活统计）+ 权重缩放，把离群通道负担从权重挪走",
+      "measured": "alpha=0.3 → 52.976（+174%），alpha=0.5 → 59.329（+206%），均差于 RTN 的 51.687",
+      "why_fails": "AWQ 的完整方法还包含 weight clipping 与 grid search；仅做 per-channel scale 不足以救 W4 per-row"
+    }
+  },
+  "measured_results": {
+    "test_set": "wikitext 512 token, window 256, Qwen2.5-0.5B-Instruct",
+    "ppl": {
+      "fp32": 19.366,
+      "w8a8_perrow": 20.372,
+      "w8a8_delta": "+5.2%",
+      "w4_rtn_perrow": 51.687,
+      "w4_rtn_delta": "+166.9%",
+      "w4_dualquant_colscale": 168.161,
+      "w4_dualquant_delta": "+768.3%",
+      "w4_awq_a03": 52.976,
+      "w4_awq_a05": 59.329
+    },
+    "historical_cross_check": "此前 exp-20261208-w4a8-vs-w8a8 在生成文本上测得 W4A8 PPL 12.76 vs W8A8 2.36（5.4×），方向一致：W4 per-row 不可用",
+    "w4_pergroup_reference": "W4 group=128 曾测得 +32% vs FP32（exp-20261206-own-quant-ppl_g128），说明 group-wise 确实有效，但硬件用不了"
+  },
+  "conclusions": [
+    "**HQQ 与 DualQuant 都不能在 rknn_matmul 上复现其论文效果**，但原因不同：HQQ 受限于 group-wise 不可用；DualQuant 的 per-column rescale 虽有理论可行性，但在 W4A8 场景实测负收益。",
+    "**W4 per-row 在本硬件上本质不可用**：朴素 RTN +167%，三种改进方法均未能救回。",
+    "**W8A8 per-row + per-token 已是本硬件的质量上限**：PPL +5.2%，且已验证 160 token 与纯 CPU 逐 id 一致。",
+    "量化方法的选择空间被硬件粒度锁死——这不是算法问题，是 API 边界问题。"
+  ],
+  "viable_directions_if_continuing": [
+    {
+      "direction": "词表头单独 W4 + 两阶段精排补偿",
+      "gain": "权重 473 → 403 MiB（-15%），decode 带宽 480 → 411 MiB",
+      "feasibility": "**较高**：head 的粗筛允许误差，精排用 BF16 embed 重算 top-K，可吸收 W4 的误差",
+      "need_check": "召回率（K=256 时候选是否仍覆盖真 top-1）"
+    },
+    {
+      "direction": "W8 的 scale 用 MSE 最小化替代 absmax",
+      "gain": "PPL 从 +5.2% 降到 +4% 量级（估计）",
+      "feasibility": "高，per-row 约束不变",
+      "need_check": "实测确认改善幅度"
+    },
+    {
+      "direction": "逐层混合精度（敏感层 W8、其余 W4）",
+      "gain": "取决于敏感层占比",
+      "feasibility": "低——需逐层敏感度扫描，且 W4 即使少数层也可能拖垮 PPL"
+    }
+  ]
+}
