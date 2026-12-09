@@ -95,6 +95,9 @@ struct Stats {
     double cpu_mv_ms = 0;        // CPU GEMV 累计
     double npu_convert_ms = 0;   // BF16→INT8 量化 + NATIVE 打包（无包时）
     double npu_pack_ms = 0;      // 量化包查表（有包时，应接近 0）
+    // 按输出维度 N 分桶的调用统计：定位「固定开销 vs 计算」的占比
+    struct Bucket { int count = 0; double total_ms = 0; };
+    std::map<int, Bucket> by_n;
     double npu_upload_ms = 0;    // memcpy 到 B + sync TO_DEVICE
     double npu_a_ms = 0;         // 写 A + sync TO_DEVICE
     double npu_run_ms = 0;       // rknn_matmul_run（blocking）
@@ -127,6 +130,14 @@ struct Stats {
             npu_mv_calls, npu_total, total > 0 ? 100.0 * npu_total / total : 0.0,
             npu_convert_ms, npu_pack_ms, npu_upload_ms, npu_a_ms, npu_run_ms,
             npu_read_ms);
+        if (!by_n.empty()) {
+            std::fprintf(stderr, "  NPU calls by N  (count / total_ms / avg_us):\n");
+            for (const auto &kv : by_n) {
+                const double avg = kv.second.count ? kv.second.total_ms / kv.second.count : 0;
+                std::fprintf(stderr, "    N=%-5d : %6d / %9.2f / %7.1f\n",
+                             kv.first, kv.second.count, kv.second.total_ms, avg * 1000.0);
+            }
+        }
     }
 };
 
@@ -264,6 +275,7 @@ struct NpuBackend {
     //   m=1 时就是 GEMV（decode 路径），m>1 是批量 prefill。
     void gemm_once(const std::string &key, const uint16_t *w, const float *x,
                    float *y, int n, int k, int col0, int col_step, int m) {
+        Stopwatch t_call;   // 本次调用的总耗时（含 A 写入、sync、run、读回）
         Ctx &q = pool[key];
         // 词表头只在 decode 用（M=1），不参与 prefill 的批量缓冲（避免白算 mcap 行）
         const bool is_head = key.rfind("head.", 0) == 0;
@@ -285,6 +297,8 @@ struct NpuBackend {
                 if (stats) stats->npu_upload_ms += sw.elapsed_ms();
                 q.w_scale.assign(pscale, pscale + n);
             } else {
+                if (w == nullptr)
+                    throw std::runtime_error("no pack segment and no source weights for: " + key);
                 auto native = to_quant_native(w, n, k, col0, col_step, q.w_scale, bits);
                 if (stats) stats->npu_convert_ms += sw.elapsed_ms();
 
@@ -321,8 +335,13 @@ struct NpuBackend {
             for (int i = 0; i < n; ++i)
                 y[size_t(r) * n + i] =
                     float(cp[size_t(r) * n + i]) * as * q.w_scale[size_t(i)];
-        if (stats) stats->npu_read_ms += sw.elapsed_ms();
-        if (stats) stats->npu_mv_calls += m;
+        if (stats) {
+            stats->npu_read_ms += sw.elapsed_ms();
+            stats->npu_mv_calls += m;
+            auto &bk = stats->by_n[n];
+            bk.count += 1;
+            bk.total_ms += t_call.elapsed_ms();
+        }
     }
 
     // 批量 GEMM（m 行）：切块逻辑与 m 无关，递归时把 m 原样传下去。
@@ -1099,6 +1118,8 @@ class QwenCPU {
     std::unordered_set<std::string> npu_layers_;  // npu-one 模式走 NPU 的投影名集合
     int threads_ = 1;                // CPU 模式的线程数
     bool head_npu_ = true;           // 词表头是否走 NPU
+    bool fused_qkv_ = false;         // 是否有融合 qkv 段（"L0.qkv"）
+    bool fused_gu_ = false;          // 是否有融合 gate/up 段（"L0.gu"）
     Stats *stats_ = nullptr;
 
 public:
@@ -1122,6 +1143,9 @@ public:
         npu_.pack = pack;
         npu_.mcap = std::max(1, kbatch_cap);
         head_npu_ = head_npu;
+        fused_qkv_ = (pack != nullptr && pack->has("L0.qkv"));
+        // gu 的 n=9728 > 4096，包里只有切段名（"L0.gu.nseg0"…），裸名不存在
+        fused_gu_ = (pack != nullptr && pack->has("L0.gu.nseg0"));
     }
 
 private:
@@ -1239,6 +1263,10 @@ public:
             v(size_t(m) * KV), att(size_t(m) * H);
         std::vector<float> gate(size_t(m) * I), up(size_t(m) * I), act(size_t(m) * I),
             down(size_t(m) * H);
+        const int qkv_n = H + 2 * KV;
+        std::vector<float> qkv(fused_qkv_ ? size_t(m) * qkv_n : 0);
+        const int gu_n = 2 * I;
+        std::vector<float> gu(fused_gu_ ? size_t(m) * gu_n : 0);
         std::vector<float> scores(size_t(pos0 + m));
 
         for (int l = 0; l < cfg_.layers; ++l) {
@@ -1248,14 +1276,32 @@ public:
             for (int r = 0; r < m; ++r)
                 rmsnorm(h.data() + size_t(r) * H, b.attn_norm, x.data() + size_t(r) * H,
                         H, cfg_.eps);
-            // 2) Q/K/V 批量投影 + 逐行 bias
-            matmul_rows(p + "q", b.wq, x.data(), q.data(), H, H, m);
-            matmul_rows(p + "k", b.wk, x.data(), k.data(), KV, H, m);
-            matmul_rows(p + "v", b.wv, x.data(), v.data(), KV, H, m);
-            for (int r = 0; r < m; ++r) {
-                add_bias(q.data() + size_t(r) * H, b.qb, H);
-                add_bias(k.data() + size_t(r) * KV, b.kb, KV);
-                add_bias(v.data() + size_t(r) * KV, b.vb, KV);
+            // 2) Q/K/V 投影 + 逐行 bias
+            //    融合路径：包里若有 "L{l}.qkv"（[896+128+128, 896]），一次 GEMM 出三份，
+            //    省掉 k/v 两次 N=128 的小调用（profile 显示每次约 300 μs 固定开销）。
+            if (fused_qkv_) {
+                matmul_rows(p + "qkv", nullptr, x.data(), qkv.data(), qkv_n, H, m);
+                for (int r = 0; r < m; ++r) {
+                    const float *src = qkv.data() + size_t(r) * qkv_n;
+                    float *qr = q.data() + size_t(r) * H;
+                    float *kr = k.data() + size_t(r) * KV;
+                    float *vr = v.data() + size_t(r) * KV;
+                    std::copy(src, src + H, qr);
+                    std::copy(src + H, src + H + KV, kr);
+                    std::copy(src + H + KV, src + qkv_n, vr);
+                    add_bias(qr, b.qb, H);
+                    add_bias(kr, b.kb, KV);
+                    add_bias(vr, b.vb, KV);
+                }
+            } else {
+                matmul_rows(p + "q", b.wq, x.data(), q.data(), H, H, m);
+                matmul_rows(p + "k", b.wk, x.data(), k.data(), KV, H, m);
+                matmul_rows(p + "v", b.wv, x.data(), v.data(), KV, H, m);
+                for (int r = 0; r < m; ++r) {
+                    add_bias(q.data() + size_t(r) * H, b.qb, H);
+                    add_bias(k.data() + size_t(r) * KV, b.kb, KV);
+                    add_bias(v.data() + size_t(r) * KV, b.vb, KV);
+                }
             }
             // 3) RoPE（逐行，pos = pos0 + r）+ 4) 写 KV cache
             for (int r = 0; r < m; ++r) {
@@ -1304,8 +1350,18 @@ public:
             for (int r = 0; r < m; ++r)
                 rmsnorm(h.data() + size_t(r) * H, b.mlp_norm, x.data() + size_t(r) * H,
                         H, cfg_.eps);
-            matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
-            matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
+            // gate/up：有融合段时一次 GEMM 出 [m, 2I]，再按列拆成 gate/up
+            if (fused_gu_) {
+                matmul_rows(p + "gu", nullptr, x.data(), gu.data(), gu_n, H, m);
+                for (int r = 0; r < m; ++r) {
+                    const float *src = gu.data() + size_t(r) * gu_n;
+                    std::copy(src, src + I, gate.data() + size_t(r) * I);
+                    std::copy(src + I, src + gu_n, up.data() + size_t(r) * I);
+                }
+            } else {
+                matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
+                matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
+            }
             for (size_t i = 0; i < size_t(m) * I; ++i) {
                 const float g = gate[i];
                 act[i] = (g / (1.f + std::exp(-g))) * up[i];
@@ -1606,7 +1662,8 @@ int main(int argc, char **argv) {
             std::vector<float> emb(H);
             const uint16_t *e = st.bf16("model.embed_tokens.weight") + size_t(next) * H;
             for (int i = 0; i < H; ++i) emb[i] = bf16_to_f32(e[i]);
-            model.step(pos++, emb, hidden);
+            // decode 也走 step_batch（m=1），使融合 qkv 等优化对 decode 同样生效
+            model.step_batch(pos++, 1, emb, hidden);
         }
         stats.decode_ms = phase.elapsed_ms();
         double cpu_mv_after = stats.cpu_mv_ms, npu_total_after =

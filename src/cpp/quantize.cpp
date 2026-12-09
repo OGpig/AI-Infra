@@ -94,12 +94,11 @@ int main(int argc, char **argv) {
 
         SafeTensors st(dir / "model.safetensors");
 
-        // 7 类投影：(运行时短名, safetensors 后缀, n, k)
+        // 投影：（运行时短名, safetensors 后缀, n, k）
+        //   注意：q/k/v 不在这里——它们由下面「融合 qkv」一段统一提供。
+        //   gate/up 保持独立：实测融合成 N=9728 后尾段只有 1536，效率下降，prefill 反而 +25%（见 exp-20261209-fuse-qkv）。
         struct Proj { const char *short_name, *suffix; int n, k; };
         const Proj projs[] = {
-            {"q",    "self_attn.q_proj", H,  H},
-            {"k",    "self_attn.k_proj", KV, H},
-            {"v",    "self_attn.v_proj", KV, H},
             {"o",    "self_attn.o_proj", H,  H},
             {"gate", "mlp.gate_proj",    I,  H},
             {"up",   "mlp.up_proj",      I,  H},
@@ -139,9 +138,42 @@ int main(int argc, char **argv) {
             items.push_back({s, emb});
         }
 
+        // ---- 融合投影 q/k/v：同层三者共用输入 x，合并成一次 [1152, 896] 的 GEMM ----
+        //   目的：消除 N=128 的 k/v 两次小调用（profile 显示每次约 300 μs 固定开销）。
+        //   权重按 q‖k‖v 顺序拼到临时 buffer（[896+128+128, 896]），再整块量化。
+        //   key 形如 "L0.qkv"，runtime 按列拆回 q/k/v。
+        std::vector<std::vector<uint16_t>> qkv_bufs;   // 保持到量化阶段（生命周期）
+        qkv_bufs.reserve(size_t(L));
+        const int qkv_n = H + 2 * KV;
+        for (int l = 0; l < L; ++l) {
+            const std::string prefix = "model.layers." + std::to_string(l) + ".";
+            require(st.has(prefix + "self_attn.q_proj.weight"), "missing q_proj");
+            const uint16_t *wq = st.bf16(prefix + "self_attn.q_proj.weight");
+            const uint16_t *wk = st.bf16(prefix + "self_attn.k_proj.weight");
+            const uint16_t *wv = st.bf16(prefix + "self_attn.v_proj.weight");
+            std::vector<uint16_t> buf(size_t(qkv_n) * H);
+            std::memcpy(buf.data(), wq, size_t(H) * H * sizeof(uint16_t));
+            std::memcpy(buf.data() + size_t(H) * H, wk, size_t(KV) * H * sizeof(uint16_t));
+            std::memcpy(buf.data() + size_t(H + KV) * H, wv, size_t(KV) * H * sizeof(uint16_t));
+            qkv_bufs.push_back(std::move(buf));
+            SegSpec s;
+            s.key = "L" + std::to_string(l) + ".qkv";
+            s.n = qkv_n;
+            s.k = H;
+            s.row0 = 0;
+            s.col0 = 0;
+            s.col_step = H;
+            items.push_back({s, qkv_bufs.back().data()});
+        }
+
         std::fprintf(stderr,
-                     "[quantize] %zu segments (%d head tiles), bits=%d, H=%d I=%d L=%d KV=%d\n",
-                     items.size(), head_tiles, bits, H, I, L, KV);
+                     "[quantize] %zu segments (%d head tiles + %d fused qkv), bits=%d, H=%d I=%d L=%d KV=%d\n",
+                     items.size(), head_tiles, L, bits, H, I, L, KV);
+
+        // ---- gate/up 不融合 ----
+        //   实测把 gate‖up 合成 N=9728 后，切段变成 4096+4096+1536，
+        //   尾段 1536 效率明显低于原来的 4096+768，prefill 反而从 3138 → 3929ms。
+        //   结论：保留 gate/up 各自独立切片（见 results/exp-20261209-fuse-qkv.json）。
 
         // ---- 逐段量化 ----
         struct Out { PackDesc desc; std::vector<uint8_t> data; std::vector<float> scales; };

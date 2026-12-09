@@ -1,0 +1,66 @@
+{
+  "exp_id": "exp-20261209-fuse-qkv",
+  "date": "2026-12-09",
+  "goal": "按用户提出的三条方向减少 NPU 调用次数：① 提高 kbatch（需解决 per-layer scale）② 算子融合 ③ profile 单次调用构成",
+  "direction_3_profile": {
+    "method": "在 gemm_once 内按输出维度 N 分桶统计 count / total_ms / avg_us",
+    "data_16tok_no_fusion": {
+      "N=128":  { "count": 624,  "total_ms": 189.34,  "avg_us": 303.4, "what": "k/v 投影" },
+      "N=768":  { "count": 624,  "total_ms": 414.53,  "avg_us": 664.3, "what": "gate/up 的 nseg1" },
+      "N=896":  { "count": 1248, "total_ms": 1384.57, "avg_us": 1109.4, "what": "q/o + down 两个 kseg" },
+      "N=4096": { "count": 624,  "total_ms": 1461.27, "avg_us": 2341.8, "what": "gate/up 的 nseg0" }
+    },
+    "finding": "N=128 的调用 303 μs 里几乎全是固定开销（0.11M MAC 只需约 3 μs 计算）；N 越大效率越高（N=4096 达 2.6 GMAC/s，N=896 只有 1.1 GMAC/s）",
+    "conclusion": "小 N 调用的固定开销确实可观，但单次约 300 μs 中包含首次 upload；纯固定部分估计 100-150 μs"
+  },
+  "direction_2_fusion": {
+    "qkv": {
+      "change": "量化器新增 \"L{l}.qkv\" 段（q‖k‖v 拼成 [1152, 896]）；runtime 一次 GEMM 后按列拆回 q/k/v；decode 统一走 step_batch(m=1) 使融合对两者生效",
+      "call_reduction": "每层 3 次 → 1 次；16 token 总调用 5990 → 4800（-20%）",
+      "correctness": "16/16 token 与纯 CPU 基线逐 id 一致",
+      "performance_3rounds_best": {
+        "no_fusion": { "prefill_ms": 3366.15, "decode_ms": 2848.95, "cycle_ms": 7710.29 },
+        "qkv_fusion": { "prefill_ms": 3202.21, "decode_ms": 3057.97, "cycle_ms": 7745.35 }
+      },
+      "verdict": "cycle 差异 0.5%，在板端噪声内；prefill 略好（-5%）、decode 略差（+7%）。调用的固定开销没有 profile 初判的那么高，且融合引入了输出拆分拷贝"
+    },
+    "gate_up": {
+      "change": "把 gate‖up 拼成 [9728, 896]，切 4096+4096+1536 三段",
+      "call_reduction": "每层 4 次 → 3 次",
+      "performance": { "prefill_ms": 3929.39, "cycle_ms": 8873.41 },
+      "verdict": "**负优化**：prefill +25%。尾段只有 N=1536，效率明显低于原来的 4096+768 组合。已回退"
+    }
+  },
+  "direction_1_kbatch": {
+    "status": "未突破",
+    "reason": "kb=32/33 时 per-layer 激活 scale 覆盖整批 33 行，PPL 从 1.93 崩到 2.88、文本跑题（阶段 14 已实测）",
+    "api_investigation": {
+      "found": "rknn_matmul_set_quant_params 支持 RKNN_QUANT_TYPE_PER_CHANNEL_SYM / PER_GROUP_SYM；rknn_matmul_set_dynamic_shape 支持 M 动态",
+      "dynamic_shape_caveat": "项目 roadmap 记录：不能用最大 M 分配 A/C（否则 M=1 被当 64 行算，3.4× 劣化）；set_dynamic_shape 必须在 run 之前调用；且共享 B 省下的内存没体现在 RSS（库内部可能另有拷贝），故项目已放弃",
+      "core_mask_caveat": "rknn_matmul_set_core_mask 仅支持 RK3588，RK3576 不可用",
+      "next_to_try": "用 set_quant_params 试 per-channel（scale_len = M）是否等于 per-token scale，若成立则 kb=33 可无损"
+    }
+  },
+  "real_bottleneck": {
+    "upload_b_ms": 2114,
+    "run_ms": 1425,
+    "write_a_ms": 113,
+    "read_c_ms": 96,
+    "analysis": "482 MiB 权重首次上传约 2.1 s（215 MB/s）是最大项，且是一次性；run 1.4 s 是真实计算。减少调用次数只影响后者的一小部分"
+  },
+  "final_state": {
+    "config": "W8A8 + 离线包（含 head）+ kbatch=4 + head=npu + qkv 融合",
+    "cycle_16tok_ms": 7710,
+    "prefill_ms": 3366,
+    "decode_ms": 2849,
+    "decode_tok_s": 5.6,
+    "quality": "PPL 1.93，16/16 token 与纯 CPU 一致",
+    "vs_rkllm_w8a8": { "decode": "2.5x slower", "weights": "0.60x smaller" }
+  },
+  "conclusions": [
+    "方向 3（profile）最有价值：揭示了真实分布——N=128 固定开销高、N=4096 是计算主力、upload B 才是总耗时第一项。",
+    "方向 2（融合）收益有限：qkv 融合在噪声内（cycle ±0.5%），gate/up 融合是负优化（prefill +25%，已回退）。",
+    "方向 1（提 kb）受 per-layer scale 限制未突破；发现 set_quant_params 的 PER_CHANNEL 可能解决，但需实验验证其 scale 维度语义。",
+    "真正瓶颈已转移：upload B 2.1 s（一次性）+ run 1.4 s。下一步应针对 upload（head 降 INT4 可省 70 MiB）而非继续减少调用次数。"
+  ]
+}
