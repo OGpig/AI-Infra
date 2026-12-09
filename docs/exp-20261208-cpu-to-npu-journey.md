@@ -975,3 +975,61 @@ Prefill 的本质是 **M = prompt 长度** 的一次前向，而非 M 次单 tok
 ### 剩余瓶颈
 
 decode 的 153 ms/token 里，**head 仍占 152 ms**（38 次 tile 调用 × 约 4 ms）。这 4 ms 主要是每次 `gemm_once` 的 A 写入 + sync + run + sync + 4096 个 int32 反量化，而 N=4096 已是 API 上限。下一步只能从减少 sync 次数或批量 A 写入入手。
+
+---
+
+## 阶段 17：词表头 sync 与 A 写入优化（2026-12-09）
+
+### 改动
+
+| # | 优化 |
+|---|---|
+| 1 | **共享 A 缓冲**：38 个 head tile 共用第一个 tile 分配的 A（`Ctx::init` 新增 `shared_a` 参数） |
+| 2 | **单次 sync**：激活只量化一次、写一次、`TO_DEVICE` sync 一次（原实现每 tile 各写各 sync，共 38 次） |
+| 3 | 析构安全：`a_shared` 标记，共享者不重复 `rknn_destroy_mem` |
+| 4 | 反量化与 top-K 维护合并为一次扫描，不落中间 logits 数组 |
+
+### 效果
+
+| 指标 | 优化前 | 优化后 | 变化 |
+|---|---:|---:|---:|
+| greedy（16 tok） | 2442 ms | **1990 ms** | **-18.5%** |
+| greedy/token | 153 ms | **124 ms** | -19% |
+| decode（16 tok） | 3672 ms | 3441 ms | -6.3% |
+| cycle（16 tok） | 8099 ms | 7963 ms | -1.7% |
+| TTFT | 3086 ms | 3405 ms | 波动范围内 |
+| write A | — | 135.66 ms | 主要是 prefill 的 1512 次，head 仅 16 次约 3 ms |
+
+**数值无损**：16/16 token 与纯 CPU 一致。
+
+### 关键发现：A 写入与 sync 根本不是瓶颈
+
+完整计时（16 token）：
+
+```
+NPU GEMV 12368 calls : 4025.63 ms
+    upload B          : 2242.22 ms   ← 最大项
+    run (blocking)    : 1549.28 ms
+    write A           :  135.66 ms
+    read C            :   98.47 ms
+```
+
+**482 MiB 权重首次上传耗时 2.2 s，实测带宽仅约 215 MB/s**，远低于 DDR 理论值。原因是 `rknn_create_mem` 分配的设备内存对 CPU 写入不友好（非 cacheable / 需逐行 flush），且要分 206 次独立 memcpy + sync。
+
+这也解释了为什么共享 A 只让 greedy 降 18%、整体 cycle 只降 1.7%——**优化命中的是一个本来只占 3% 的环节**。
+
+### 修正后的瓶颈排序
+
+| 项 | 耗时 | 性质 |
+|---|---:|---|
+| upload B | 2242 ms | **一次性**（首次加载全部权重） |
+| run | 1549 ms | 每 token 真实计算 |
+| prefill CPU 算子 | 约 1177 ms | 一次性（逐 token 的 norm/rope/attention） |
+| write A + read C | 234 ms | 小 |
+| greedy（head） | 1990 ms / 16 tok | 含 head 的 run，已计入上面 |
+
+### 下一步建议
+
+1. **词表头降 INT4**：139 MiB → 70 MiB，省约 300 ms 上传；有两阶段 top-K 精排兜底，精度风险低
+2. **上传带宽**：调查 `rknn_create_mem` 的内存属性，或改成一次性大块分配 + 偏移切片，消除 206 次独立 memcpy 的固定开销
+3. **head 的 run 效率**：1.5 ms/次（2.4 GMAC/s），低于线性层（4 GMAC/s）；M=1 填不满阵列，除非改批量

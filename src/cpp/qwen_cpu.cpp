@@ -199,18 +199,22 @@ struct NpuBackend {
         rknn_tensor_mem *a=nullptr, *b=nullptr, *c=nullptr;
         int K = 0, N = 0, bits = 8, M = 1;
         bool ready = false;
+        bool a_shared = false;          // A 来自共享池（析构时不可 free）
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
-        void init(int k, int n, int b_, int m) {
-            if (ready && K == k && N == n && bits == b_ && M == m) return;   // 完全复用
-            // M 变化时 B 里的权重仍然有效，但 A/C 尺寸变了，必须重建；
-            // 重建后重新从量化包 memcpy（代价约 2 ms/段）。
+        void init(int k, int n, int b_, int m, rknn_tensor_mem *shared_a = nullptr) {
+            const bool same_a = (shared_a && a == shared_a);
+            if (ready && K == k && N == n && bits == b_ && M == m &&
+                ((shared_a == nullptr && !a_shared) || same_a))
+                return;   // 完全复用
+            // M 或 A 归属变化时 B 里的权重仍有效，但 io 绑定要重来，简单起见重建。
             if (ready) {
                 if (c) rknn_destroy_mem(ctx, c);
                 if (b) rknn_destroy_mem(ctx, b);
-                if (a) rknn_destroy_mem(ctx, a);
+                if (a && !a_shared) rknn_destroy_mem(ctx, a);
                 rknn_matmul_destroy(ctx);
                 ready = false;
+                a = nullptr; b = nullptr; c = nullptr;
             }
             rknn_matmul_info info{};
             info.M = m; info.K = k; info.N = n;
@@ -220,21 +224,27 @@ struct NpuBackend {
             info.B_layout = RKNN_MM_LAYOUT_NATIVE;     // 权重按 32×32 分块
             rknn_matmul_io_attr io{};
             CHECK(rknn_matmul_create(&ctx, &info, &io));
-            a = rknn_create_mem(ctx, io.A.size);
+            if (shared_a) {
+                a = shared_a;                 // 复用别的 context 分配的 A 缓冲
+                a_shared = true;
+            } else {
+                a = rknn_create_mem(ctx, io.A.size);
+                a_shared = false;
+            }
             b = rknn_create_mem(ctx, io.B.size);
             c = rknn_create_mem(ctx, io.C.size);
-            rknn_matmul_set_io_mem(ctx, a, &io.A);
-            rknn_matmul_set_io_mem(ctx, b, &io.B);
-            rknn_matmul_set_io_mem(ctx, c, &io.C);
+            CHECK(rknn_matmul_set_io_mem(ctx, a, &io.A));
+            CHECK(rknn_matmul_set_io_mem(ctx, b, &io.B));
+            CHECK(rknn_matmul_set_io_mem(ctx, c, &io.C));
             K = k; N = n; bits = b_; M = m; ready = true;
-            weight_uploaded = false;   // A/C 重建后需要重新灌 B
+            weight_uploaded = false;
             w_scale.assign(size_t(n), 1.f);
         }
         ~Ctx() {
             if (!ready) return;
             if (c) rknn_destroy_mem(ctx, c);
             if (b) rknn_destroy_mem(ctx, b);
-            if (a) rknn_destroy_mem(ctx, a);
+            if (a && !a_shared) rknn_destroy_mem(ctx, a);   // 共享 A 由创建者释放
             rknn_matmul_destroy(ctx);
         }
         Ctx() = default;
@@ -319,33 +329,85 @@ struct NpuBackend {
     // 词表头 NPU 粗筛：把 lm_head（tied embed_tokens）按 4096 行 tile 轮流算 INT8 点积，
     // 保留 top-K 候选 id（不落盘全部 151936 个 logits）。
     // 调用方再用 BF16 权重精确重算这 K 个，得到无损 argmax。
+    //
+    // 优化（两个）：
+    //   1) 所有 tile 共享同一块 A 缓冲：激活只量化一次、只写一次、只 sync 一次
+    //      （原实现 38 个 tile 各写一次 A + 38 次 sync，是 greedy 的主要开销）。
+    //   2) 反量化与 top-K 维护合并成一次扫描，不落中间 logits 数组。
     // 返回候选数；包里没有 head.t* 时返回 0（调用方回退 CPU 全量）。
     int topk_head(const std::vector<float> &hidden, int vocab, const uint16_t *emb,
                   int K, std::vector<int> &out) {
         out.clear();
         if (!pack) return 0;
         const int H = int(hidden.size());
-        std::vector<float> logits(size_t(K_LIMIT), 0.f);
-        // 维护一个长度 ≤K 的候选表（按分数降序，K 很小，线性插入足够）
+
+        // 激活量化参数（per-layer），整批 tile 共用
+        float peak = 0.f;
+        for (int i = 0; i < H; ++i) peak = std::max(peak, std::fabs(hidden[i]));
+        const float as = peak == 0.f ? 1.f : peak / 127.f;
+
         std::vector<std::pair<float, int>> top;
         top.reserve(size_t(K));
+        rknn_tensor_mem *shared_a = nullptr;   // 第一个 tile 分配的 A，后续复用
+        bool a_written = false;
+
         int v0 = 0, t = 0;
         while (v0 < vocab) {
             const int n = std::min(K_LIMIT, vocab - v0);
             const std::string key = "head.t" + std::to_string(t++);
             if (!pack->has(key)) return 0;   // 包里没有词表头 → 回退 CPU
-            gemm_once(key, emb + size_t(v0) * H, hidden.data(), logits.data(),
-                      n, H, 0, H, 1);
+
+            Ctx &q = pool[key];
+            q.init(H, n, bits, 1, shared_a);
+            if (!shared_a) shared_a = q.a;   // 第一块作为共享 A
+
+            // B：只在首次上传（权重常驻）
+            if (!q.weight_uploaded) {
+                const uint8_t *pdata = nullptr;
+                const float *pscale = nullptr;
+                int pn = 0, pk = 0, pbits = 0;
+                if (!pack->get(key, &pdata, &pscale, &pn, &pk, &pbits) || pn != n ||
+                    pk != H || pbits != bits)
+                    return 0;
+                Stopwatch sw;
+                std::memcpy(q.b->virt_addr, pdata, size_t(n) * H * bits / 8);
+                CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+                if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+                q.w_scale.assign(pscale, pscale + n);
+                q.weight_uploaded = true;
+            }
+
+            // A：整个 decode 步只写一次、只 sync 一次（内容对所有 tile 相同）
+            if (!a_written) {
+                Stopwatch sw;
+                auto *dst = static_cast<int8_t*>(q.a->virt_addr);
+                for (int i = 0; i < H; ++i) {
+                    int v = int(std::nearbyint(hidden[i] / as));
+                    dst[i] = int8_t(std::max(-127, std::min(127, v)));
+                }
+                CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
+                if (stats) stats->npu_a_ms += sw.elapsed_ms();
+                a_written = true;
+            }
+
+            Stopwatch sw;
+            CHECK(rknn_matmul_run(q.ctx));
+            if (stats) stats->npu_run_ms += sw.elapsed_ms();
+
+            sw.reset();
+            CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
+            const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
             for (int i = 0; i < n; ++i) {
-                const float val = logits[size_t(i)];
+                const float val = float(cp[i]) * as * q.w_scale[size_t(i)];
                 if ((int)top.size() < K || val > top.back().first) {
                     auto pos = std::lower_bound(
                         top.begin(), top.end(), std::make_pair(val, INT32_MAX),
-                        [](const auto &a, const auto &b) { return a.first > b.first; });
+                        [](const auto &a_, const auto &b_) { return a_.first > b_.first; });
                     top.insert(pos, {val, v0 + i});
                     if ((int)top.size() > K) top.pop_back();
                 }
             }
+            if (stats) { stats->npu_read_ms += sw.elapsed_ms(); ++stats->npu_mv_calls; }
             v0 += n;
         }
         out.reserve(top.size());

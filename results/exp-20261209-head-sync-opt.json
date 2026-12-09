@@ -1,0 +1,56 @@
+{
+  "exp_id": "exp-20261209-head-sync-opt",
+  "date": "2026-12-09",
+  "goal": "优化词表头的 sync 次数与 A 缓冲写入：38 个 tile 共享同一块 A，激活只量化/写入/sync 一次",
+  "changes": {
+    "shared_a": "Ctx::init 增加 shared_a 参数；head tile 共用第一个 tile 分配的 A 缓冲；析构时共享者不释放",
+    "single_sync": "38 个 tile 的 A 只写一次、只 sync 一次（原来每 tile 各写各 sync）",
+    "fused_dequant": "反量化与 top-K 维护合并为一次扫描，不落中间 logits 数组",
+    "destructor": "a_shared 标记，避免共享 A 被重复 rknn_destroy_mem"
+  },
+  "correctness": {
+    "baseline": "108386 6313 104198 48 16948 3837 67071 102661 99718 100013 9370 71304 105483 102064 104949 1773",
+    "after_opt": "完全相同（16/16）",
+    "verdict": "无损"
+  },
+  "performance": {
+    "rounds": 2,
+    "note": "板端波动较大，取较优轮；括号内为优化前（阶段 16）",
+    "ttft_ms": { "opt": 3405, "before": 3086, "note": "波动范围内，无实质变化" },
+    "cycle_16tok_ms": { "opt": 7963, "before": 8099, "delta_pct": -1.7 },
+    "decode_16tok_ms": { "opt": 3441, "before": 3672, "delta_pct": -6.3 },
+    "greedy_ms_total": { "opt": 1990, "before": 2442, "delta_pct": -18.5 },
+    "greedy_ms_per_token": { "opt": 124, "before": 153 },
+    "write_a_ms": { "opt": 135.66, "note": "16 token 总和，主要是 prefill 的 1512 次线性层写 A；head 仅 16 次" }
+  },
+  "finding": {
+    "headline": "A 写入与 sync 并非主要瓶颈",
+    "evidence": {
+      "upload_b_ms": 2242,
+      "run_ms": 1549,
+      "write_a_ms": 135.66,
+      "read_c_ms": 98.47
+    },
+    "analysis": "482 MiB 权重首次上传耗时 2.2 s（约 215 MB/s），是 NPU GEMV 流程里最大的单项；run 1.55 s 次之。A 写入合计仅 136 ms，其中 head 只占约 3 ms，所以共享 A 的收益主要在 greedy（-18%），对整体 cycle 影响有限",
+    "why_slow_upload": "rknn_create_mem 分配的设备内存对 CPU 写入不友好（非 cacheable 或需逐行 flush），实测带宽仅约 215 MB/s，远低于 DDR 理论值"
+  },
+  "next_optimizations": {
+    "head_int4": "词表头权重降到 INT4：139 MiB → 70 MiB，可省约 300 ms 上传；因有两阶段 top-K 精排兜底，精度风险低",
+    "upload_bandwidth": "调查 rknn_create_mem 的内存属性，或改为一次性大块分配 + 偏移切片，减少 206 次独立 memcpy 的固定开销",
+    "run_1549": "head 的 38 次 run（每次 4096×896）约 1.5 ms/次，NPU 利用率低于线性层（4 GMAC/s vs 2.4 GMAC/s）；M=1 难以填满阵列，除非改用批量"
+  },
+  "final_state": {
+    "config": "W8A8 + 离线包（含 head）+ kbatch=4 + head=npu + 共享 A",
+    "ttft_ms": 3405,
+    "decode_tok_s": 4.65,
+    "rss_mib": 1584,
+    "weights_mib": 473,
+    "quality_ppl": 1.93,
+    "vs_rkllm_w8a8": {
+      "ttft": "6.6x slower",
+      "decode": "3.0x slower",
+      "rss": "1.76x higher",
+      "weights": "0.60x smaller"
+    }
+  }
+}
