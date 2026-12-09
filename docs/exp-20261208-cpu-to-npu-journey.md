@@ -1205,3 +1205,88 @@ y[r][i] = acc[r][i] × s[r]/127 × w_scale[i]   // 反量化时乘回
 |---|---|---|
 | decode 140 ms/tok | greedy ~156 + run ~78 | head 的 38 个 tile 每次全扫；可先粗筛 8 个 tile 定位区间，或 INT4 减半传输 |
 | RSS 1599 MiB | KV cache 768 是最大项 | 按 max_pos 预分配改为按需增长 |
+
+---
+
+## 阶段 19-修正：审查意见逐条核实（2026-12-09）
+
+### ① "数值一致"的口径 + 补 PPL
+
+**口径澄清**：此前所有"一致"均指 **token id 序列一致**（16/16），**不是 logits 逐位相同**。INT8 量化必然引入数值差异，token id 相同只说明 argmax 未被翻转，短序列/简单分布下较易满足。
+
+**补做固定评测集 PPL**（新增 `research/eval/ppl_w8a8.py`，HF 侧仿真 W8 per-row + A8 量化，wikitext 512 token / window 256）：
+
+| 方案 | PPL | 相对 FP32 |
+|---|---:|---:|
+| FP32 基准 | 19.366 | — |
+| **per-token（本方案）** | **20.372** | **+5.19%** |
+| per-layer（批量旧方案） | 71.148 | **+267%** |
+
+**结论修正**：
+- W8A8 per-token 的量化代价是 **5.2%**，属可用范围；
+- **per-layer 在批量 prefill 下退化 267%，完全不可用** —— 这证明 per-token 预归一化不是"锦上添花的优化"，而是"批量 prefill 能成立的前提"。
+- 16 token 的 id 一致性不足以支撑质量结论，PPL 是更硬的证据。
+
+### ② decode 分解对不上 —— 确实是 bug
+
+**根因**：`prefill_gemv_ms` 与 `greedy_ms` 都是**累计值**，把 warmup 期间的调用也算了进去（warmup 里调了一次 greedy 触发词表头，耗时 1484 ms）。
+
+**已修**：warmup 结束后把明细搬到 `warm_*` 字段并清零计数器，报告分"运行期"与"warmup 明细"两段。
+
+修正前后对比（kb=16，16 token）：
+
+| 指标 | 修正前（含 warmup） | 修正后（真实运行期） |
+|---|---:|---:|
+| prefill gemv | 2824 ms | **266 ms** |
+| decode greedy | 2493 ms | **1046 ms** |
+| upload B | 2467 ms | **0**（在 warmup 明细里 2390） |
+
+**decode 的账现在对上了**：
+```
+decode 2191 ms / 16 = 137 ms/token
+  ├─ greedy   1046 / 16 = 65 ms/token   （含 head 的 38 次调用）
+  └─ 线性层 gemv 1270 / 16 = 79 ms/token
+  65 + 79 = 144 ≈ 137（计时边界差）
+```
+
+**结论修正**：head 占 decode 的 **47%**，不是此前误算的 82%。"词表头搬 NPU 能省多少"的判断需按 65 ms/token 重估，而非 156。
+
+### ③ 预热同样降低了 decode
+
+此前记录只强调 prefill，遗漏了这点。实际上 decode 从 **3574 → 2191 ms（-39%）**，因为 head 的 139 MiB 权重上传也发生在首次 greedy 调用里，被一并挪到了 warmup。
+
+**预热的总收益 = prefill -83%（2909→557）+ decode -39%（3574→2191）**，不只是 TTFT。
+
+### ④ "线程化 overlap 负收益"是旧结构结论
+
+该结论来自 `exp-20261207-cpu-npu-overlap`，当时的结构是 **NPU 满载 100% + 数千次碎调用**。现在 kb=16、预热后结构已变，**该结论未在新结构下复测**，引用时应标注为历史结论而非定论。
+
+### ⑤ kb=16 与 kb=33 的取舍
+
+| kbatch | prefill | decode | cycle |
+|---|---:|---:|---:|
+| 16 | 557 ms | **2191 ms** | 4295 ms |
+| 33 | **405 ms** | 2389 ms | 4280 ms |
+
+- kb=33 的 **prefill 更好**（调用次数少），但 **decode 更慢**——`mcap=33` 让 decode 每次白算 33 行（gemv 1472 vs 1270）。
+- 总 cycle 几乎相同（4295 vs 4280）。
+- **采用 kb=16**：多 token 场景下 decode 更优；若只看 TTFT 可用 33。
+- **注意**：per-token 归一化只解决了 kb=33 的**精度**问题，没有解决 `mcap` 带来的 decode 浪费。要两者兼得需 `set_dynamic_shape`（prefill M=33 / decode M=1，两档独立 A/C + 共享 B）——项目历史上踩过该 API 的坑（不能用最大 M 分配 A/C、必须在 run 前调用），本轮未做。
+
+### ⑥ rkllm 的 prefill 路径与我方不同
+
+| | rkllm W8A8 | 自研 kb=16 |
+|---|---|---|
+| prefill 耗时 | 260 ms | 557 ms |
+| NPU 负载 | **9.5%** | 100%（运行期 run 269 ms） |
+| CPU | **179%**（≈1.8 核） | 100%（单线程） |
+
+rkllm 是 **CPU 为主、NPU 辅助**；我方是 **NPU 批量 + 单线程 CPU 算子**。
+
+分解我方 prefill 557 ms：
+```
+NPU gemv            269 ms（48%）
+CPU 算子（norm/rope/attention/silu） 288 ms（52%，单线程）
+```
+
+**结论修正**：因为预热把 NPU 的一次性开销移走后，**CPU 算子已占 prefill 的一半**。所以"CPU 算子多线程 + NEON"的优先级**上升**而非下降——若把 288 ms 压到 60-80 ms，prefill 可到 330-350 ms，接近 rkllm 的 260 ms。此前判断"优先级下降"是基于被 warmup 污染的 gemv 数据，属误判。

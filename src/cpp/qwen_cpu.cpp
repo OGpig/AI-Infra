@@ -87,6 +87,9 @@ struct Stats {
     double tokenize_ms = 0;      // 分词 + 配置解析
     double load_ms = 0;
     double warmup_ms = 0;   // 预热：创建 NPU context + 上传权重（一次性）
+    // 预热期间的明细（与运行期分开统计，避免污染 prefill/decode 的分项）
+    double warm_upload_ms = 0, warm_run_ms = 0, warm_a_ms = 0, warm_read_ms = 0;
+    double warm_greedy_ms = 0;
     double prefill_ms = 0;       // prefill 全部 token
     double prefill_gemv_ms = 0;  // 其中：矩阵乘（CPU+NPU）
     double decode_ms = 0;        // decode 全部步
@@ -125,13 +128,18 @@ struct Stats {
             "      write A           : %9.2f ms\n"
             "      run (blocking)    : %9.2f ms\n"
             "      read C            : %9.2f ms\n"
+            "  ------------------------------------------------------------\n"
+            "  warmup 明细（一次性，已单独计时）\n"
+            "      upload B / run / write A / read C : %.0f / %.0f / %.0f / %.0f ms\n"
+            "      greedy（首次触发词表头）          : %.0f ms\n"
             "  ============================================================\n",
             mode, threads, total, tokenize_ms, load_ms, warmup_ms,
             prefill_ms, prefill_gemv_ms, decode_ms, decode_gemv_ms, greedy_ms,
             cpu_mv_calls, cpu_mv_ms, total > 0 ? 100.0 * cpu_mv_ms / total : 0.0,
             npu_mv_calls, npu_total, total > 0 ? 100.0 * npu_total / total : 0.0,
             npu_convert_ms, npu_pack_ms, npu_upload_ms, npu_a_ms, npu_run_ms,
-            npu_read_ms);
+            npu_read_ms, warm_upload_ms, warm_run_ms, warm_a_ms, warm_read_ms,
+            warm_greedy_ms);
         if (!by_n.empty()) {
             std::fprintf(stderr, "  NPU calls by N  (count / total_ms / avg_us):\n");
             for (const auto &kv : by_n) {
@@ -1649,7 +1657,19 @@ int main(int argc, char **argv) {
             model.step_batch(0, 1, emb1, hid1);
             if (mode == "npu-all") model.greedy(hid1);   // 同时预热词表头
             stats.warmup_ms = warm.elapsed_ms();
-            std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms\n", stats.warmup_ms);
+            // 把预热期的明细搬到 warm_*，然后清零，使 prefill/decode 的分项只反映运行期
+            stats.warm_upload_ms = stats.npu_upload_ms;
+            stats.warm_run_ms = stats.npu_run_ms;
+            stats.warm_a_ms = stats.npu_a_ms;
+            stats.warm_read_ms = stats.npu_read_ms;
+            stats.warm_greedy_ms = stats.greedy_ms;
+            stats.npu_upload_ms = stats.npu_run_ms = stats.npu_a_ms = stats.npu_read_ms = 0;
+            stats.npu_convert_ms = stats.npu_pack_ms = 0;
+            stats.npu_mv_calls = stats.cpu_mv_calls = 0;
+            stats.cpu_mv_ms = stats.greedy_ms = 0;
+            stats.by_n.clear();
+            std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms (upload %.0f, run %.0f)\n",
+                         stats.warmup_ms, stats.warm_upload_ms, stats.warm_run_ms);
         }
 
         // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）
