@@ -26,6 +26,9 @@
 //                每层的权重在用到时换入 context 的 B 缓冲；
 //                down_proj 的 K=4864 超过单次上限 → 自动切 4096+768 两段累加。
 //   - 每个 API 调用都计入 Stats，report() 给出完整周期的时间分布。
+// 并行提交时，其中一个线程需关闭 stats 累加，否则 run/A/C 会被重复计数
+static thread_local bool t_npu_no_stats = false;
+
 struct NpuBackend {
     static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
     enum Mode { ONE, ALL } mode = ONE;
@@ -169,11 +172,11 @@ struct NpuBackend {
             }
         }
         CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
-        if (stats) stats->npu_a_ms += sw.elapsed_ms();
+        if (stats && !t_npu_no_stats) stats->npu_a_ms += sw.elapsed_ms();
 
         sw.reset();
         CHECK(rknn_matmul_run(q.ctx));                       // blocking
-        if (stats) stats->npu_run_ms += sw.elapsed_ms();
+        if (stats && !t_npu_no_stats) stats->npu_run_ms += sw.elapsed_ms();
 
         // 读 int32 结果 [m,n]，按 acc * row_scale[r] * w_scale[i] 反量化
         sw.reset();
@@ -186,7 +189,7 @@ struct NpuBackend {
             for (int i = 0; i < n; ++i)
                 yr[i] = float(cr[i]) * rs * q.w_scale[size_t(i)];
         }
-        if (stats) {
+        if (stats && !t_npu_no_stats) {
             stats->npu_read_ms += sw.elapsed_ms();
             stats->npu_mv_calls += m;
             auto &bk = stats->by_n[n];

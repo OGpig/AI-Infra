@@ -399,6 +399,7 @@ public:
                 // gate 与 up 共用输入、输出独立 → 两线程并行提交，
                 // 让一个的 DMA 与另一个的计算重叠（实测带宽 8.9 → 13.6 GB/s，1.53×）。
                 std::thread tg([&] {
+                    t_npu_no_stats = true;   // 该线程不记 stats，避免与 up 线程重复累加
                     matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
                 });
                 matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
