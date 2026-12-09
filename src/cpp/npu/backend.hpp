@@ -258,7 +258,9 @@ struct NpuBackend {
         }
 
         // ---- 阶段 3：逐 tile run + 读回 + 维护局部 top-K（可多线程） ----
+        const bool prof_head = (head_threads == 1 && stats != nullptr);
         auto scan = [&](int beg, int end, std::vector<std::pair<float, int>> &local) {
+            Stopwatch sw_scan_all, sw_topk;
             for (int t = beg; t < end; ++t) {
                 const int n = std::min(K_LIMIT, vocab - t * K_LIMIT);
                 Ctx &q = pool["head.t" + std::to_string(t)];
@@ -266,6 +268,7 @@ struct NpuBackend {
                 CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
                 const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
                 const int v0 = t * K_LIMIT;
+                sw_topk.reset();
                 for (int i = 0; i < n; ++i) {
                     const float val = float(cp[i]) * as * q.w_scale[size_t(i)];
                     if ((int)local.size() < K || val > local.back().first) {
@@ -276,7 +279,9 @@ struct NpuBackend {
                         if ((int)local.size() > K) local.pop_back();
                     }
                 }
+                if (prof_head) stats->head_topk_ms += sw_topk.elapsed_ms();
             }
+            if (prof_head) stats->head_scan_ms += sw_scan_all.elapsed_ms();
         };
 
         std::vector<std::pair<float, int>> top;

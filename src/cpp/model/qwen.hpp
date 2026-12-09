@@ -53,9 +53,12 @@ class QwenCPU {
     bool head_npu_ = true;           // 词表头是否走 NPU
     bool fused_qkv_ = false;         // 是否有融合 qkv 段（"L0.qkv"）
     bool fused_gu_ = false;          // 是否有融合 gate/up 段（"L0.gu"）
+    int topk_ = 64;                  // 词表头粗筛候选数（32 召回不足，64 为安全下限）
     Stats *stats_ = nullptr;
 
 public:
+    void set_topk(int k) { topk_ = std::max(8, k); }
+
     void set_mode(const std::string &m, int threads, Stats *stats,
                   const std::string &npu_layer = "L0.q", int bits = 8,
                   const PackReader *pack = nullptr, int kbatch_cap = 1,
@@ -456,9 +459,10 @@ public:
         Stopwatch sw;
         if (head_npu_ && mode_ == "npu-all") {
             static std::vector<int> cands;
-            const int K = 256;
+            const int K = topk_;
             if (npu_.topk_head(hidden, cfg_.vocab, embed_, K, cands) > 0) {
                 // 精排：只对 K 个候选算完整的 BF16 点积 → 与 CPU 全量 argmax 逐位一致
+                Stopwatch sw_rr;
                 int best_id = cands[0];
                 float best = -std::numeric_limits<float>::max();
                 for (int id : cands) {
@@ -467,6 +471,7 @@ public:
                     for (int i = 0; i < H; ++i) sum += bf16_to_f32(e[i]) * hidden[i];
                     if (sum > best) { best = sum; best_id = id; }
                 }
+                if (stats_) stats_->head_rerank_ms += sw_rr.elapsed_ms();
                 if (stats_) stats_->greedy_ms += sw.elapsed_ms();
                 return best_id;
             }

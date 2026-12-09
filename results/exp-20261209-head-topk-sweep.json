@@ -1,0 +1,65 @@
+{
+  "exp_id": "exp-20261209-head-topk-sweep",
+  "date": "2026-12-09",
+  "goal": "按审查意见先拆开词表头两阶段计时，再决定是否精简 top-K",
+  "caliber_corrections": {
+    "peak_tops": {
+      "issue": "上一轮把 6 TOPS 当成 6 TMAC/s，算出 31% 利用率，量级错误",
+      "correct": "RK3576 标称 6 TOPS(INT8)，1 MAC = 2 ops → 峰值 = 3 TMAC/s",
+      "our_throughput": "1.89 GMAC/s",
+      "utilization_by_tops": "1.89 / 3000 = 0.063%",
+      "interpretation": "decode 每 token 需读完全部权重（线性层 342 MiB + 词表头 139 MiB = 481 MiB），按 DDR 有效带宽 4 GB/s 理论 120 ms/token，实测 137 ms/token —— 几乎正好卡在带宽上。故 decode 是内存带宽受限，不是算力受限，NPU 利用率天然上不去"
+    },
+    "head_mac_scope": "词表头 2.18 GMAC = 16 次 decode（136M/次），不含 prefill（prefill 只对最后一个位置算 logits）；线性层 0.80 GMAC 含 49 token（33 prefill + 16 decode）。两者口径不同，不可直接相加比较"
+  },
+  "two_stage_breakdown": {
+    "method": "新增 head_scan_ms / head_topk_ms / head_rerank_ms 三项计时（仅 head_threads==1 时统计，避免多线程竞态）；warmup 后清零",
+    "data_16tok": {
+      "tile_scan_ms": { "K256": 285.8, "K128": 275.3, "K64": 270.7, "K32": 275.0 },
+      "topk_maint_ms": { "K256": 28.4, "K128": 16.2, "K64": 16.5, "K32": 19.2 },
+      "rerank_ms": { "K256": 781.9, "K128": 545.3, "K64": 360.8, "K32": 226.3 }
+    },
+    "finding": "top-K 维护仅占 2%，**精排占 75%** —— 审查意见③正确：若只砍 top-K 维护毫无意义",
+    "rerank_cost_per_candidate_us": "K=256 时 191 μs/候选（896 次乘加），即 ~5 MMAC/s，说明瓶颈是随机访存（272 MB 的 embed 表随机取行）而非算术",
+    "note": "tile scan 与 K 无关（需扫全部 38 个 tile），固定约 270 ms"
+  },
+  "recall_validation": {
+    "method": "5 个 prompt × 32 token = 160 个贪心决策，对比各 K 与 K=256 的 token id 序列",
+    "result": {
+      "K=128": "5/5 prompt 一致",
+      "K=64": "5/5 prompt 一致（160 token 全同）",
+      "K=32": "**4/5 prompt 不一致**（仅'用三句话说明什么是量化'通过）"
+    },
+    "conclusion": "K=32 召回不足，K=64 是安全下限"
+  },
+  "performance": {
+    "config": "kbatch=16, head=npu, head-threads=4",
+    "decode_16tok_ms": { "K256": 2138.32, "K128": 1905.86, "K64": 1848.57, "K32": 1665.38 },
+    "final_K64": {
+      "cycle_ms": 3729.26,
+      "prefill_ms": 549.09,
+      "decode_ms": 1656.87,
+      "greedy_ms": 518.46,
+      "vs_K256": { "cycle_pct": -12.8, "decode_pct": -22.9, "greedy_pct": -50.5 }
+    },
+    "correctness": "16/16 token 与纯 CPU 基线一致"
+  },
+  "vs_rkllm_updated": {
+    "decode_ms": { "ours": 1657, "rkllm": 1074, "ratio": 1.54 },
+    "note": "差距从 2.0× 收窄到 1.54×"
+  },
+  "review_responses": {
+    "1_tops_caliber": "已修正：峰值 6 TOPS = 3 TMAC/s，按标准口径利用率 0.063%；并补充判断——decode 是带宽受限而非算力受限",
+    "2_head_mac_scope": "已标明 2.18 G 仅含 decode 16 次，不含 prefill",
+    "3_split_timing": "已拆开：top-K 维护 2%、精排 75%。原先'砍 top-K 能省 300-400ms'的估计方向错误",
+    "4_rkllm_cpu_first": "接受修正：rkllm 主动以 CPU 为主（NPU 9.5%/18.8% 负载），其 1334 ms 是 CPU NEON 算出；我方差距一部分是 NPU 没喂饱、一部分是两阶段词表头的额外开销",
+    "5_paths": "路径1（top-K）已做并加召回护栏；路径2（prefill 提批量）收益有限（prefill 仅 549 ms）；路径3（两级粗筛）需先验证 tile 召回率，未做"
+  },
+  "conclusions": [
+    "词表头两阶段的实际开销结构：tile scan 271 ms（23%）、top-K 维护 17 ms（2%）、精排 361 ms（K=64，31%）。",
+    "精排与 K 近似线性，且其单位成本（191 μs/候选）远超算术本身，说明是 272 MB embed 表随机访存导致。",
+    "K 的召回下限是 64：K=32 在 4/5 个 prompt 上产生不同 token，K=64 在 160 个决策上全对。",
+    "最终配置 K=64：decode 1657 ms（-22.9%）、greedy 518 ms（-50.5%），与 rkllm 的差距从 2.0× 收到 1.54×。",
+    "下一步若要继续压缩精排，应从访存入手（把 K 个候选行预取到连续缓冲、或对 embed 表做 4-bit 存储），而不是继续降 K。"
+  ]
+}

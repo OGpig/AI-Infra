@@ -33,7 +33,8 @@ static void usage(const char *argv0) {
                  "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n"
                  "  --kbatch   : prefill 批量大小（1=逐token；4 最优；默认 1）\n"
                  "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
-                 "  --head-threads : 词表头 tile 并行线程数（默认 1；38 个 tile 相互独立）\n",
+                 "  --head-threads : 词表头 tile 并行线程数（默认 4）\n"
+                 "  --topk     : 词表头粗筛候选数（默认 256；影响精排成本与召回）\n",
                  argv0);
 }
 
@@ -66,7 +67,8 @@ int main(int argc, char **argv) {
         int qbits = 8;
         int kbatch = 1;
         bool head_npu = true;
-        int head_threads = 4;   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
+        int head_threads = 4;
+        int topk = 64;    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
         std::string pack_path;
         int threads = 1;   // 默认单线程：多线程在 RK3576 上实测负优化（内存带宽受限）
         std::vector<int> override_ids;
@@ -85,6 +87,7 @@ int main(int argc, char **argv) {
             else if (flag == "--kbatch") kbatch = std::stoi(v);
             else if (flag == "--head") head_npu = (v == "npu");
             else if (flag == "--head-threads") head_threads = std::stoi(v);
+            else if (flag == "--topk") topk = std::stoi(v);
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -103,6 +106,7 @@ int main(int argc, char **argv) {
         require(qbits == 4 || qbits == 8, "--bits must be 4 or 8");
         require(kbatch >= 1 && kbatch <= 64, "--kbatch must be 1..64");
         require(head_threads >= 1 && head_threads <= 8, "--head-threads must be 1..8");
+        require(topk >= 8 && topk <= 1024, "--topk must be 8..1024");
         require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
                 "--mode must be cpu | npu-one | npu-all");
         require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
@@ -146,6 +150,7 @@ int main(int argc, char **argv) {
         }
         model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu,
                        head_threads);
+        model.set_topk(topk);
         stats.load_ms = sw.elapsed_ms();
 
         // 预热：跑 1 个 token 的前向 + 一次 greedy，触发全部 NPU context 创建与权重上传。
@@ -169,6 +174,7 @@ int main(int argc, char **argv) {
             stats.npu_convert_ms = stats.npu_pack_ms = 0;
             stats.npu_mv_calls = stats.cpu_mv_calls = 0;
             stats.cpu_mv_ms = stats.greedy_ms = 0;
+            stats.head_scan_ms = stats.head_topk_ms = stats.head_rerank_ms = 0;
             stats.by_n.clear();
             std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms (upload %.0f, run %.0f)\n",
                          stats.warmup_ms, stats.warm_upload_ms, stats.warm_run_ms);

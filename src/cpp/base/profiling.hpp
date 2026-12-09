@@ -36,6 +36,10 @@ struct Stats {
     // 预热期间的明细（与运行期分开统计，避免污染 prefill/decode 的分项）
     double warm_upload_ms = 0, warm_run_ms = 0, warm_a_ms = 0, warm_read_ms = 0;
     double warm_greedy_ms = 0;
+    // 词表头两阶段的开销拆分（仅 head_threads==1 时统计，避免多线程竞态）
+    double head_scan_ms = 0;     // 38 个 tile 的 run + 读回
+    double head_topk_ms = 0;     // top-K 维护（插入/淘汰）
+    double head_rerank_ms = 0;   // BF16 精排 K 个候选
     double prefill_ms = 0;       // prefill 全部 token
     double prefill_gemv_ms = 0;  // 其中：矩阵乘（CPU+NPU）
     double decode_ms = 0;        // decode 全部步
@@ -82,6 +86,9 @@ struct Stats {
             "  warmup 明细（一次性，已单独计时）\n"
             "      upload B / run / write A / read C : %.0f / %.0f / %.0f / %.0f ms\n"
             "      greedy（首次触发词表头）          : %.0f ms\n"
+            "  ------------------------------------------------------------\n"
+            "  词表头两阶段拆分（运行期累计，head_threads=1 时有效）\n"
+            "      tile scan / top-K 维护 / 精排 : %.1f / %.1f / %.1f ms\n"
             "  ============================================================\n",
             mode, threads, total, tokenize_ms, load_ms, warmup_ms,
             prefill_ms, prefill_gemv_ms, decode_ms, decode_gemv_ms, greedy_ms,
@@ -90,7 +97,7 @@ struct Stats {
             npu_mv_calls, npu_total, total > 0 ? 100.0 * npu_total / total : 0.0,
             npu_convert_ms, npu_pack_ms, npu_upload_ms, npu_a_ms, npu_run_ms,
             npu_read_ms, warm_upload_ms, warm_run_ms, warm_a_ms, warm_read_ms,
-            warm_greedy_ms);
+            warm_greedy_ms, head_scan_ms, head_topk_ms, head_rerank_ms);
         if (!by_n.empty()) {
             std::fprintf(stderr, "  NPU calls by N  (count / total_ms / avg_us):\n");
             for (const auto &kv : by_n) {
