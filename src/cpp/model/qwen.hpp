@@ -57,11 +57,13 @@ class QwenCPU {
     bool head_npu_ = true;           // 词表头是否走 NPU
     bool fused_qkv_ = false;         // 是否有融合 qkv 段（"L0.qkv"）
     bool fused_gu_ = false;          // 是否有融合 gate/up 段（"L0.gu"）
+    bool par_gate_up_ = true;        // gate/up 是否并行提交（仅 decode m=1 时）
     int topk_ = 64;                  // 词表头粗筛候选数（32 召回不足，64 为安全下限）
     Stats *stats_ = nullptr;
 
 public:
     void set_topk(int k) { topk_ = std::max(8, k); }
+    void set_par_gate_up(bool v) { par_gate_up_ = v; }
 
     // 把词表权重（tied embed）所在文件页一次性预读进页缓存。
     //   精排要随机访问 K 行；若这些页不在缓存会触发 major fault（eMMC 随机读约 0.5-1 ms），
@@ -393,6 +395,14 @@ public:
                     std::copy(src, src + I, gate.data() + size_t(r) * I);
                     std::copy(src + I, src + gu_n, up.data() + size_t(r) * I);
                 }
+            } else if (par_gate_up_ && m == 1) {
+                // gate 与 up 共用输入、输出独立 → 两线程并行提交，
+                // 让一个的 DMA 与另一个的计算重叠（实测带宽 8.9 → 13.6 GB/s，1.53×）。
+                std::thread tg([&] {
+                    matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
+                });
+                matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
+                tg.join();
             } else {
                 matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
                 matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);

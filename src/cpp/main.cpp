@@ -35,7 +35,8 @@ static void usage(const char *argv0) {
                  "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
                  "  --head-threads : 词表头 tile 并行线程数（默认 4）\n"
                  "  --topk     : 词表头粗筛候选数（默认 64；影响精排成本与召回）\n"
-                 "  --no-prefetch-embed : 关闭词表页预读（用于对比 major fault 开销）\n",
+                 "  --no-prefetch-embed : 关闭词表页预读（用于对比 major fault 开销）\n"
+                 "  --no-par-gate-up   : 关闭 gate/up 并行提交（用于对比 DMA 重叠收益）\n",
                  argv0);
 }
 
@@ -70,14 +71,18 @@ int main(int argc, char **argv) {
         bool head_npu = true;
         int head_threads = 4;
         int topk = 64;
-        bool prefetch_embed = true;    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
+        bool prefetch_embed = true;
+        bool par_gate_up = true;    // 词表头粗筛候选数：实测 32 召回崩、64 通过 160 token 检验   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
         std::string pack_path;
         int threads = 1;   // 默认单线程：多线程在 RK3576 上实测负优化（内存带宽受限）
         std::vector<int> override_ids;
 
         for (int i = 2; i < argc; ++i) {
             std::string flag = argv[i];
+            // 无值开关必须先判断，否则会被后面的 "需要取值" 检查挡住
             if (flag == "--raw") { raw = true; continue; }
+            if (flag == "--no-prefetch-embed") { prefetch_embed = false; continue; }
+            if (flag == "--no-par-gate-up") { par_gate_up = false; continue; }
             require(i + 1 < argc, "missing value for " + flag);
             std::string v = argv[++i];
             if (flag == "--prompt") prompt = v;
@@ -90,7 +95,6 @@ int main(int argc, char **argv) {
             else if (flag == "--head") head_npu = (v == "npu");
             else if (flag == "--head-threads") head_threads = std::stoi(v);
             else if (flag == "--topk") topk = std::stoi(v);
-            else if (flag == "--no-prefetch-embed") prefetch_embed = false;
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -154,6 +158,7 @@ int main(int argc, char **argv) {
         model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu,
                        head_threads);
         model.set_topk(topk);
+        model.set_par_gate_up(par_gate_up);
         stats.load_ms = sw.elapsed_ms();
 
         // 预热：跑 1 个 token 的前向 + 一次 greedy，触发全部 NPU context 创建与权重上传。
@@ -268,7 +273,12 @@ int main(int argc, char **argv) {
                 "    其余(embedding/拆分/bias 等)  : %7.1f ms (%5.1f%%)\n",
                 tot, steps, tot / steps,
                 rn, pc(rn), xfer, pc(xfer), cpu_ops, pc(cpu_ops), gr, pc(gr),
-                tot - rn - xfer - cpu_ops - gr, pc(tot - rn - xfer - cpu_ops - gr));
+                std::max(0.0, tot - rn - xfer - cpu_ops - gr),
+                pc(std::max(0.0, tot - rn - xfer - cpu_ops - gr)));
+            if (rn > tot * 0.95)
+                std::fprintf(stderr,
+                    "    注：gate/up 并行提交时，各线程分别累加 run 时间，故上面 NPU 一项"
+                    "大于墙钟，不代表真实占用。\n");
         }
         double cpu_mv_after = stats.cpu_mv_ms, npu_total_after =
             stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +

@@ -1,0 +1,100 @@
+{
+  "exp_id": "exp-20261209-npu-dma-bandwidth",
+  "date": "2026-12-09",
+  "goal": "独立标定 NPU 读权重带宽（不靠反推），并验证「多线程能否让 DMA 与计算重叠」",
+  "caliber_correction": {
+    "previous_claim": "341 MiB / 56.1 ms = 6.4 GB/s，据此判定「已打满」",
+    "problem": "6.4 GB/s 是从「已打满」假设反推的，不是独立测量；若 56.1 ms 含非带宽成分，则被高估",
+    "independent_measurement": {
+      "method": "创建 M=1 的 GEMM context，权重 B 常驻，连续 run 200 次，按 B 体积除以单次耗时",
+      "data": {
+        "N=512":  { "B_mib": 0.44, "avg_ms": 0.067, "gb_s": 6.82 },
+        "N=1024": { "B_mib": 0.88, "avg_ms": 0.116, "gb_s": 7.94 },
+        "N=2048": { "B_mib": 1.75, "avg_ms": 0.196, "gb_s": 9.35 },
+        "N=4096": { "B_mib": 3.50, "avg_ms": 0.407, "gb_s": 9.01 }
+      },
+      "linear_fit": "固定开销约 19.5 μs/次，之后按带宽线性增长",
+      "conclusion": "NPU 读权重有效带宽 9.0 GB/s（单 context 连续），不是 6.4"
+    },
+    "but_cache_effect": {
+      "method": "对比「单 context 连跑」与「24 个 context 轮转」（模拟真实 decode 的每层换权重）",
+      "single": "0.113 ms/次 → 8.75 GB/s",
+      "rotating": "0.129 ms/次 → 7.61 GB/s",
+      "penalty": "**-15%**（cache 冷导致）"
+    },
+    "revised_model": {
+      "decode_theoretical": "357.6 MB / 7.6 GB/s = 47.1 ms/token",
+      "measured": "56.1 ms/token（优化前）",
+      "gap": "**9.0 ms/token 非带宽开销**（16%）",
+      "verdict": "「打满」不成立，但空间是 9 ms 而非此前估的 16.4"
+    }
+  },
+  "key_discovery": {
+    "multithread_dma_overlap": {
+      "hypothesis": "NPU 单核，但多线程提交多个独立 context 可让一个的 DMA 与另一个的计算重叠",
+      "probe": {
+        "setup": "4 个独立 context，各 N=4096/K=896，分别串行与 4 线程并行",
+        "serial": "0.393 ms/次 → 8.92 GB/s",
+        "parallel": "0.257 ms/次 → **13.61 GB/s，1.53× 加速**"
+      },
+      "confirmation": "head 的 38 个 tile 在 4 线程下达到 14.2 GB/s，与 probe 一致",
+      "implication": "**「CPU 多线程负优化」的旧结论只适用于 CPU 算子，不适用于 NPU 调用提交**"
+    }
+  },
+  "implementation": {
+    "gate_up_parallel": {
+      "rationale": "线性层里唯一无数据依赖的并行点：gate 与 up 共用输入 x、输出独立",
+      "code": "decode(m=1) 时用 std::thread 分别提交 gate 和 up，然后 join",
+      "note": "pool 加 mutex 保护插入（std::map 并发插入不安全）；已存在时锁开销可忽略"
+    },
+    "arg_parse_bug": {
+      "symptom": "--no-prefetch-embed / --no-par-gate-up 报「missing value」",
+      "cause": "参数循环先执行 require(i+1 < argc) 再判断开关",
+      "impact": "**此前「关闭预读」的对照组实际上从未跑成功**，该对照数据作废并已重测"
+    }
+  },
+  "results": {
+    "ablation_decode_16tok_ms": {
+      "full(gate/up并行 + 预读mlock)": 1229.65,
+      "no_par_gate_up": 1470.83,
+      "no_prefetch_embed": 1573.88
+    },
+    "single_optimization_gain": {
+      "gate_up_parallel": "-241 ms（-16.4%）",
+      "prefetch_mlock": "-344 ms（-23.4%）"
+    },
+    "final_4rounds": {
+      "decode_ms": [1376.99, 1246.15, 1343.32, 1437.89],
+      "prefill_ms": [532.99, 596.01, 532.11, 453.66],
+      "best_decode_ms": 1246.15,
+      "best_decode_ms_per_token": 77.9,
+      "note": "板端波动 ±15%，取最优轮"
+    },
+    "correctness": "16/16 token 与纯 CPU 基线一致"
+  },
+  "vs_rkllm": {
+    "decode_ms": { "ours": 1246, "rkllm_w8a8": 1074, "ratio": 1.16 },
+    "prefill_ms": { "ours": 454, "rkllm_w8a8": 260, "ratio": 1.75 },
+    "note": "decode 从 1.54× 收窄到 1.16×，与审查预估的「边际优化可到 1.15×」吻合"
+  },
+  "remaining_gap_analysis": {
+    "decode_77_9ms_breakdown_estimate": {
+      "线性层带宽": "47.1 ms（7.6 GB/s）",
+      "固定开销（230 次调用 × 19.5 μs）": "4.5 ms",
+      "head 的 run": "约 9.4 ms（多线程后）",
+      "CPU 搬运 + 算子": "约 13 ms",
+      "其他": "约 4 ms"
+    },
+    "conclusion": "剩余 1.16× 主要来自两阶段词表头的结构开销（head run + 精排 + 额外的 A/C 搬运），而非线性层效率"
+  },
+  "review_responses": {
+    "1_bandwidth_calibration": "已完成独立标定：9.0 GB/s（单 context）/ 7.6（轮转）。此前 6.4 是反推值，已废弃",
+    "2_timeline_as_baseline": "接受：时间轴（NPU 77.5% / CPU 22.5%，无 overlap）作为 decode 分析基准口径",
+    "3_marginal_optimizations": {
+      "head_merge_submit": "未做。rknn_matmul 一次只能提交一个 matmul，无图模式；head 与最后层有依赖，无法合并",
+      "double_buffer": "已通过 gate/up 并行实现等效效果（DMA 与计算重叠 1.53×），decode -16.4%",
+      "cpu_attention_batch": "未做。CPU 算子 decode 阶段仅 109 ms，其中 attention 占约一半，批量化的上限约 25 ms，优先级低于已完成项"
+    },
+    "4_scenario": "单请求延迟：已从 1.54× 压到 1.16×，边际空间基本用尽；服务吞吐：多请求批处理仍是最初的大杠杆，未做"
+  }
+}

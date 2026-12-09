@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -96,6 +97,12 @@ struct NpuBackend {
 
     // ONE 模式：key 用完整层名（L0.q）；ALL 模式：key 用投影类型（q/k/v/o/gate/up/down）
     std::map<std::string, Ctx> pool;
+    std::mutex pool_mtx_;   // 保护 pool 的插入（gate/up 并行时会并发访问不同 key）
+
+    Ctx &ctx_of(const std::string &key) {
+        std::lock_guard<std::mutex> lk(pool_mtx_);
+        return pool[key];
+    }
 
     void set_mode(Mode m) { mode = m; }
     void set_stats(Stats *s) { stats = s; }
@@ -108,7 +115,7 @@ struct NpuBackend {
     void gemm_once(const std::string &key, const uint16_t *w, const float *x,
                    float *y, int n, int k, int col0, int col_step, int m) {
         Stopwatch t_call;   // 本次调用的总耗时（含 A 写入、sync、run、读回）
-        Ctx &q = pool[key];
+        Ctx &q = ctx_of(key);
         // 词表头只在 decode 用（M=1），不参与 prefill 的批量缓冲（避免白算 mcap 行）
         const bool is_head = key.rfind("head.", 0) == 0;
         const int Mbuf = is_head ? m : std::max(m, mcap);
@@ -224,7 +231,7 @@ struct NpuBackend {
             const int n = std::min(K_LIMIT, vocab - t * K_LIMIT);
             const std::string key = "head.t" + std::to_string(t);
             if (!pack->has(key)) return 0;   // 包里没有词表头 → 回退 CPU
-            Ctx &q = pool[key];
+            Ctx &q = ctx_of(key);
             q.init(H, n, bits, 1, shared_a);
             if (!shared_a) shared_a = q.a;
             if (!q.weight_uploaded) {
