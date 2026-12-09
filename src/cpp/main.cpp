@@ -1,0 +1,234 @@
+// =============================================================================
+// main.cpp —— 命令行入口：解析参数、加载模型、预热、prefill、decode、报告
+// =============================================================================
+#include "base/common.hpp"
+#include "base/profiling.hpp"
+#include "io/safetensors.hpp"
+#include "io/tokenizer.hpp"
+#include "model/qwen.hpp"
+#include "npu/backend.hpp"
+#include "npu/pack_format.hpp"
+
+#include <sys/resource.h>
+
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+// ----------------------------------------------------------------------------
+// 5. main
+// ----------------------------------------------------------------------------
+static void usage(const char *argv0) {
+    std::fprintf(stderr,
+                 "Usage: %s <model_dir> --prompt TEXT [--steps N] [--raw] [--ids 1,2,3]\n"
+                 "                       [--mode cpu|npu-one|npu-all] [--npu-layer L0.q] [--threads N]\n"
+                 "  model_dir  : 含 model.safetensors / config.json / tokenizer.json\n"
+                 "  --raw      : 不走 chat 模板，直接编码 prompt\n"
+                 "  --steps    : 最多生成多少个 token（默认 32）\n"
+                 "  --mode     : cpu=全CPU(默认) / npu-one=单个投影走NPU / npu-all=7类投影全走NPU\n"
+                 "  --npu-layer: npu-one 模式走 NPU 的投影名，逗号分隔（默认 L0.q，如 L0.q,L0.k,L0.v）\n"
+                 "  --threads  : 线程数（默认 1；实测 >1 在 RK3576 上反而更慢，仅供实验）\n"
+                 "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n"
+                 "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n"
+                 "  --kbatch   : prefill 批量大小（1=逐token；4 最优；默认 1）\n"
+                 "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
+                 "  --head-threads : 词表头 tile 并行线程数（默认 1；38 个 tile 相互独立）\n",
+                 argv0);
+}
+
+// 权重常驻会为每个 context 分配 A/B/C 三块设备内存（各占一个 fd）。
+// 168 个投影 × 最多 3 个切块 × 3 块 ≈ 上千 fd，远超默认 1024 软限。
+// 只把软限抬到硬限（不要动硬限，某些 buildroot 会返回 EINVAL）。
+static void raise_fd_limit() {
+    rlimit r{};
+    if (getrlimit(RLIMIT_NOFILE, &r) != 0) return;
+    const rlim_t want = 8192;
+    if (r.rlim_cur < r.rlim_max) {
+        r.rlim_cur = r.rlim_max < want ? r.rlim_max : want;
+        if (setrlimit(RLIMIT_NOFILE, &r) != 0)
+            std::fprintf(stderr, "[qwen_cpu] warn: setrlimit failed\n");
+        else
+            std::fprintf(stderr, "[qwen_cpu] fd limit -> %lu\n", (unsigned long)r.rlim_cur);
+    }
+}
+
+int main(int argc, char **argv) {
+    try {
+        raise_fd_limit();
+        require(argc >= 2, "missing model directory");
+        fs::path dir = argv[1];
+        std::string prompt;
+        int steps = 32;
+        bool raw = false;
+        std::string mode = "cpu";
+        std::string npu_layer = "L0.q";
+        int qbits = 8;
+        int kbatch = 1;
+        bool head_npu = true;
+        int head_threads = 4;   // 实测 4 最优（38 个 tile 独立，掩盖 CPU 侧开销）
+        std::string pack_path;
+        int threads = 1;   // 默认单线程：多线程在 RK3576 上实测负优化（内存带宽受限）
+        std::vector<int> override_ids;
+
+        for (int i = 2; i < argc; ++i) {
+            std::string flag = argv[i];
+            if (flag == "--raw") { raw = true; continue; }
+            require(i + 1 < argc, "missing value for " + flag);
+            std::string v = argv[++i];
+            if (flag == "--prompt") prompt = v;
+            else if (flag == "--steps") steps = std::stoi(v);
+            else if (flag == "--mode") mode = v;
+            else if (flag == "--npu-layer") npu_layer = v;
+            else if (flag == "--bits") qbits = std::stoi(v);
+            else if (flag == "--pack") pack_path = v;
+            else if (flag == "--kbatch") kbatch = std::stoi(v);
+            else if (flag == "--head") head_npu = (v == "npu");
+            else if (flag == "--head-threads") head_threads = std::stoi(v);
+            else if (flag == "--threads") threads = std::stoi(v);
+            else if (flag == "--ids") {
+                size_t p = 0;
+                while (p <= v.size()) {
+                    size_t q = v.find(',', p);
+                    override_ids.push_back(std::stoi(v.substr(p, q == std::string::npos ? q : q - p)));
+                    if (q == std::string::npos) break;
+                    p = q + 1;
+                }
+            } else {
+                throw std::runtime_error("unknown option: " + flag);
+            }
+        }
+        require(steps > 0, "--steps must be positive");
+        require(threads >= 1, "--threads must be >= 1");
+        require(qbits == 4 || qbits == 8, "--bits must be 4 or 8");
+        require(kbatch >= 1 && kbatch <= 64, "--kbatch must be 1..64");
+        require(head_threads >= 1 && head_threads <= 8, "--head-threads must be 1..8");
+        require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
+                "--mode must be cpu | npu-one | npu-all");
+        require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
+
+        Stats stats;
+        Stopwatch wall;
+        std::fprintf(stderr, "[qwen_cpu] mode=%s threads=%d kbatch=%d\n", mode.c_str(), threads, kbatch);
+
+        std::fprintf(stderr, "[qwen_cpu] loading config / tokenizer / weights ...\n");
+        J cfg = load_json(dir / "config.json");
+        ModelConfig mc;
+        mc.hidden = cfg.at("hidden_size").as_int();
+        mc.inner = cfg.at("intermediate_size").as_int();
+        mc.layers = cfg.at("num_hidden_layers").as_int();
+        mc.heads = cfg.at("num_attention_heads").as_int();
+        mc.kv_heads = cfg.at("num_key_value_heads").as_int();
+        mc.vocab = cfg.at("vocab_size").as_int();
+        mc.eps = float(cfg.at("rms_norm_eps").as_double());
+        mc.theta = float(cfg.at("rope_theta").as_double());
+        mc.max_pos = cfg.at("max_position_embeddings").as_int();
+        require(mc.hidden == 896 && mc.inner == 4864 && mc.layers == 24 && mc.heads == 14 &&
+                    mc.kv_heads == 2 && mc.vocab == 151936,
+                "this reference implementation expects Qwen2.5-0.5B-Instruct");
+
+        Stopwatch sw;
+        Tokenizer tok(dir);
+        std::vector<int> ids = override_ids.empty() ? tok.encode(prompt, raw) : override_ids;
+        require(!ids.empty(), "empty prompt");
+        stats.tokenize_ms = sw.elapsed_ms();
+        std::fprintf(stderr, "[qwen_cpu] prompt tokens: %zu\n", ids.size());
+
+        sw.reset();
+        SafeTensors st(dir / "model.safetensors");
+        QwenCPU model(st, mc);
+        // 量化包：存在时权重从包里直接 memcpy，跳过运行时量化
+        std::unique_ptr<PackReader> pack;
+        if (!pack_path.empty()) {
+            pack = std::make_unique<PackReader>(pack_path);
+            std::fprintf(stderr, "[qwen_cpu] pack loaded: %zu segs, %.1f MiB\n",
+                         pack->count(), double(pack->bytes()) / 1048576.0);
+        }
+        model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu,
+                       head_threads);
+        stats.load_ms = sw.elapsed_ms();
+
+        // 预热：跑 1 个 token 的前向 + 一次 greedy，触发全部 NPU context 创建与权重上传。
+        //   目的：把约 2.6 s 的一次性初始化成本从 TTFT 移到 load 阶段（与 rkllm 的做法一致）。
+        {
+            Stopwatch warm;
+            const int Hw = mc.hidden;
+            std::vector<float> emb1(Hw), hid1;
+            const uint16_t *e0 = st.bf16("model.embed_tokens.weight") + size_t(ids[0]) * Hw;
+            for (int i = 0; i < Hw; ++i) emb1[i] = bf16_to_f32(e0[i]);
+            model.step_batch(0, 1, emb1, hid1);
+            if (mode == "npu-all") model.greedy(hid1);   // 同时预热词表头
+            stats.warmup_ms = warm.elapsed_ms();
+            // 把预热期的明细搬到 warm_*，然后清零，使 prefill/decode 的分项只反映运行期
+            stats.warm_upload_ms = stats.npu_upload_ms;
+            stats.warm_run_ms = stats.npu_run_ms;
+            stats.warm_a_ms = stats.npu_a_ms;
+            stats.warm_read_ms = stats.npu_read_ms;
+            stats.warm_greedy_ms = stats.greedy_ms;
+            stats.npu_upload_ms = stats.npu_run_ms = stats.npu_a_ms = stats.npu_read_ms = 0;
+            stats.npu_convert_ms = stats.npu_pack_ms = 0;
+            stats.npu_mv_calls = stats.cpu_mv_calls = 0;
+            stats.cpu_mv_ms = stats.greedy_ms = 0;
+            stats.by_n.clear();
+            std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms (upload %.0f, run %.0f)\n",
+                         stats.warmup_ms, stats.warm_upload_ms, stats.warm_run_ms);
+        }
+
+        // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）
+        //   预热已写过 pos=0 的 KV，这里会覆盖，不影响结果。
+        Stopwatch phase;
+        std::vector<float> hidden;
+        const int H = mc.hidden;
+        const uint16_t *emb_table = st.bf16("model.embed_tokens.weight");
+        for (size_t done = 0; done < ids.size();) {
+            const int m = int(std::min<size_t>(size_t(kbatch), ids.size() - done));
+            std::vector<float> embs(size_t(m) * H);
+            for (int r = 0; r < m; ++r) {
+                const uint16_t *e = emb_table + size_t(ids[done + r]) * H;
+                for (int i = 0; i < H; ++i) embs[size_t(r) * H + i] = bf16_to_f32(e[i]);
+            }
+            model.step_batch(int(done), m, embs, hidden);
+            done += size_t(m);
+            if (done % 8 == 0 || done == ids.size())
+                std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", done, ids.size());
+        }
+        stats.prefill_ms = phase.elapsed_ms();
+        stats.prefill_gemv_ms = stats.cpu_mv_ms +
+            (stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
+             stats.npu_run_ms + stats.npu_read_ms);
+        std::fprintf(stderr, "\n[qwen_cpu] generating up to %d tokens ...\n", steps);
+
+        std::vector<int> generated;
+        int pos = int(ids.size());
+        double cpu_mv_before = stats.cpu_mv_ms, npu_total_before =
+            stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
+            stats.npu_run_ms + stats.npu_read_ms;
+        phase.reset();
+        for (int s = 0; s < steps; ++s) {
+            require(pos < mc.max_pos, "context length exceeded");
+            int next = model.greedy(hidden);
+            generated.push_back(next);
+            std::fprintf(stderr, "[qwen_cpu] step %2d -> id %d\n", s + 1, next);
+            if (next == Tokenizer::IM_END || next == Tokenizer::ENDOFTEXT) break;
+            std::vector<float> emb(H);
+            const uint16_t *e = st.bf16("model.embed_tokens.weight") + size_t(next) * H;
+            for (int i = 0; i < H; ++i) emb[i] = bf16_to_f32(e[i]);
+            // decode 也走 step_batch（m=1），使融合 qkv 等优化对 decode 同样生效
+            model.step_batch(pos++, 1, emb, hidden);
+        }
+        stats.decode_ms = phase.elapsed_ms();
+        double cpu_mv_after = stats.cpu_mv_ms, npu_total_after =
+            stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
+            stats.npu_run_ms + stats.npu_read_ms;
+        stats.decode_gemv_ms = (cpu_mv_after - cpu_mv_before) + (npu_total_after - npu_total_before);
+
+        std::cout << "=== answer ===\n" << tok.decode(generated) << "\n";
+        std::fprintf(stderr, "[qwen_cpu] done. generated=%zu, wall=%.2f ms\n",
+                     generated.size(), wall.elapsed_ms());
+        stats.report(mode.c_str(), threads);
+        return 0;
+    } catch (const std::exception &e) {
+        std::fprintf(stderr, "[qwen_cpu] ERROR: %s\n", e.what());
+        return 1;
+    }
+}

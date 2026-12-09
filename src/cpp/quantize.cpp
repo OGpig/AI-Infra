@@ -13,7 +13,11 @@
 //   n > 4096 → nseg0(4096) / nseg1(余)，子块行偏移 = idx*4096
 //   k > 4096 → kseg0(4096) / kseg1(余)，子块列偏移 = idx*4096
 // =============================================================================
-#include "qwen_pack.hpp"
+#include "base/common.hpp"
+#include "base/quant.hpp"
+#include "io/json.hpp"
+#include "io/safetensors.hpp"
+#include "npu/pack_format.hpp"
 
 #include <cstdio>
 #include <cstring>

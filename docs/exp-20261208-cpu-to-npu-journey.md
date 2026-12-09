@@ -1376,3 +1376,81 @@ CPU 算子残余：norm 30.3 / rope 7.6 / attn 50.4 / silu 82.0 / residual 2.5�
 3. **只有 RoPE 的 `pow` 预计算是确定收益**（-18 ms）。
 4. **prefill 已接近这块板子的下限**（约 460-530 ms）。CPU 算子约 170 ms 是带宽受限下的实测值，继续优化需要减少访存（合并中间缓冲、算子融合），而不是加线程或手写 SIMD。
 5. 与 rkllm 的 260 ms 相比仍差 1.7-2.2×，这部分差距来自算子实现的数据局部性（它 CPU 占用 179% 说明多线程对其有效），而非并行度或指令集选择。
+
+---
+
+## 阶段 21：NPU 多核可行性 + head 并行 + 代码拆分（2026-12-09）
+
+### ① NPU 多核：硬件不支持
+
+```
+$ ls /sys/class/devfreq/
+27700000.npu  27800000.gpu  27d00000.vop
+$ dmesg | grep rknpu
+RKNPU 27700000.npu: RKNPU: rknpu iommu is enabled
+[drm] Initialized rknpu 0.9.8 20240828 for 27700000.npu
+```
+
+**RK3576 只有一个 NPU 设备（单核）**；`rknn_matmul_set_core_mask` 的注释也写明 "only support RK3588"。所以"用满 NPU 三核"这条路在本硬件上不存在。
+
+### ② head 的 tile 并行：有效
+
+38 个词表 tile 相互独立，改成按 tile 分线程后（`--head-threads`）：
+
+| head-threads | decode | greedy |
+|---:|---:|---:|
+| 1 | 2239 ms | 1060 ms |
+| 2 | 2162 ms | 949 ms |
+| **4** | **2063 ms** | **923 ms** |
+| 8 | 2178 ms | 928 ms |
+
+**threads=4 最优：decode -7.9%，greedy -12.9%**。数值 16/16 一致。
+
+注意：这是 **掩盖 CPU 侧开销**（一个 tile 在 NPU 上跑时，其他线程做读回与 top-K 维护），不是增加 NPU 算力——单核并不能真正并行执行。
+
+顺带修掉一处统计竞态：`scan` 内原本 `stats->npu_run_ms += ...`，多线程下会丢计数，已移除（其耗时已由 `greedy_ms` / `decode_ms` 覆盖）。
+
+### ③ 代码拆分
+
+单体 `qwen_cpu.cpp`（1853 行）按职责拆成 7 个头文件 + 2 个源文件：
+
+```
+src/cpp/
+├── base/
+│   ├── common.hpp      (49)   require / BF16 互转 / fs 别名 / CHECK
+│   ├── profiling.hpp   (103)  Stopwatch / Stats
+│   └── quant.hpp       (59)   to_quant_native（量化器与运行时共用）
+├── io/
+│   ├── json.hpp        (208)  JSON 解析
+│   ├── safetensors.hpp (85)   SafeTensors mmap 读取
+│   └── tokenizer.hpp   (319)  Qwen2 ByteLevel BPE
+├── npu/
+│   ├── backend.hpp     (359)  NpuBackend（ctx 池 / 上传 / 词表头粗筛）
+│   └── pack_format.hpp (110)  量化包格式 + PackReader
+├── model/
+│   └── qwen.hpp        (500)  ModelConfig / QwenCPU（前向 + 贪心）
+├── main.cpp            (233)  入口：参数 / 预热 / prefill / decode / 报告
+└── quantize.cpp        (261)  离线量化器
+```
+
+**主文件从 1853 行降到 233 行（-87%）**。原来 `qwen_pack.hpp` 与 `qwen_pack_format.hpp` 已并入 `base/quant.hpp` 与 `npu/pack_format.hpp`，消除重复的 JSON/SafeTensors 实现。
+
+用到的 C++ 特性：
+- 头文件按依赖分层，`#pragma once` + 各自 include 所需标准库
+- `namespace fs = std::filesystem` 集中在 `base/common.hpp` 定义一次
+- `template <typename F> parallel_ranges(...)` 泛型并行分发
+- Lambda 捕获实现 `scan_tiles` / `parallel_ranges` 的复用
+
+### 验证：拆分无损
+
+| 验证项 | 结果 |
+|---|---|
+| 量化器产物 | **逐字节一致**（`cmp` 通过，495 891 776 字节全同） |
+| runtime 16 token | 与纯 CPU 基线逐 id 一致 |
+| prefill / decode | 568 ms / 2271 ms（拆分前 571 / 2239，噪声内） |
+
+### 踩坑记录
+
+拆分后第一次跑 `quantize` 生成的包头部全 0，一度以为是重构引入的 bug。实际原因是**VM 根分区 100% 满（196G/196G）**，`ftruncate` 成功创建稀疏文件但 `memcpy` 写入静默失败。清理 `/tmp/*.pack`（约 2.4 GB）后恢复正常。
+
+**教训**：验证"产物是否一致"时，先确认磁盘有空间——稀疏文件的大小对、内容为空，`ls -l` 看不出来，要看 `ls -ls`（实际块数）。

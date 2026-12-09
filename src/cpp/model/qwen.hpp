@@ -1,0 +1,501 @@
+// =============================================================================
+// model/qwen.hpp —— Qwen2 前向（单 token / 批量 prefill）+ 贪心解码
+// =============================================================================
+#pragma once
+
+#include "../base/common.hpp"
+#include "../base/profiling.hpp"
+#include "../io/safetensors.hpp"
+#include "../io/tokenizer.hpp"
+#include "../npu/backend.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <thread>
+#include <unordered_set>
+#include <vector>
+
+// ----------------------------------------------------------------------------
+// 4. 模型：Qwen2.5-0.5B 前向（纯 CPU，逐 token，FP32 累加）
+// ----------------------------------------------------------------------------
+struct ModelConfig {
+    int hidden = 896, inner = 4864, layers = 24, heads = 14, kv_heads = 2, dim = 64, vocab = 151936;
+    float eps = 1e-6f, theta = 1e6f;
+    int max_pos = 1024;
+};
+
+struct Layer {
+    // 归一化权重（1-D，BF16）
+    const uint16_t *attn_norm = nullptr, *mlp_norm = nullptr;
+    // 线性层权重（2-D，BF16，row-major [out, in]）与 bias
+    const uint16_t *wq = nullptr, *qb = nullptr;
+    const uint16_t *wk = nullptr, *kb = nullptr;
+    const uint16_t *wv = nullptr, *vb = nullptr;
+    const uint16_t *wo = nullptr;
+    const uint16_t *wg = nullptr, *wu = nullptr, *wd = nullptr;
+};
+
+class QwenCPU {
+    ModelConfig cfg_;
+    const SafeTensors &st_;
+    const uint16_t *embed_ = nullptr;   // [vocab, hidden]，同时作为 tied lm_head
+    const uint16_t *final_norm_ = nullptr;
+    std::vector<Layer> layers_;
+    // KV cache: FP32，[layers][pos][kv_heads * dim]
+    std::vector<std::vector<float>> kcache_, vcache_;
+    std::vector<float> rope_freq_;   // RoPE 频率表
+    NpuBackend npu_;
+    std::string mode_ = "cpu";       // cpu | npu-one | npu-all
+    std::unordered_set<std::string> npu_layers_;  // npu-one 模式走 NPU 的投影名集合
+    int threads_ = 1;                // CPU 模式的线程数
+    bool head_npu_ = true;           // 词表头是否走 NPU
+    bool fused_qkv_ = false;         // 是否有融合 qkv 段（"L0.qkv"）
+    bool fused_gu_ = false;          // 是否有融合 gate/up 段（"L0.gu"）
+    Stats *stats_ = nullptr;
+
+public:
+    void set_mode(const std::string &m, int threads, Stats *stats,
+                  const std::string &npu_layer = "L0.q", int bits = 8,
+                  const PackReader *pack = nullptr, int kbatch_cap = 1,
+                  bool head_npu = true, int head_threads = 1) {
+        mode_ = m; threads_ = threads; stats_ = stats;
+        npu_layers_.clear();
+        size_t p = 0;
+        while (p < npu_layer.size()) {
+            size_t q = npu_layer.find(',', p);
+            npu_layers_.insert(npu_layer.substr(p, q == std::string::npos ? q : q - p));
+            if (q == std::string::npos) break;
+            p = q + 1;
+        }
+        if (m == "npu-one") npu_.set_mode(NpuBackend::ONE);
+        else if (m == "npu-all") npu_.set_mode(NpuBackend::ALL);
+        npu_.set_bits(bits);
+        npu_.set_stats(stats);
+        npu_.pack = pack;
+        npu_.mcap = std::max(1, kbatch_cap);
+        npu_.set_head_threads(head_threads);
+        head_npu_ = head_npu;
+        fused_qkv_ = (pack != nullptr && pack->has("L0.qkv"));
+        // gu 的 n=9728 > 4096，包里只有切段名（"L0.gu.nseg0"…），裸名不存在
+        fused_gu_ = (pack != nullptr && pack->has("L0.gu.nseg0"));
+    }
+
+private:
+    // 把 [0,n) 切成 nt 段并行执行：fn(beg, end, tid)
+    template <typename F>
+    static void parallel_ranges(int n, int nt, F fn) {
+        nt = std::max(1, std::min(nt, n));
+        if (nt == 1) { fn(0, n, 0); return; }
+#ifdef _OPENMP
+        // OpenMP 持久线程池：避免每层都 spawn/join（实测 std::thread 版反而更慢）
+#pragma omp parallel for num_threads(nt) schedule(static)
+        for (int t = 0; t < nt; ++t) {
+            const int beg = int(int64_t(n) * t / nt);
+            const int end = int(int64_t(n) * (t + 1) / nt);
+            fn(beg, end, t);
+        }
+#else
+        std::vector<std::thread> ts;
+        ts.reserve(size_t(nt));
+        for (int t = 0; t < nt; ++t) {
+            const int beg = int(int64_t(n) * t / nt);
+            const int end = int(int64_t(n) * (t + 1) / nt);
+            ts.emplace_back([&fn, beg, end, t] { fn(beg, end, t); });
+        }
+        for (auto &th : ts) th.join();
+#endif
+    }
+
+    // 批量矩阵乘：x 是 [m,k] 行优先，y 是 [m,n] 行优先。m=1 即原 matvec。
+    void matmul_rows(const std::string &name, const uint16_t *w, const float *x,
+                     float *y, int n, int k, int m) {
+        // NPU 路径：npu-one 只让 --npu-layer 指定的投影（逗号分隔）走 NPU
+        if (mode_ == "npu-one" && npu_layers_.count(name)) {
+            npu_.gemm(name, w, x, y, n, k, m);
+            return;
+        }
+        if (mode_ == "npu-all") {
+            // 用完整层名做 key（"L3.gate"），让每层每个投影各有一个常驻 context，
+            // 权重只在首次上传；切块后缀（.nseg/.kseg）由 gemm 内部追加。
+            npu_.gemm(name, w, x, y, n, k, m);
+            return;
+        }
+        // CPU 路径：按 (行块 × 输出行) 分给多线程
+        Stopwatch sw;
+        auto work = [&](int rbeg, int rend) {
+            for (int r = rbeg; r < rend; ++r) {
+                const float *xr = x + size_t(r) * k;
+                float *yr = y + size_t(r) * n;
+                for (int i = 0; i < n; ++i) {
+                    const uint16_t *row = w + size_t(i) * k;
+                    float sum = 0.f;
+                    for (int j = 0; j < k; ++j) sum += bf16_to_f32(row[j]) * xr[j];
+                    yr[i] = sum;
+                }
+            }
+        };
+        if (threads_ <= 1) {
+            work(0, m);
+        } else {
+            int nt = std::min(threads_, m);
+            std::vector<std::thread> ts;
+            ts.reserve(nt);
+            for (int t = 0; t < nt; ++t) {
+                int beg = m * t / nt, end = m * (t + 1) / nt;
+                ts.emplace_back(work, beg, end);
+            }
+            for (auto &t : ts) t.join();
+        }
+        if (stats_) { stats_->cpu_mv_ms += sw.elapsed_ms(); stats_->cpu_mv_calls += m; }
+    }
+    // 单行封装：decode 路径与既有调用点保持不变
+    void matvec(const std::string &name, const uint16_t *w, const float *x,
+                float *y, int n, int k) {
+        matmul_rows(name, w, x, y, n, k, 1);
+    }
+    static void add_bias(float *y, const uint16_t *b, int n) {
+        for (int i = 0; i < n; ++i) y[i] += bf16_to_f32(b[i]);
+    }
+    // RMSNorm（标量版）。实测手写 NEON 反而慢 7 ms（-O2 已自动向量化，
+    // 且 896 维瓶颈在内存而非指令数），故保留标量实现。
+    static void rmsnorm(const float *x, const uint16_t *w, float *out, int n, float eps) {
+        float ss = 0.f;
+        for (int i = 0; i < n; ++i) ss += x[i] * x[i];
+        const float inv = 1.f / std::sqrt(ss / float(n) + eps);
+        for (int i = 0; i < n; ++i) out[i] = x[i] * inv * bf16_to_f32(w[i]);
+    }
+
+    void rope(float *x, int nheads, int pos) const {
+        const int dim = 64, half = dim / 2;
+        const float *freq = rope_freq_.data();
+        for (int h = 0; h < nheads; ++h) {
+            float *base = x + h * dim;
+            for (int i = 0; i < half; ++i) {
+                const float angle = float(pos) * freq[i];
+                float c, s;
+                sincosf(angle, &s, &c);
+                const float a = base[i], b = base[i + half];
+                base[i] = a * c - b * s;
+                base[i + half] = b * c + a * s;
+            }
+        }
+    }
+
+public:
+    QwenCPU(const SafeTensors &st, const ModelConfig &cfg) : cfg_(cfg), st_(st) {
+        embed_ = st_.bf16("model.embed_tokens.weight");
+        final_norm_ = st_.bf16("model.norm.weight");
+        for (int l = 0; l < cfg_.layers; ++l) {
+            std::string p = "model.layers." + std::to_string(l) + ".";
+            Layer b;
+            b.attn_norm = st_.bf16(p + "input_layernorm.weight");
+            b.mlp_norm = st_.bf16(p + "post_attention_layernorm.weight");
+            b.wq = st_.bf16(p + "self_attn.q_proj.weight");
+            b.qb = st_.bf16(p + "self_attn.q_proj.bias");
+            b.wk = st_.bf16(p + "self_attn.k_proj.weight");
+            b.kb = st_.bf16(p + "self_attn.k_proj.bias");
+            b.wv = st_.bf16(p + "self_attn.v_proj.weight");
+            b.vb = st_.bf16(p + "self_attn.v_proj.bias");
+            b.wo = st_.bf16(p + "self_attn.o_proj.weight");
+            b.wg = st_.bf16(p + "mlp.gate_proj.weight");
+            b.wu = st_.bf16(p + "mlp.up_proj.weight");
+            b.wd = st_.bf16(p + "mlp.down_proj.weight");
+            layers_.push_back(b);
+        }
+        // RoPE 频率表：freq[i] = theta^(-2i/dim)，构造时算一次
+        rope_freq_.resize(size_t(cfg_.dim / 2));
+        for (int i = 0; i < cfg_.dim / 2; ++i)
+            rope_freq_[size_t(i)] = 1.f / std::pow(cfg_.theta, float(2 * i) / float(cfg_.dim));
+        kcache_.resize(cfg_.layers);
+        vcache_.resize(cfg_.layers);
+        for (int l = 0; l < cfg_.layers; ++l) {
+            kcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
+            vcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
+        }
+    }
+
+    // 批量前向：一次处理 m 个连续 token（pos0..pos0+m-1），用于 prefill。
+    //   embeddings 是 [m, H] 行优先；输出 hidden 是最后一行（第 m-1 个 token）的最终状态。
+    //   线性层用 M=m 的批量 GEMM；RoPE / KV 写 / attention 仍逐行（因果约束）。
+    void step_batch(int pos0, int m, const std::vector<float> &embeddings,
+                    std::vector<float> &hidden) {
+        const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
+        const int KV = cfg_.kv_heads * D;
+        const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
+
+        std::vector<float> h(embeddings.begin(), embeddings.begin() + size_t(m) * H);  // 残差流
+        std::vector<float> x(size_t(m) * H), q(size_t(m) * H), k(size_t(m) * KV),
+            v(size_t(m) * KV), att(size_t(m) * H);
+        std::vector<float> gate(size_t(m) * I), up(size_t(m) * I), act(size_t(m) * I),
+            down(size_t(m) * H);
+        const int qkv_n = H + 2 * KV;
+        std::vector<float> qkv(fused_qkv_ ? size_t(m) * qkv_n : 0);
+        const int gu_n = 2 * I;
+        std::vector<float> gu(fused_gu_ ? size_t(m) * gu_n : 0);
+        // 每个工作线程一份 scores，避免 attention 并行时的写冲突
+        const int nt = std::max(1, std::min(threads_, m));
+        std::vector<std::vector<float>> scores(size_t(nt),
+                                               std::vector<float>(size_t(pos0 + m), 0.f));
+
+        // CPU 算子分项计时（只统计 prefill，即 m>1 时，避免污染 decode 读数）
+        Stopwatch swt;
+        const bool prof = (m > 1 && stats_ != nullptr);
+
+        for (int l = 0; l < cfg_.layers; ++l) {
+            const Layer &b = layers_[l];
+            std::string p = "L" + std::to_string(l) + ".";
+            // 1) 输入 RMSNorm（逐行）
+            swt.reset();
+            parallel_ranges(m, nt, [&](int beg, int end, int) {
+                for (int r = beg; r < end; ++r)
+                    rmsnorm(h.data() + size_t(r) * H, b.attn_norm,
+                            x.data() + size_t(r) * H, H, cfg_.eps);
+            });
+            if (prof) stats_->cpu_norm_ms += swt.elapsed_ms();
+            // 2) Q/K/V 投影 + 逐行 bias
+            //    融合路径：包里若有 "L{l}.qkv"（[896+128+128, 896]），一次 GEMM 出三份，
+            //    省掉 k/v 两次 N=128 的小调用（profile 显示每次约 300 μs 固定开销）。
+            if (fused_qkv_) {
+                matmul_rows(p + "qkv", nullptr, x.data(), qkv.data(), qkv_n, H, m);
+                for (int r = 0; r < m; ++r) {
+                    const float *src = qkv.data() + size_t(r) * qkv_n;
+                    float *qr = q.data() + size_t(r) * H;
+                    float *kr = k.data() + size_t(r) * KV;
+                    float *vr = v.data() + size_t(r) * KV;
+                    std::copy(src, src + H, qr);
+                    std::copy(src + H, src + H + KV, kr);
+                    std::copy(src + H + KV, src + qkv_n, vr);
+                    add_bias(qr, b.qb, H);
+                    add_bias(kr, b.kb, KV);
+                    add_bias(vr, b.vb, KV);
+                }
+            } else {
+                matmul_rows(p + "q", b.wq, x.data(), q.data(), H, H, m);
+                matmul_rows(p + "k", b.wk, x.data(), k.data(), KV, H, m);
+                matmul_rows(p + "v", b.wv, x.data(), v.data(), KV, H, m);
+                for (int r = 0; r < m; ++r) {
+                    add_bias(q.data() + size_t(r) * H, b.qb, H);
+                    add_bias(k.data() + size_t(r) * KV, b.kb, KV);
+                    add_bias(v.data() + size_t(r) * KV, b.vb, KV);
+                }
+            }
+            // 3) RoPE（逐行，pos = pos0 + r）+ 4) 写 KV cache
+            swt.reset();
+            parallel_ranges(m, nt, [&](int beg, int end, int) {
+                for (int r = beg; r < end; ++r) {
+                    const int pos = pos0 + r;
+                    rope(q.data() + size_t(r) * H, heads, pos);
+                    rope(k.data() + size_t(r) * KV, cfg_.kv_heads, pos);
+                    std::copy(k.begin() + size_t(r) * KV, k.begin() + size_t(r + 1) * KV,
+                              kcache_[l].data() + size_t(pos) * KV);
+                    std::copy(v.begin() + size_t(r) * KV, v.begin() + size_t(r + 1) * KV,
+                              vcache_[l].data() + size_t(pos) * KV);
+                }
+            });
+            if (prof) stats_->cpu_rope_ms += swt.elapsed_ms();
+            // 5) attention：逐行做因果（第 r 行只看 0..pos0+r）
+            swt.reset();
+            const float inv_sqrt_d = 1.f / std::sqrt(float(D));
+            parallel_ranges(m, nt, [&](int beg, int end, int tid) {
+              float *sc = scores[size_t(tid)].data();
+              for (int r = beg; r < end; ++r) {
+                const int pos = pos0 + r;
+                float *ar = att.data() + size_t(r) * H;
+                std::fill(ar, ar + H, 0.f);
+                for (int hh = 0; hh < heads; ++hh) {
+                    const float *qh = q.data() + size_t(r) * H + hh * D;
+                    const int kvh = hh / kv_mul;
+                    float peak = -std::numeric_limits<float>::max();
+                    for (int t = 0; t <= pos; ++t) {
+                        const float *kt = kcache_[l].data() + size_t(t) * KV + kvh * D;
+                        float dot = 0.f;
+                        for (int d = 0; d < D; ++d) dot += qh[d] * kt[d];
+                        sc[t] = dot * inv_sqrt_d;
+                        peak = std::max(peak, sc[t]);
+                    }
+                    float total = 0.f;
+                    for (int t = 0; t <= pos; ++t) {
+                        sc[t] = std::exp(sc[t] - peak);
+                        total += sc[t];
+                    }
+                    float *ah = ar + hh * D;
+                    for (int t = 0; t <= pos; ++t) {
+                        const float prob = sc[t] / total;
+                        const float *vt = vcache_[l].data() + size_t(t) * KV + kvh * D;
+                        for (int d = 0; d < D; ++d) ah[d] += prob * vt[d];
+                    }
+                }
+              }
+            });
+            if (prof) stats_->cpu_attn_ms += swt.elapsed_ms();
+            // 6) o_proj 批量 + 残差
+            matmul_rows(p + "o", b.wo, att.data(), x.data(), H, H, m);
+            swt.reset();
+            parallel_ranges(int(size_t(m) * H), nt, [&](int beg, int end, int) {
+                for (int i = beg; i < end; ++i) h[size_t(i)] += x[size_t(i)];
+            });
+            if (prof) stats_->cpu_res_ms += swt.elapsed_ms();
+            // 7) FFN：RMSNorm（逐行）→ gate/up 批量 → SiLU → down 批量 → 残差
+            swt.reset();
+            parallel_ranges(m, nt, [&](int beg, int end, int) {
+                for (int r = beg; r < end; ++r)
+                    rmsnorm(h.data() + size_t(r) * H, b.mlp_norm,
+                            x.data() + size_t(r) * H, H, cfg_.eps);
+            });
+            if (prof) stats_->cpu_norm_ms += swt.elapsed_ms();
+            // gate/up：有融合段时一次 GEMM 出 [m, 2I]，再按列拆成 gate/up
+            if (fused_gu_) {
+                matmul_rows(p + "gu", nullptr, x.data(), gu.data(), gu_n, H, m);
+                for (int r = 0; r < m; ++r) {
+                    const float *src = gu.data() + size_t(r) * gu_n;
+                    std::copy(src, src + I, gate.data() + size_t(r) * I);
+                    std::copy(src + I, src + gu_n, up.data() + size_t(r) * I);
+                }
+            } else {
+                matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
+                matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
+            }
+            swt.reset();
+            parallel_ranges(int(size_t(m) * I), nt, [&](int beg, int end, int) {
+                for (int i = beg; i < end; ++i) {
+                    const float g = gate[size_t(i)];
+                    act[size_t(i)] = (g / (1.f + std::exp(-g))) * up[size_t(i)];
+                }
+            });
+            if (prof) stats_->cpu_silu_ms += swt.elapsed_ms();
+            matmul_rows(p + "down", b.wd, act.data(), down.data(), H, I, m);
+            swt.reset();
+            parallel_ranges(int(size_t(m) * H), nt, [&](int beg, int end, int) {
+                for (int i = beg; i < end; ++i) h[size_t(i)] += down[size_t(i)];
+            });
+            if (prof) stats_->cpu_res_ms += swt.elapsed_ms();
+        }
+        // 最后一行做 final norm，作为下一个 token 的输入
+        hidden.assign(h.begin() + size_t(m - 1) * H, h.begin() + size_t(m) * H);
+        rmsnorm(hidden.data(), final_norm_, hidden.data(), H, cfg_.eps);
+    }
+
+    // 单 token 前向：输入该 token 的 embedding（FP32），输出最后一层 hidden（未过 lm_head）
+    void step(int pos, const std::vector<float> &embedding, std::vector<float> &hidden) {
+        const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
+        const int KV = cfg_.kv_heads * D;
+        const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
+        hidden.assign(embedding.begin(), embedding.end());  // 残差流的初值 = token embedding
+
+        std::vector<float> x(H), xn(H), q(H), k(KV), v(KV), attn(H);
+        std::vector<float> gate(I), up(I), act(I), down(H);
+        std::vector<float> scores(size_t(pos) + 1);
+
+        for (int l = 0; l < cfg_.layers; ++l) {
+            const Layer &b = layers_[l];
+            std::string p = "L" + std::to_string(l) + ".";
+            // 1) 输入 RMSNorm
+            rmsnorm(hidden.data(), b.attn_norm, x.data(), H, cfg_.eps);
+            // 2) Q/K/V 投影 + bias
+            matvec(p+"q",b.wq, x.data(), q.data(), H, H); add_bias(q.data(), b.qb, H);
+            matvec(p+"k",b.wk, x.data(), k.data(), KV, H); add_bias(k.data(), b.kb, KV);
+            matvec(p+"v",b.wv, x.data(), v.data(), KV, H); add_bias(v.data(), b.vb, KV);
+            // 3) RoPE（Q 14 头，K 2 头）
+            rope(q.data(), heads, pos);
+            rope(k.data(), cfg_.kv_heads, pos);
+            // 4) 写入 KV cache（FP32）
+            float *kc = kcache_[l].data() + size_t(pos) * KV;
+            float *vc = vcache_[l].data() + size_t(pos) * KV;
+            std::copy(k.begin(), k.end(), kc);
+            std::copy(v.begin(), v.end(), vc);
+            // 5) 分组查询注意力：每个 q head 对应 h/kv_mul 个 kv head
+            std::fill(attn.begin(), attn.end(), 0.f);
+            const float inv_sqrt_d = 1.f / std::sqrt(float(D));
+            for (int h = 0; h < heads; ++h) {
+                const float *qh = q.data() + h * D;
+                const int kvh = h / kv_mul;
+                float peak = -std::numeric_limits<float>::max();
+                for (int t = 0; t <= pos; ++t) {
+                    const float *kt = kcache_[l].data() + size_t(t) * KV + kvh * D;
+                    float dot = 0.f;
+                    for (int d = 0; d < D; ++d) dot += qh[d] * kt[d];
+                    scores[t] = dot * inv_sqrt_d;
+                    peak = std::max(peak, scores[t]);
+                }
+                float total = 0.f;
+                for (int t = 0; t <= pos; ++t) {
+                    scores[t] = std::exp(scores[t] - peak);
+                    total += scores[t];
+                }
+                float *ah = attn.data() + h * D;
+                for (int t = 0; t <= pos; ++t) {
+                    float prob = scores[t] / total;
+                    const float *vt = vcache_[l].data() + size_t(t) * KV + kvh * D;
+                    for (int d = 0; d < D; ++d) ah[d] += prob * vt[d];
+                }
+            }
+            // 6) o_proj + 残差
+            matvec(p+"o", b.wo, attn.data(), x.data(), H, H);
+            for (int i = 0; i < H; ++i) hidden[i] += x[i];
+            // 7) FFN: RMSNorm → gate/up → SiLU → down → 残差
+            rmsnorm(hidden.data(), b.mlp_norm, xn.data(), H, cfg_.eps);
+            matvec(p+"gate", b.wg, xn.data(), gate.data(), I, H);
+            matvec(p+"up", b.wu, xn.data(), up.data(), I, H);
+            for (int i = 0; i < I; ++i) {
+                float g = gate[i];
+                act[i] = (g / (1.f + std::exp(-g))) * up[i];  // SiLU
+            }
+            matvec(p+"down", b.wd, act.data(), down.data(), H, I);
+            for (int i = 0; i < H; ++i) hidden[i] += down[i];
+        }
+        rmsnorm(hidden.data(), final_norm_, hidden.data(), H, cfg_.eps);
+    }
+
+    // tied lm_head：hidden @ embed^T → logits，贪心取 argmax。
+    // head_npu_ 时：NPU 用 INT8 粗筛 top-K（K=32）+ CPU 用 BF16 精排 → 精度无损；
+    // 包里没有词表头或关闭时回退 CPU 多线程全量扫描。
+    int greedy(const std::vector<float> &hidden) {
+        const int H = cfg_.hidden;
+        Stopwatch sw;
+        if (head_npu_ && mode_ == "npu-all") {
+            static std::vector<int> cands;
+            const int K = 256;
+            if (npu_.topk_head(hidden, cfg_.vocab, embed_, K, cands) > 0) {
+                // 精排：只对 K 个候选算完整的 BF16 点积 → 与 CPU 全量 argmax 逐位一致
+                int best_id = cands[0];
+                float best = -std::numeric_limits<float>::max();
+                for (int id : cands) {
+                    const uint16_t *e = embed_ + size_t(id) * H;
+                    float sum = 0.f;
+                    for (int i = 0; i < H; ++i) sum += bf16_to_f32(e[i]) * hidden[i];
+                    if (sum > best) { best = sum; best_id = id; }
+                }
+                if (stats_) stats_->greedy_ms += sw.elapsed_ms();
+                return best_id;
+            }
+        }
+        int nt = std::max(1, threads_);
+        std::vector<int> best_id(size_t(nt), 0);
+        std::vector<float> best(size_t(nt), -std::numeric_limits<float>::max());
+        auto scan = [&](int t) {
+            int beg = cfg_.vocab * t / nt, end = cfg_.vocab * (t + 1) / nt;
+            for (int v = beg; v < end; ++v) {
+                const uint16_t *e = embed_ + size_t(v) * H;
+                float sum = 0.f;
+                for (int i = 0; i < H; ++i) sum += bf16_to_f32(e[i]) * hidden[i];
+                if (sum > best[t]) { best[t] = sum; best_id[t] = v; }
+            }
+        };
+        if (nt == 1) {
+            scan(0);
+        } else {
+            std::vector<std::thread> ts;
+            ts.reserve(nt);
+            for (int t = 0; t < nt; ++t) ts.emplace_back(scan, t);
+            for (auto &t : ts) t.join();
+        }
+        int id = 0;
+        for (int t = 1; t < nt; ++t) if (best[t] > best[id]) id = t;
+        if (stats_) stats_->greedy_ms += sw.elapsed_ms();
+        return best_id[id];
+    }
+
+    const ModelConfig &config() const { return cfg_; }
+};
