@@ -674,3 +674,102 @@ static void raise_fd_limit() {
 - rkllm 的 W4A16 之所以可用，靠的是 **per-128-group 量化 + SmoothQuant 平滑**，不是"简单降到 4bit"。
 - **当前 W4A8 不可用，维持 W8A8**。要让 W4 可用，必须补 per-128-group + 平滑变换。
 - 设备端常驻权重 358 MB → 179 MB，但磁盘仍是 943 MB BF16 原包——真正减小部署体积需要**离线预量化包**。
+
+---
+
+## 阶段 13：量化拆分为离线器 + runtime 加载量化包（2026-12-09）
+
+### 目标
+
+只考虑效率、以 INT8 为目标：把运行时 8.35 s 的权重量化搬到离线，runtime 只做 memcpy。
+
+### 架构改动：一拆三
+
+| 文件 | 职责 |
+|---|---|
+| `src/cpp/qwen_pack_format.hpp` | 包格式定义 + `PackReader`（只依赖标准库，runtime 可单独 include） |
+| `src/cpp/qwen_pack.hpp` | JSON / SafeTensors / `to_quant_native` 共享实现（量化器与 runtime 单一真相源） |
+| `src/cpp/quantize.cpp` | **离线量化器**：HF safetensors → 单文件量化包 |
+
+### 包格式（QWPK v1）
+
+```
+[PackHeader 40B][PackDesc × N][64B 对齐数据区][64B 对齐 scale 区]
+PackDesc: name[48] | n | k | bits | scale_n | data_off | data_bytes | scale_off
+```
+
+**关键设计**：包里按**运行时实际切片段**预存（`L3.q`、`L0.gate.nseg0`、`L0.down.kseg0`），因此：
+
+- runtime 按 key 直接 `memcpy` 到 NPU B 缓冲，**不需要再切块、再量化**
+- 每段自带 per-row scale，反量化口径与运行时量化完全一致 → **逐位一致**
+- 240 段 = 24 层 × 7 投影 + gate/up 各 2 个 nseg + down 2 个 kseg
+
+### 量化器
+
+```bash
+g++ -std=c++17 -O2 -I src/cpp src/cpp/quantize.cpp -o build/out/bin/quantize
+./quantize models/Qwen2.5-0.5B-Instruct qwen05b_w8.pack --bits 8
+```
+
+输出：**240 段，data 341.2 MiB + scale 1.24 MiB = 342.5 MiB**，VM x86 上耗时 **5.1 秒**（一次性）。
+
+对比 BF16 原包 943 MiB：**-64%**。
+
+### 运行时改动
+
+`gemv_once` 的权重上传分支改为优先查包：
+
+```cpp
+if (!q.weight_uploaded) {
+    const uint8_t *pdata; const float *pscale; int pn, pk, pbits;
+    if (pack && pack->get(key, &pdata, &pscale, &pn, &pk, &pbits)
+        && pn == n && pk == k && pbits == bits) {
+        std::memcpy(q.b->virt_addr, pdata, size_t(n) * k * bits / 8);   // 直接用
+        CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+        q.w_scale.assign(pscale, pscale + n);
+    } else {
+        auto native = to_quant_native(...);   // 回退：运行时量化
+        ...
+    }
+    q.weight_uploaded = true;
+}
+```
+
+新增 `--pack <path>` 参数。
+
+### 效果
+
+| 指标 | 无包 | 有包 | 变化 |
+|---|---:|---:|---:|
+| convert | 8352 ms | **0 ms** | **消除** |
+| pack lookup | — | 0.68 ms | 可忽略 |
+| upload B | 295 ms | 328 ms | 持平 |
+| **TTFT** | 11 931 ms | **4 764 ms** | **-60.1%** |
+| 完整周期（8 tok） | 14 766 ms | **9 433 ms** | **-36.1%** |
+| 完整周期（16 tok） | 19 419 ms | **13 664 ms** | **-29.6%** |
+
+**数值**：pack 模式 8 个 token 与纯 CPU 基线**逐 id 完全一致**。
+
+### 内存：一个意外发现
+
+pack 模式 RSS 反而没有明显下降（1599 vs 1543 MiB）。采样 `smaps` 后找到真因：
+
+```
+KV cache 按 max_position_embeddings=32768 预分配：
+  24 层 × 2(K/V) × 32768 × 128(kv_heads×dim) × 4B = 768 MiB
+```
+
+**这才是内存的固定大头，与权重量化方式无关。** 权重从 943 MiB 降到 343 MiB 的收益被它掩盖了。
+
+### 剩余瓶颈
+
+| 项 | 当前 | 主因 |
+|---|---:|---|
+| prefill | 4764 ms | NPU gemv 3567（upload 328 + run 2016）+ CPU 算子 ~1200，仍是逐 token |
+| decode | 370 ms/token | **greedy 308 ms（词表头在 CPU，占 82%）** |
+
+### 下一步优先级
+
+1. **KV cache 按需分配**：768 MiB → 约 32 MiB@2k 上下文，这是降 RSS 的唯一有效手段
+2. **词表头搬 NPU**：decode 370 → 约 100 ms/token
+3. **批量 prefill**（M>1）：prefill 4764 → 约 1000 ms

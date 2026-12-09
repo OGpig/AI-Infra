@@ -1,0 +1,57 @@
+{
+  "exp_id": "exp-20261209-offline-quant-pack",
+  "date": "2026-12-09",
+  "goal": "把权重量化改为离线预处理，运行时直接加载量化包，消除 8.35 s 的启动期量化开销（仅 INT8 场景）",
+  "design": {
+    "pack_format": "QWPK v1：PackHeader(40B) + PackDesc×N + 64B 对齐数据区 + 64B 对齐 scale 区",
+    "segment_keys": "按运行时实际切片段预存：L3.q / L0.gate.nseg0 / L0.down.kseg0 ...",
+    "why_segments": "运行时 gemv 会按 N>4096、K>4096 切块，包里预切可直接 memcpy，且与运行时量化逐位一致",
+    "scale": "每段自带 per-row float32 scale，反量化口径与运行时完全相同",
+    "runtime_path": "gemv_once 优先 pack->get(key)，命中则 memcpy + 拷 scale；未命中回退运行时量化"
+  },
+  "new_files": [
+    "src/cpp/qwen_pack_format.hpp —— 包格式定义 + PackReader（只依赖标准库）",
+    "src/cpp/qwen_pack.hpp —— JSON/SafeTensors/to_quant_native 共享实现",
+    "src/cpp/quantize.cpp —— 离线量化器"
+  ],
+  "quantizer": {
+    "build": "g++ -std=c++17 -O2 -I src/cpp src/cpp/quantize.cpp -o build/out/bin/quantize",
+    "run": "./quantize <model_dir> <out.pack> --bits 8",
+    "output": "240 segments, data 341.2 MiB, scale 1.24 MiB, total 342.5 MiB",
+    "time_on_vm_x86": "5.1 s",
+    "vs_bf16_source": "943 MiB → 342.5 MiB（-64%）"
+  },
+  "runtime_gain": {
+    "convert_ms": { "before": 8352, "after": 0 },
+    "pack_lookup_ms": 0.68,
+    "upload_ms": { "before": 295, "after": 328 },
+    "ttft_ms": { "before": 11931, "after": 4764, "delta_pct": -60.1 },
+    "cycle_8tok_ms": { "before": 14766, "after": 9433, "delta_pct": -36.1 },
+    "cycle_16tok_ms": { "before": 19419, "after": 13664, "delta_pct": -29.6 }
+  },
+  "correctness": {
+    "method": "同 prompt 贪心解码，对比 pack 模式与纯 CPU 基线的 token id 序列",
+    "cpu_baseline": "108386 6313 112169 102804 47874 1773 104139 109944",
+    "pack_w8a8": "108386 6313 112169 102804 47874 1773 104139 109944",
+    "identical": true
+  },
+  "memory": {
+    "pack_mode_rss_peak_mib": 1599,
+    "no_pack_rss_peak_mib": 1543,
+    "conclusion": "pack 模式未显著降低 RSS",
+    "root_cause": "KV cache 按 max_position_embeddings=32768 预分配：24 层 × 2(K/V) × 32768 × 128 × 4B = 768 MiB，是内存固定大头，与权重量化方式无关",
+    "note": "smaps 采样显示运行中实际 RSS 约 807 MiB（heap 818MB 主要是 KV cache + NPU B 缓冲），VmHWM 峰值 1599 含 prefill 期页调入"
+  },
+  "remaining_bottlenecks": {
+    "prefill_ms": 4764,
+    "prefill_breakdown": "NPU gemv 3567（upload 328 + run 2016 + A/C 同步）+ CPU 算子约 1200",
+    "decode_ms_per_token": 370,
+    "decode_greedy_ms_per_token": 308,
+    "note": "decode 82% 仍是 CPU 词表头；prefill 仍是逐 token（5544 次 NPU 调用）"
+  },
+  "next_priorities": [
+    "P1: KV cache 按需分配（768 MiB → 约 32 MiB@2k 上下文），这是降 RSS 的唯一有效手段",
+    "P2: 词表头搬 NPU（decode 370 → 约 100 ms/token）",
+    "P3: 批量 prefill（M>1，prefill 4764 → 约 1000 ms）"
+  ]
+}

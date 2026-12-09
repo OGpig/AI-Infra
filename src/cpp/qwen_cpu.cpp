@@ -54,6 +54,7 @@
 #include <utility>
 #include <vector>
 #include "rknn_matmul_api.h"
+#include "qwen_pack_format.hpp"
 namespace fs = std::filesystem;
 
 #define CHECK(rc) do { int _r = (rc); if (_r != 0) { \
@@ -92,7 +93,8 @@ struct Stats {
     double greedy_ms = 0;        // 其中：词表头 argmax
     // 矩阵乘按实现拆分
     double cpu_mv_ms = 0;        // CPU GEMV 累计
-    double npu_convert_ms = 0;   // BF16→FP16 转置
+    double npu_convert_ms = 0;   // BF16→INT8 量化 + NATIVE 打包（无包时）
+    double npu_pack_ms = 0;      // 量化包查表（有包时，应接近 0）
     double npu_upload_ms = 0;    // memcpy 到 B + sync TO_DEVICE
     double npu_a_ms = 0;         // 写 A + sync TO_DEVICE
     double npu_run_ms = 0;       // rknn_matmul_run（blocking）
@@ -113,6 +115,7 @@ struct Stats {
             "  CPU GEMV   %6ld calls : %9.2f ms  (%.1f%% of total)\n"
             "  NPU GEMV   %6ld calls : %9.2f ms  (%.1f%% of total)\n"
             "      convert           : %9.2f ms\n"
+            "      pack lookup       : %9.2f ms\n"
             "      upload B          : %9.2f ms\n"
             "      write A           : %9.2f ms\n"
             "      run (blocking)    : %9.2f ms\n"
@@ -122,7 +125,8 @@ struct Stats {
             prefill_ms, prefill_gemv_ms, decode_ms, decode_gemv_ms, greedy_ms,
             cpu_mv_calls, cpu_mv_ms, total > 0 ? 100.0 * cpu_mv_ms / total : 0.0,
             npu_mv_calls, npu_total, total > 0 ? 100.0 * npu_total / total : 0.0,
-            npu_convert_ms, npu_upload_ms, npu_a_ms, npu_run_ms, npu_read_ms);
+            npu_convert_ms, npu_pack_ms, npu_upload_ms, npu_a_ms, npu_run_ms,
+            npu_read_ms);
     }
 };
 
@@ -185,6 +189,7 @@ struct NpuBackend {
     enum Mode { ONE, ALL } mode = ONE;
     int bits = 8;                          // 权重量化位宽：4（W4A8）或 8（W8A8）
     Stats *stats = nullptr;
+    const PackReader *pack = nullptr;      // 非空时从量化包取权重，跳过运行时量化
 
     struct Ctx {
         rknn_matmul_ctx ctx{};
@@ -246,18 +251,30 @@ struct NpuBackend {
         Ctx &q = pool[key];
         q.init(k, n, bits);
         Stopwatch sw;
-        // 权重常驻：每个 key 只量化+上传一次。key 唯一标识一份权重
-        // （ONE 模式是 "L0.q"；ALL 模式是 "L3.gate" 等完整层名 + 切块后缀），
-        // 因此同一权重在整个推理期间只付一次 convert/upload 成本。
+        // 权重常驻：每个 key 只上传一次。
+        //   有量化包时：直接从包里取「已量化+已 NATIVE 打包」的字节，memcpy 即可；
+        //   无包时：就地从 BF16 量化（原路径）。
         if (!q.weight_uploaded) {
-            auto native = to_quant_native(w, n, k, col0, col_step, q.w_scale, bits);
-            if (stats) stats->npu_convert_ms += sw.elapsed_ms();
+            const uint8_t *pdata = nullptr;
+            const float *pscale = nullptr;
+            int pn = 0, pk = 0, pbits = 0;
+            if (pack && pack->get(key, &pdata, &pscale, &pn, &pk, &pbits) && pn == n &&
+                pk == k && pbits == bits) {
+                if (stats) stats->npu_pack_ms += sw.elapsed_ms();   // 查表耗时（近 0）
+                sw.reset();
+                std::memcpy(q.b->virt_addr, pdata, size_t(n) * k * bits / 8);
+                CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+                if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+                q.w_scale.assign(pscale, pscale + n);
+            } else {
+                auto native = to_quant_native(w, n, k, col0, col_step, q.w_scale, bits);
+                if (stats) stats->npu_convert_ms += sw.elapsed_ms();
 
-            sw.reset();
-            std::memcpy(q.b->virt_addr, native.data(), native.size());  // 4bit: n*k/2 字节
-            CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
-            if (stats) stats->npu_upload_ms += sw.elapsed_ms();
-
+                sw.reset();
+                std::memcpy(q.b->virt_addr, native.data(), native.size());
+                CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
+                if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+            }
             q.weight_uploaded = true;
         }
 
@@ -963,7 +980,8 @@ class QwenCPU {
 
 public:
     void set_mode(const std::string &m, int threads, Stats *stats,
-                  const std::string &npu_layer = "L0.q", int bits = 8) {
+                  const std::string &npu_layer = "L0.q", int bits = 8,
+                  const PackReader *pack = nullptr) {
         mode_ = m; threads_ = threads; stats_ = stats;
         npu_layers_.clear();
         size_t p = 0;
@@ -977,6 +995,7 @@ public:
         else if (m == "npu-all") npu_.set_mode(NpuBackend::ALL);
         npu_.set_bits(bits);
         npu_.set_stats(stats);
+        npu_.pack = pack;
     }
 
 private:
@@ -1188,7 +1207,8 @@ static void usage(const char *argv0) {
                  "  --mode     : cpu=全CPU(默认) / npu-one=单个投影走NPU / npu-all=7类投影全走NPU\n"
                  "  --npu-layer: npu-one 模式走 NPU 的投影名，逗号分隔（默认 L0.q，如 L0.q,L0.k,L0.v）\n"
                  "  --threads  : CPU 模式的线程数（默认 1；如 8 = 用满 8 核）\n"
-                 "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n",
+                 "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n"
+                 "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n",
                  argv0);
 }
 
@@ -1219,6 +1239,7 @@ int main(int argc, char **argv) {
         std::string mode = "cpu";
         std::string npu_layer = "L0.q";
         int qbits = 8;
+        std::string pack_path;
         int threads = 1;
         std::vector<int> override_ids;
 
@@ -1232,6 +1253,7 @@ int main(int argc, char **argv) {
             else if (flag == "--mode") mode = v;
             else if (flag == "--npu-layer") npu_layer = v;
             else if (flag == "--bits") qbits = std::stoi(v);
+            else if (flag == "--pack") pack_path = v;
             else if (flag == "--threads") threads = std::stoi(v);
             else if (flag == "--ids") {
                 size_t p = 0;
@@ -1282,7 +1304,14 @@ int main(int argc, char **argv) {
         sw.reset();
         SafeTensors st(dir / "model.safetensors");
         QwenCPU model(st, mc);
-        model.set_mode(mode, threads, &stats, npu_layer, qbits);   // 模式 + 线程 + 计时 + 投影 + 位宽
+        // 量化包：存在时权重从包里直接 memcpy，跳过运行时量化
+        std::unique_ptr<PackReader> pack;
+        if (!pack_path.empty()) {
+            pack = std::make_unique<PackReader>(pack_path);
+            std::fprintf(stderr, "[qwen_cpu] pack loaded: %zu segs, %.1f MiB\n",
+                         pack->count(), double(pack->bytes()) / 1048576.0);
+        }
+        model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get());
         stats.load_ms = sw.elapsed_ms();
 
         // 逐 token prefill（不做批量，流程最直观）
