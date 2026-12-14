@@ -12,6 +12,9 @@
 #include <sys/resource.h>
 
 #include <iostream>
+#include <fstream>
+#include <chrono>
+#include <cstdlib>
 #include <unordered_set>
 #include <memory>
 #include <string>
@@ -32,7 +35,14 @@ static void usage(const char *argv0) {
                  "  --threads  : 线程数（默认 1；实测 >1 在 RK3576 上反而更慢，仅供实验）\n"
                  "  --bits     : 权重量化位宽 4=W4A8（体积减半）或 8=W8A8（默认）\n"
                  "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n"
-                 "  --kbatch   : prefill 批量大小（1=逐token；4 最优；默认 1）\n"
+                 "  --kbatch   : prefill 批量大小（1..64，默认 1）\n"
+                 "  --decode-m1 : 单行计算使用独立 A/C，复用批量 B 权重\n"
+                 "  --full-kv : 按模型上下文上限分配 KV，默认按请求长度分配\n"
+                 "  --drop-pack-pages : 预热上传后释放量化包的只读映射页\n"
+                 "  --split-cores : gate/up 和词表分块分别绑定双 NPU 核\n"
+                 "  --reuse-workers : gate/up 与词表分块复用 OpenMP 线程\n"
+                 "  --attention-threads N : 从 64 位置起的 attention 并行度（1..8）\n"
+                 "  --dump-hidden FILE : 导出各输入位置的最终 FP32 向量，不生成\n"
                  "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
                  "  --head-threads : 词表头 tile 并行线程数（默认 4）\n"
                  "  --topk     : 词表头粗筛候选数（默认 64；影响精排成本与召回）\n"
@@ -58,8 +68,21 @@ static void raise_fd_limit() {
     }
 }
 
+static void mark(const std::string &tag) {
+    if (!std::getenv("INT8_EVAL")) return;
+    const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    rusage u{};
+    getrusage(RUSAGE_SELF, &u);
+    double cpu = (u.ru_utime.tv_sec + u.ru_stime.tv_sec) * 1000.0
+               + (u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1000.0;
+    std::fprintf(stderr, "EVAL %s %lld %.3f %ld\n", tag.c_str(), (long long)ns, cpu, u.ru_maxrss);
+}
+
 int main(int argc, char **argv) {
     try {
+        mark("main");
+        if (argc == 2 && std::string(argv[1]) == "--help") { usage(argv[0]); return 0; }
         raise_fd_limit();
         require(argc >= 2, "missing model directory");
         fs::path dir = argv[1];
@@ -79,16 +102,27 @@ int main(int argc, char **argv) {
         std::string pack_path;
         int threads = 1;   // 默认单线程：多线程在 RK3576 上实测负优化（内存带宽受限）
         std::vector<int> override_ids;
+        bool full_kv = false;
+        bool drop_pack = false, split = false, reuse = false, decode_m1 = false;
+        int attention_threads = 1;
+        std::string hidden_path;
 
         for (int i = 2; i < argc; ++i) {
             std::string flag = argv[i];
             // 无值开关必须先判断，否则会被后面的 "需要取值" 检查挡住
             if (flag == "--raw") { raw = true; continue; }
+            if (flag == "--full-kv") { full_kv = true; continue; }
+            if (flag == "--drop-pack-pages") { drop_pack = true; continue; }
+            if (flag == "--split-cores") { split = true; continue; }
+            if (flag == "--reuse-workers") { reuse = true; continue; }
+            if (flag == "--decode-m1") { decode_m1 = true; continue; }
             if (flag == "--no-prefetch-embed") { prefetch_embed = false; continue; }
             if (flag == "--no-par-gate-up") { par_gate_up = false; continue; }
             require(i + 1 < argc, "missing value for " + flag);
             std::string v = argv[++i];
             if (flag == "--prompt") prompt = v;
+            else if (flag == "--dump-hidden") hidden_path = v;
+            else if (flag == "--attention-threads") attention_threads = std::stoi(v);
             else if (flag == "--steps") steps = std::stoi(v);
             else if (flag == "--mode") mode = v;
             else if (flag == "--npu-layer") npu_layer = v;
@@ -146,6 +180,12 @@ int main(int argc, char **argv) {
         Tokenizer tok(dir);
         std::vector<int> ids = override_ids.empty() ? tok.encode(prompt, raw) : override_ids;
         require(!ids.empty(), "empty prompt");
+        require(attention_threads >= 1 && attention_threads <= 8, "invalid attention threads (1..8)");
+        for (int id : ids) require(id >= 0 && id < mc.vocab, "invalid token ID");
+        const size_t capacity = ids.size() + (hidden_path.empty() ? size_t(steps - 1) : 0);
+        require(capacity <= size_t(mc.max_pos), "context length exceeded");
+        if (!full_kv) mc.max_pos = int(capacity);
+        std::fprintf(stderr, "KV_CAPACITY %d\n", mc.max_pos);
         stats.tokenize_ms = sw.elapsed_ms();
         std::fprintf(stderr, "[qwen_cpu] prompt tokens: %zu\n", ids.size());
 
@@ -162,6 +202,7 @@ int main(int argc, char **argv) {
         model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu,
                        head_threads);
         model.set_topk(topk);
+        model.set_scheduling(split, reuse, decode_m1);
         model.set_par_gate_up(par_gate_up);
         if (!skip_layers.empty()) {
             std::unordered_set<int> sk;
@@ -188,6 +229,7 @@ int main(int argc, char **argv) {
             for (int i = 0; i < Hw; ++i) emb1[i] = bf16_to_f32(e0[i]);
             model.step_batch(0, 1, emb1, hid1);
             if (mode == "npu-all") model.greedy(hid1);   // 同时预热词表头
+            if (pack && drop_pack) pack->discard_uploads();
             stats.warmup_ms = warm.elapsed_ms();
             // 把预热期的明细搬到 warm_*，然后清零，使 prefill/decode 的分项只反映运行期
             stats.warm_upload_ms = stats.npu_upload_ms;
@@ -204,7 +246,7 @@ int main(int argc, char **argv) {
             stats.by_n.clear();
             std::fprintf(stderr, "[qwen_cpu] warmup done: %.0f ms (upload %.0f, run %.0f)\n",
                          stats.warmup_ms, stats.warm_upload_ms, stats.warm_run_ms);
-            // 预读放在 warmup 之后：KV cache(768MB) 与 NPU 缓冲(342MB) 已分配完，
+            // 预读放在 warmup 之后：KV cache 与 NPU 缓冲已分配完，
             // 此时读入的词表页不会再被后续大块分配挤掉。
             if (prefetch_embed && mode == "npu-all") {
                 Stopwatch sw_pf;
@@ -212,7 +254,7 @@ int main(int argc, char **argv) {
                 std::fprintf(stderr, "[qwen_cpu] prefetch embed: %.0f ms (locked=%d)\n",
                              sw_pf.elapsed_ms(), int(locked));
                 // 精排成本取决于词表页是否常驻：
-                //   mlock 成功 → 精排与 K 几乎无关（K=256 仅 8.9 ms），用大 K 换零召回风险
+                //   mlock 成功 → 用更大的 K 降低漏召回风险
                 //   mlock 失败 → 每次 random read 都可能 major fault，必须收回小 K
                 model.set_topk(locked ? 256 : 64);
                 std::fprintf(stderr, "[qwen_cpu] topk -> %d (%s)\n", locked ? 256 : 64,
@@ -222,6 +264,8 @@ int main(int argc, char **argv) {
 
         // prefill：按 kbatch 分块批量前向（kbatch=1 等价于原逐 token 路径）
         //   预热已写过 pos=0 的 KV，这里会覆盖，不影响结果。
+        mark("ready");
+        std::vector<float> all_hidden(hidden_path.empty() ? 0 : ids.size() * mc.hidden);
         Stopwatch phase;
         std::vector<float> hidden;
         const int H = mc.hidden;
@@ -233,12 +277,20 @@ int main(int argc, char **argv) {
                 const uint16_t *e = emb_table + size_t(ids[done + r]) * H;
                 for (int i = 0; i < H; ++i) embs[size_t(r) * H + i] = bf16_to_f32(e[i]);
             }
-            model.step_batch(int(done), m, embs, hidden);
+            model.step_batch(int(done), m, embs, hidden, attention_threads,
+                             all_hidden.empty() ? nullptr : all_hidden.data() + done * H);
             done += size_t(m);
             if (done % 8 == 0 || done == ids.size())
                 std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", done, ids.size());
         }
         stats.prefill_ms = phase.elapsed_ms();
+        if (!hidden_path.empty()) {
+            std::ofstream file(hidden_path, std::ios::binary);
+            file.write(reinterpret_cast<const char *>(all_hidden.data()), all_hidden.size() * sizeof(float));
+            file.close();
+            require(bool(file), "failed to export hidden states");
+            return 0;
+        }
         stats.prefill_gemv_ms = stats.cpu_mv_ms +
             (stats.npu_convert_ms + stats.npu_upload_ms + stats.npu_a_ms +
              stats.npu_run_ms + stats.npu_read_ms);
@@ -258,16 +310,16 @@ int main(int argc, char **argv) {
                      d_greedy0 = stats.greedy_ms;
         phase.reset();
         for (int s = 0; s < steps; ++s) {
-            require(pos < mc.max_pos, "context length exceeded");
             int next = model.greedy(hidden);
+            mark("token_" + std::to_string(next));
             generated.push_back(next);
             std::fprintf(stderr, "[qwen_cpu] step %2d -> id %d\n", s + 1, next);
-            if (next == Tokenizer::IM_END || next == Tokenizer::ENDOFTEXT) break;
+            if (next == Tokenizer::IM_END || next == Tokenizer::ENDOFTEXT || s + 1 == steps) break;
             std::vector<float> emb(H);
             const uint16_t *e = st.bf16("model.embed_tokens.weight") + size_t(next) * H;
             for (int i = 0; i < H; ++i) emb[i] = bf16_to_f32(e[i]);
             // decode 也走 step_batch（m=1），使融合 qkv 等优化对 decode 同样生效
-            model.step_batch(pos++, 1, emb, hidden);
+            model.step_batch(pos++, 1, emb, hidden, attention_threads);
         }
         stats.decode_ms = phase.elapsed_ms();
         {
@@ -288,7 +340,7 @@ int main(int argc, char **argv) {
                 "    CPU 算子(norm/rope/attn/silu) : %7.1f ms (%5.1f%%)\n"
                 "    greedy 合计(含 head run+精排) : %7.1f ms (%5.1f%%)\n"
                 "    其余(embedding/拆分/bias 等)  : %7.1f ms (%5.1f%%)\n",
-                tot, steps, tot / steps,
+                tot, int(generated.size()), tot / generated.size(),
                 rn, pc(rn), xfer, pc(xfer), cpu_ops, pc(cpu_ops), gr, pc(gr),
                 std::max(0.0, tot - rn - xfer - cpu_ops - gr),
                 pc(std::max(0.0, tot - rn - xfer - cpu_ops - gr)));

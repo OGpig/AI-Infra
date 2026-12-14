@@ -15,16 +15,17 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <sys/resource.h>
 #include <thread>
+#include <exception>
 #include <vector>
 
 // NPU 后端：
 //   - mode=one : 只让 L0.q 走 NPU（权重常驻），用于验证链路；
-//   - mode=all : 7 类投影各建 1 个 context（按类型复用，共 ~30MB，装得下），
-//                每层的权重在用到时换入 context 的 B 缓冲；
+//   - mode=all : 每层的每个投影分块保留自己的 B 缓冲；
 //                down_proj 的 K=4864 超过单次上限 → 自动切 4096+768 两段累加。
 //   - 每个 API 调用都计入 Stats，report() 给出完整周期的时间分布。
 // 并行提交时，其中一个线程需关闭 stats 累加，否则 run/A/C 会被重复计数
@@ -32,6 +33,7 @@ static thread_local bool t_npu_no_stats = false;
 
 struct NpuBackend {
     static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
+    bool split_cores = false, reuse_workers = false, decode_m1 = false;
     enum Mode { ONE, ALL } mode = ONE;
     int bits = 8;                          // 权重量化位宽：4（W4A8）或 8（W8A8）
     Stats *stats = nullptr;
@@ -47,22 +49,18 @@ struct NpuBackend {
         int K = 0, N = 0, bits = 8, M = 1;
         bool ready = false;
         bool a_shared = false;          // A 来自共享池（析构时不可 free）
+        bool b_shared = false;
+        rknn_matmul_tensor_attr b_layout{};
+        std::unique_ptr<Ctx> decode;
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
-        void init(int k, int n, int b_, int m, rknn_tensor_mem *shared_a = nullptr) {
+        void init(int k, int n, int b_, int m, rknn_tensor_mem *shared_a = nullptr,
+                  const Ctx *owner = nullptr) {
             const bool same_a = (shared_a && a == shared_a);
             if (ready && K == k && N == n && bits == b_ && M == m &&
                 ((shared_a == nullptr && !a_shared) || same_a))
                 return;   // 完全复用
-            // M 或 A 归属变化时 B 里的权重仍有效，但 io 绑定要重来，简单起见重建。
-            if (ready) {
-                if (c) rknn_destroy_mem(ctx, c);
-                if (b) rknn_destroy_mem(ctx, b);
-                if (a && !a_shared) rknn_destroy_mem(ctx, a);
-                rknn_matmul_destroy(ctx);
-                ready = false;
-                a = nullptr; b = nullptr; c = nullptr;
-            }
+            release();
             rknn_matmul_info info{};
             info.M = m; info.K = k; info.N = n;
             // bits=8: INT8×INT8→INT32（W8A8，枚举2）
@@ -71,6 +69,15 @@ struct NpuBackend {
             info.B_layout = RKNN_MM_LAYOUT_NATIVE;     // 权重按 32×32 分块
             rknn_matmul_io_attr io{};
             CHECK(rknn_matmul_create(&ctx, &info, &io));
+            ready = true;
+            b_layout = io.B;
+            b_shared = owner != nullptr;
+            if (owner) {
+                const auto &src = owner->b_layout;
+                require(src.size == io.B.size && src.type == io.B.type && src.n_dims == io.B.n_dims &&
+                        std::equal(src.dims, src.dims + src.n_dims, io.B.dims),
+                        "incompatible native weight layout for decode");
+            }
             if (shared_a) {
                 a = shared_a;                 // 复用别的 context 分配的 A 缓冲
                 a_shared = true;
@@ -78,28 +85,33 @@ struct NpuBackend {
                 a = rknn_create_mem(ctx, io.A.size);
                 a_shared = false;
             }
-            b = rknn_create_mem(ctx, io.B.size);
+            b = owner ? owner->b : rknn_create_mem(ctx, io.B.size);
             c = rknn_create_mem(ctx, io.C.size);
+            require(a && b && c, "failed to allocate matmul buffers");
             CHECK(rknn_matmul_set_io_mem(ctx, a, &io.A));
             CHECK(rknn_matmul_set_io_mem(ctx, b, &io.B));
             CHECK(rknn_matmul_set_io_mem(ctx, c, &io.C));
-            K = k; N = n; bits = b_; M = m; ready = true;
+            K = k; N = n; bits = b_; M = m;
             weight_uploaded = false;
-            w_scale.assign(size_t(n), 1.f);
+            if (!owner) w_scale.assign(size_t(n), 1.f);
         }
-        ~Ctx() {
+        void release() {
             if (!ready) return;
+            decode.reset();  // Detach the M=1 client before freeing its shared B.
             if (c) rknn_destroy_mem(ctx, c);
-            if (b) rknn_destroy_mem(ctx, b);
+            if (b && !b_shared) rknn_destroy_mem(ctx, b);
             if (a && !a_shared) rknn_destroy_mem(ctx, a);   // 共享 A 由创建者释放
             rknn_matmul_destroy(ctx);
+            ready = false;
+            a = nullptr; b = nullptr; c = nullptr;
         }
+        ~Ctx() { release(); }
         Ctx() = default;
         Ctx(const Ctx&) = delete;
         Ctx& operator=(const Ctx&) = delete;
     };
 
-    // ONE 模式：key 用完整层名（L0.q）；ALL 模式：key 用投影类型（q/k/v/o/gate/up/down）
+    // 按完整层名和切块编号缓存，B 常驻。
     std::map<std::string, Ctx> pool;
     std::mutex pool_mtx_;   // 保护 pool 的插入（gate/up 并行时会并发访问不同 key）
 
@@ -114,21 +126,35 @@ struct NpuBackend {
     void set_head_threads(int t) { head_threads = t; }
 
     // 单次 GEMM（W8A8）：权重 INT8 + 激活 INT8 → NPU 出 INT32，再乘两级 scale 回 FP32。
-    //   B: NATIVE 布局 + per-row scale；A: [m,k] per-layer scale；C: [m,n] int32。
+    //   B: NATIVE 布局 + per-row scale；A: [m,k] per-token scale；C: [m,n] int32。
     //   m=1 时就是 GEMV（decode 路径），m>1 是批量 prefill。
     void gemm_once(const std::string &key, const uint16_t *w, const float *x,
                    float *y, int n, int k, int col0, int col_step, int m) {
         Stopwatch t_call;   // 本次调用的总耗时（含 A 写入、sync、run、读回）
-        Ctx &q = ctx_of(key);
+        Ctx &base = ctx_of(key);
         // 词表头只在 decode 用（M=1），不参与 prefill 的批量缓冲（避免白算 mcap 行）
         const bool is_head = key.rfind("head.", 0) == 0;
         const int Mbuf = is_head ? m : std::max(m, mcap);
-        q.init(k, n, bits, Mbuf);
+        base.init(k, n, bits, Mbuf);
+        if (decode_m1 && Mbuf > 1 && !base.decode) {
+            base.decode = std::make_unique<Ctx>();
+            base.decode->init(k, n, bits, 1, nullptr, &base);
+        }
         Stopwatch sw;
         // 权重常驻：每个 key 只上传一次。
         //   有量化包时：直接从包里取「已量化+已 NATIVE 打包」的字节，memcpy 即可；
         //   无包时：就地从 BF16 量化（原路径）。
-        if (!q.weight_uploaded) {
+        if (!base.weight_uploaded) {
+            Ctx &q = base;
+            if (split_cores) {
+                for (Ctx *target : {&base, base.decode.get()}) {
+                    if (!target) continue;
+                    if (key.find(".gate.") != std::string::npos)
+                        CHECK(rknn_matmul_set_core_mask(target->ctx, RKNN_NPU_CORE_0));
+                    if (key.find(".up.") != std::string::npos)
+                        CHECK(rknn_matmul_set_core_mask(target->ctx, RKNN_NPU_CORE_1));
+                }
+            }
             const uint8_t *pdata = nullptr;
             const float *pscale = nullptr;
             int pn = 0, pk = 0, pbits = 0;
@@ -137,22 +163,23 @@ struct NpuBackend {
                 sw.reset();
                 std::memcpy(q.b->virt_addr, pdata, size_t(n) * k * bits / 8);
                 CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
-                if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+                if (stats && !t_npu_no_stats) stats->npu_upload_ms += sw.elapsed_ms();
                 q.w_scale.assign(pscale, pscale + n);
             } else {
                 if (w == nullptr)
                     throw std::runtime_error("no pack segment and no source weights for: " + key);
                 auto native = to_quant_native(w, n, k, col0, col_step, q.w_scale, bits);
-                if (stats) stats->npu_convert_ms += sw.elapsed_ms();
+                if (stats && !t_npu_no_stats) stats->npu_convert_ms += sw.elapsed_ms();
 
                 sw.reset();
                 std::memcpy(q.b->virt_addr, native.data(), native.size());
                 CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
-                if (stats) stats->npu_upload_ms += sw.elapsed_ms();
+                if (stats && !t_npu_no_stats) stats->npu_upload_ms += sw.elapsed_ms();
             }
             q.weight_uploaded = true;
         }
 
+        Ctx &q = (m == 1 && base.decode) ? *base.decode : base;
         // 激活量化：per-token 预归一化（等价 per-token scale，但 NPU 只看到全局 scale）
         //   s[r] = max_k |x[r][k]|；qx = round(x / s[r] * 127)；反量化乘回 s[r]/127。
         //   好处：批量 prefill 时每行都填满 [-127,127]，小幅度行不被压平，
@@ -188,7 +215,7 @@ struct NpuBackend {
             const int32_t *cr = cp + size_t(r) * n;
             float *yr = y + size_t(r) * n;
             for (int i = 0; i < n; ++i)
-                yr[i] = float(cr[i]) * rs * q.w_scale[size_t(i)];
+                yr[i] = float(cr[i]) * rs * base.w_scale[size_t(i)];
         }
         if (stats && !t_npu_no_stats) {
             stats->npu_read_ms += sw.elapsed_ms();
@@ -199,24 +226,16 @@ struct NpuBackend {
         }
     }
 
-    // 批量 GEMM（m 行）：切块逻辑与 m 无关，递归时把 m 原样传下去。
     // 词表头 NPU 粗筛：把 lm_head（tied embed_tokens）按 4096 行 tile 轮流算 INT8 点积，
     // 保留 top-K 候选 id（不落盘全部 151936 个 logits）。
-    // 调用方再用 BF16 权重精确重算这 K 个，得到无损 argmax。
+    // BF16 仅重算入围项；全词表最优项未入围时仍会有误差。
     //
     // 优化（两个）：
     //   1) 所有 tile 共享同一块 A 缓冲：激活只量化一次、只写一次、只 sync 一次
     //      （原实现 38 个 tile 各写一次 A + 38 次 sync，是 greedy 的主要开销）。
     //   2) 反量化与 top-K 维护合并成一次扫描，不落中间 logits 数组。
     // 返回候选数；包里没有 head.t* 时返回 0（调用方回退 CPU 全量）。
-    // 词表头 NPU 粗筛：38 个 4096 行 tile 逐个跑 INT8 点积，取 top-K 候选。
-    // 调用方再用 BF16 精排这 K 个，得到与全量 argmax 一致的结果。
-    //
-    // 优化：
-    //   1) 所有 tile 共享同一块 A：激活只量化/写/sync 一次；
-    //   2) head_threads>1 时按 tile 分线程 —— 38 个 tile 相互独立，
-    //      一个 tile 在 NPU 上执行时，其他线程可同时做读回与 top-K 维护。
-    //      （RK3576 的 NPU 是单核，此并行只掩盖 CPU 侧开销，不增加算力）
+    // 38 个独立 tile 可分线程，split_cores 时按奇偶绑定 NPU 0/1。
     int topk_head(const std::vector<float> &hidden, int vocab, const uint16_t *emb,
                   int K, std::vector<int> &out) {
         out.clear();
@@ -237,6 +256,8 @@ struct NpuBackend {
             if (!pack->has(key)) return 0;   // 包里没有词表头 → 回退 CPU
             Ctx &q = ctx_of(key);
             q.init(H, n, bits, 1, shared_a);
+            if (split_cores && !q.weight_uploaded)
+                CHECK(rknn_matmul_set_core_mask(q.ctx, (t & 1) ? RKNN_NPU_CORE_1 : RKNN_NPU_CORE_0));
             if (!shared_a) shared_a = q.a;
             if (!q.weight_uploaded) {
                 const uint8_t *pdata = nullptr;
@@ -276,7 +297,7 @@ struct NpuBackend {
             Stopwatch sw_scan_all, sw_topk;
             for (int t = beg; t < end; ++t) {
                 const int n = std::min(K_LIMIT, vocab - t * K_LIMIT);
-                Ctx &q = pool["head.t" + std::to_string(t)];
+                Ctx &q = pool.at("head.t" + std::to_string(t));
                 CHECK(rknn_matmul_run(q.ctx));
                 CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
                 const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
@@ -310,13 +331,24 @@ struct NpuBackend {
         } else {
             std::vector<std::vector<std::pair<float, int>>> locals;
             locals.resize(size_t(nth));
-            std::vector<std::thread> ts;
-            ts.reserve(size_t(nth));
-            for (int t = 0; t < nth; ++t) {
+            std::vector<std::exception_ptr> errors(nth);
+            auto worker = [&](int t) {
                 const int beg = ntiles * t / nth, end = ntiles * (t + 1) / nth;
-                ts.emplace_back([&, beg, end, t] { scan(beg, end, locals[size_t(t)]); });
+                try { scan(beg, end, locals[size_t(t)]); }
+                catch (...) { errors[t] = std::current_exception(); }
+            };
+#ifdef _OPENMP
+            if (reuse_workers) {
+#pragma omp parallel for schedule(static) num_threads(nth)
+                for (int t = 0; t < nth; ++t) worker(t);
+            } else
+#endif
+            {
+                std::vector<std::thread> ts;
+                for (int t = 0; t < nth; ++t) ts.emplace_back(worker, t);
+                for (auto &th : ts) th.join();
             }
-            for (auto &th : ts) th.join();
+            for (auto &err : errors) if (err) std::rethrow_exception(err);
             for (auto &loc : locals) {
                 for (const auto &kv : loc) {
                     if ((int)top.size() < K || kv.first > top.back().first) {

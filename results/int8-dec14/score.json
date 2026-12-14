@@ -1,0 +1,136 @@
+{
+  "wiki": {
+    "hf": {
+      "n": 255,
+      "nll": 927.7852265050169,
+      "ppl": 38.02992832623507,
+      "top1_accuracy": 0.3294117748737335,
+      "top1_agreement_hf": 1.0,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.799195289611816,
+      "cosine_vs_hf": 1.0,
+      "cosine_vs_pre_norm": 0.9368616342544556,
+      "relative_error_vs_hf": 0.0,
+      "relative_error_vs_pre_norm": 2.9451541900634766
+    },
+    "custom": {
+      "n": 255,
+      "nll": 940.8001965683652,
+      "ppl": 40.021328942457885,
+      "top1_accuracy": 0.3176470696926117,
+      "top1_agreement_hf": 0.9137254953384399,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.785787582397461,
+      "cosine_vs_hf": 0.9937058687210083,
+      "cosine_vs_pre_norm": 0.9308420419692993,
+      "relative_error_vs_hf": 0.09934923052787781,
+      "relative_error_vs_pre_norm": 2.9465389251708984
+    },
+    "opt": {
+      "n": 255,
+      "nll": 940.8001965683652,
+      "ppl": 40.021328942457885,
+      "top1_accuracy": 0.3176470696926117,
+      "top1_agreement_hf": 0.9137254953384399,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.785787582397461,
+      "cosine_vs_hf": 0.9937058687210083,
+      "cosine_vs_pre_norm": 0.9308420419692993,
+      "relative_error_vs_hf": 0.09934923052787781,
+      "relative_error_vs_pre_norm": 2.9465389251708984
+    },
+    "rk8": {
+      "n": 255,
+      "nll": 952.8373742499389,
+      "ppl": 41.955819749941824,
+      "top1_accuracy": 0.3176470696926117,
+      "top1_agreement_hf": 0.8117647171020508,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.776697158813477,
+      "cosine_vs_hf": 0.983654260635376,
+      "cosine_vs_pre_norm": 0.9207026362419128,
+      "relative_error_vs_hf": 0.17610228061676025,
+      "relative_error_vs_pre_norm": 2.955486536026001
+    },
+    "fp16": {
+      "n": 255,
+      "nll": 927.8106192088453,
+      "ppl": 38.03371550580044,
+      "top1_accuracy": 0.3294117748737335,
+      "top1_agreement_hf": 1.0,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.799046516418457,
+      "cosine_vs_hf": 0.9999993443489075,
+      "cosine_vs_pre_norm": 0.9368647933006287,
+      "relative_error_vs_hf": 0.0010966109111905098,
+      "relative_error_vs_pre_norm": 2.945093870162964
+    }
+  },
+  "zh": {
+    "hf": {
+      "n": 126,
+      "nll": 484.80085137905553,
+      "ppl": 46.881624857404155,
+      "top1_accuracy": 0.3650793731212616,
+      "top1_agreement_hf": 1.0,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.359223365783691,
+      "cosine_vs_hf": 1.0,
+      "cosine_vs_pre_norm": 0.8970640897750854,
+      "relative_error_vs_hf": 0.0,
+      "relative_error_vs_pre_norm": 2.963167428970337
+    },
+    "custom": {
+      "n": 126,
+      "nll": 491.06305647594854,
+      "ppl": 49.27051578526802,
+      "top1_accuracy": 0.3650793731212616,
+      "top1_agreement_hf": 0.9126983880996704,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.314815521240234,
+      "cosine_vs_hf": 0.9946073889732361,
+      "cosine_vs_pre_norm": 0.8908380270004272,
+      "relative_error_vs_hf": 0.09688965231180191,
+      "relative_error_vs_pre_norm": 2.952406167984009
+    },
+    "opt": {
+      "n": 126,
+      "nll": 491.06305647594854,
+      "ppl": 49.27051578526802,
+      "top1_accuracy": 0.3650793731212616,
+      "top1_agreement_hf": 0.9126983880996704,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.314815521240234,
+      "cosine_vs_hf": 0.9946073889732361,
+      "cosine_vs_pre_norm": 0.8908380270004272,
+      "relative_error_vs_hf": 0.09688965231180191,
+      "relative_error_vs_pre_norm": 2.952406167984009
+    },
+    "rk8": {
+      "n": 126,
+      "nll": 486.4313832963817,
+      "ppl": 47.49224972758949,
+      "top1_accuracy": 0.3492063581943512,
+      "top1_agreement_hf": 0.8650793433189392,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.446712493896484,
+      "cosine_vs_hf": 0.9925950169563293,
+      "cosine_vs_pre_norm": 0.8869698643684387,
+      "relative_error_vs_hf": 0.12211918830871582,
+      "relative_error_vs_pre_norm": 3.011209487915039
+    },
+    "fp16": {
+      "n": 126,
+      "nll": 484.763686735183,
+      "ppl": 46.86779881010813,
+      "top1_accuracy": 0.3650793731212616,
+      "top1_agreement_hf": 1.0,
+      "norm_diagnostic": "closer_to_post_norm",
+      "rms": 9.358867645263672,
+      "cosine_vs_hf": 0.9999995827674866,
+      "cosine_vs_pre_norm": 0.897082507610321,
+      "relative_error_vs_hf": 0.0008083158754743636,
+      "relative_error_vs_pre_norm": 2.9630000591278076
+    }
+  }
+}

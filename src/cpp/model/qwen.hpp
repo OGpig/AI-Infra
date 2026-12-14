@@ -125,6 +125,11 @@ public:
         // gu 的 n=9728 > 4096，包里只有切段名（"L0.gu.nseg0"…），裸名不存在
         fused_gu_ = (pack != nullptr && pack->has("L0.gu.nseg0"));
     }
+    void set_scheduling(bool split, bool reuse, bool decode_m1) {
+        npu_.split_cores = split;
+        npu_.reuse_workers = reuse;
+        npu_.decode_m1 = decode_m1;
+    }
 
 private:
     // 把 [0,n) 切成 nt 段并行执行：fn(beg, end, tid)
@@ -264,7 +269,8 @@ public:
     //   embeddings 是 [m, H] 行优先；输出 hidden 是最后一行（第 m-1 个 token）的最终状态。
     //   线性层用 M=m 的批量 GEMM；RoPE / KV 写 / attention 仍逐行（因果约束）。
     void step_batch(int pos0, int m, const std::vector<float> &embeddings,
-                    std::vector<float> &hidden) {
+                    std::vector<float> &hidden, int attention_threads = 1, float *all_hidden = nullptr) {
+        require(pos0 >= 0 && m > 0 && pos0 <= cfg_.max_pos - m, "KV capacity exceeded");
         const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
         const int KV = cfg_.kv_heads * D;
         const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
@@ -280,7 +286,8 @@ public:
         std::vector<float> gu(fused_gu_ ? size_t(m) * gu_n : 0);
         // 每个工作线程一份 scores，避免 attention 并行时的写冲突
         const int nt = std::max(1, std::min(threads_, m));
-        std::vector<std::vector<float>> scores(size_t(nt),
+        const int na = pos0 + m >= 64 ? std::max(nt, attention_threads) : nt;
+        std::vector<std::vector<float>> scores(size_t(na),
                                                std::vector<float>(size_t(pos0 + m), 0.f));
 
         // CPU 算子分项计时（只统计 prefill，即 m>1 时，避免污染 decode 读数）
@@ -343,13 +350,15 @@ public:
             // 5) attention：逐行做因果（第 r 行只看 0..pos0+r）
             swt.reset();
             const float inv_sqrt_d = 1.f / std::sqrt(float(D));
-            parallel_ranges(m, nt, [&](int beg, int end, int tid) {
+            // Partition independent (row, query head) pairs, never the dot-product reduction.
+            parallel_ranges(m * heads, na, [&](int beg, int end, int tid) {
               float *sc = scores[size_t(tid)].data();
-              for (int r = beg; r < end; ++r) {
+              for (int pair = beg; pair < end; ++pair) {
+                const int r = pair / heads, hh = pair % heads;
                 const int pos = pos0 + r;
                 float *ar = att.data() + size_t(r) * H;
-                std::fill(ar, ar + H, 0.f);
-                for (int hh = 0; hh < heads; ++hh) {
+                std::fill(ar + hh * D, ar + (hh + 1) * D, 0.f);
+                {
                     const float *qh = q.data() + size_t(r) * H + hh * D;
                     const int kvh = hh / kv_mul;
                     float peak = -std::numeric_limits<float>::max();
@@ -398,6 +407,18 @@ public:
                     std::copy(src, src + I, gate.data() + size_t(r) * I);
                     std::copy(src + I, src + gu_n, up.data() + size_t(r) * I);
                 }
+            } else if (par_gate_up_ && m == 1 && npu_.reuse_workers && mode_ == "npu-all") {
+                std::exception_ptr errors[2];
+                parallel_ranges(2, 2, [&](int begin, int, int) {
+                    const bool prior = t_npu_no_stats;
+                    t_npu_no_stats = begin == 1;
+                    try {
+                        if (begin) matmul_rows(p + "gate", b.wg, x.data(), gate.data(), I, H, m);
+                        else matmul_rows(p + "up", b.wu, x.data(), up.data(), I, H, m);
+                    } catch (...) { errors[begin] = std::current_exception(); }
+                    t_npu_no_stats = prior;
+                });
+                for (auto &err : errors) if (err) std::rethrow_exception(err);
             } else if (par_gate_up_ && m == 1) {
                 // gate 与 up 共用输入、输出独立 → 两线程并行提交，
                 // 让一个的 DMA 与另一个的计算重叠（实测带宽 8.9 → 13.6 GB/s，1.53×）。
@@ -425,6 +446,10 @@ public:
                 for (int i = beg; i < end; ++i) h[size_t(i)] += down[size_t(i)];
             });
             if (prof) stats_->cpu_res_ms += swt.elapsed_ms();
+        }
+        if (all_hidden) {
+            for (int r = 0; r < m; ++r)
+                rmsnorm(h.data() + size_t(r) * H, final_norm_, all_hidden + size_t(r) * H, H, cfg_.eps);
         }
         // 最后一行做 final norm，作为下一个 token 的输入
         hidden.assign(h.begin() + size_t(m - 1) * H, h.begin() + size_t(m) * H);
@@ -503,7 +528,7 @@ public:
     }
 
     // tied lm_head：hidden @ embed^T → logits，贪心取 argmax。
-    // head_npu_ 时：NPU 用 INT8 粗筛 top-K（K=32）+ CPU 用 BF16 精排 → 精度无损；
+    // head_npu_ 时：NPU 用 INT8 粗筛 top-K，CPU 用 BF16 精排，结果受候选召回影响。
     // 包里没有词表头或关闭时回退 CPU 多线程全量扫描。
     int greedy(const std::vector<float> &hidden) {
         const int H = cfg_.hidden;

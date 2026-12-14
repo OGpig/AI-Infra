@@ -11,6 +11,10 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**2026-12-14 · [W8A8 调度实测与完整推理流程](docs/int8-eval-dec14.md)**：
+自研 C++ 的 Prefill / Decode 分档共享权重，对照 RKLLM W8A8、FP16 与原始 HF 质量参考。
+[资源时间线](results/int8-dec14/timeline.png) · [实验命令](docs/int8-eval-dec14-commands.md)
+
 > **当前主线（2026-12-06 起）：C++ 直连 NPU，不再依赖 `.rkllm`。**
 > HF 权重 → 自己的 INT4/INT8 量化 → `rknn_matmul`（`INT8×INT4`，即 W4A8）→ 自己的 KV/attention/解码。
 > 已完成：24 层数值正确（168 投影 / 304,128 个 int32 精确），板端可生成；

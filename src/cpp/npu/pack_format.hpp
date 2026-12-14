@@ -92,6 +92,9 @@ public:
     bool has(const std::string &name) const { return index_.count(name) != 0; }
     size_t count() const { return descs_.size(); }
     uint64_t bytes() const { return size_; }
+    void discard_uploads() const {
+        if (::madvise(base_, size_, MADV_DONTNEED) != 0) std::perror("madvise pack");
+    }
 
     // 取段的 INT4/INT8 数据指针与 per-row scale 指针；找不到返回 false
     bool get(const std::string &name, const uint8_t **data, const float **scales,
