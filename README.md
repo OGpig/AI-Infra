@@ -11,6 +11,8 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**从源码读起：[纯 CPU 读取 HF 到 INT8 端侧推理的完整复盘](docs/hf-cpu-to-int8-retrospective.md)**。按瓶颈梳理调试工具、有效和无效的改动，并用一条板端请求手算指标。
+
 **2026-12-14 · [W8A8 调度实测与完整推理流程](docs/int8-eval-dec14.md)**：
 自研 C++ 的 Prefill / Decode 分档共享权重，对照 RKLLM W8A8、FP16 与原始 HF 质量参考。
 [资源时间线](results/int8-dec14/timeline.png) · [实验命令](docs/int8-eval-dec14-commands.md)

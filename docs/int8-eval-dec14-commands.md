@@ -265,6 +265,55 @@ python tools/int8_eval/plot.py results/int8-dec14
 python tools/int8_eval/plot.py results/int8-dec14
 ~~~
 
+## CPU 到 INT8 复盘查证
+
+[复盘](hf-cpu-to-int8-retrospective.md) 仅在 Windows 阅读原有记录并重算汇总，没有在 VM 或 BOARD 启动新的推理。以下按查证任务归组。
+
+~~~powershell
+# WIN：主线、原始标记与复核
+git status --short --branch
+git log --oneline -30
+rg -n '^##' docs/exp-20261208-cpu-to-npu-journey.md docs/worklog-20261209.md
+rg --files results src/cpp | rg '2026120[89]|src/cpp' | Select-Object -First 85
+Get-Content results/exp-20261209-head-rerank-pagefault.json,results/exp-20261209-cpu-ops-mt-neon.json,results/exp-20261209-fuse-qkv.json,results/exp-20261209-per-token-scale-and-warmup.json -Encoding UTF8
+Get-Content docs/worklog-20261209.md -Encoding utf8 | Select-Object -Skip 568 -First 130
+rg -n 'tps|prefill|decode|ms|→' results/exp-20261209-cpu-ops-mt-neon.json results/exp-20261209-npu-lm-head.json results/exp-20261209-prefill-kbatch-sweep.json | Select-Object -First 44
+rg -n 'ms|MiB|阶段|结论|token' results/exp-20261209-npu-lm-head.json results/exp-20261209-head-sync-opt.json | Select-Object -First 29
+rg -n 'tensor|data_offsets|scale|NATIVE|align|class |struct |tile|pack|qkv' src/cpp/io/safetensors.hpp src/cpp/base/quant.hpp src/cpp/quantize.cpp | Select-Object -First 53
+Get-Content results/int8-dec14/comparison.jsonl -Encoding utf8 | ConvertFrom-Json | Where-Object { $_.case -eq 'long' -and $_.name -eq 'm64' -and $_.trial -eq 2 } | ForEach-Object { $_.launch; $_.marks[0,1,2,3,25] | ConvertTo-Json -Compress; $_.log -match 'by N|N=|warmup done|prefetch embed|greedy 合计|npu-all' }
+rg -n 'GDB|gdb|vocab|regex|字节|精确|16\.05|全零|int32|线程|A/B|N=4864' docs/exp-20261208-cpu-to-npu-journey.md | Select-Object -First 41
+Get-Content docs/exp-20261208-cpu-to-npu-journey.md -Encoding UTF8 | Select-Object -Skip 451 -First 35
+Get-Content docs/exp-20261208-cpu-to-npu-journey.md -Encoding utf8 | Select-Object -Skip 72 -First 43
+rg -n 'HQQ|DualQuant|剪枝|层剪|补偿|跳过|g128' docs/quant-report-20261209.md | Select-Object -First 17
+Select-String -Path docs/hf-cpu-to-int8-retrospective.md -Pattern '\]\(([^)]+)\)' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { Join-Path docs $_.Groups[1].Value } | Where-Object { -not (Test-Path -LiteralPath $_) }
+python tools/int8_eval/summary.py results/int8-dec14
+git status --short --branch
+
+# WIN：历史 CPU 与权重常驻
+Get-Content docs/exp-20261208-cpu-to-npu-journey.md -TotalCount 206
+Get-Content results/exp-20261207-pure-cpu-ref.json,results/exp-20261208-qwen-cpu-vs-rkllm.json,results/exp-20261209-offline-quant-pack.json
+rg -n '(^##|39\.25|18\.75|权重常驻|首次上传|耗时|NPU\s*次数|预量化|量化包|切片|精确|OOM|故障|768|111|系数)' docs/exp-20261208-cpu-to-npu-journey.md docs/worklog-20261209.md | Select-Object -First 118
+Get-Content docs/exp-20261208-cpu-to-npu-journey.md | Select-Object -Skip 208 -First 225
+Get-Content docs/exp-20261208-cpu-to-npu-journey.md | Select-Object -Skip 432 -First 121
+Get-Content results/exp-20261207-pure-cpu-ref.json -Tail 8
+git log --reverse --format='%h %s' -- src/cpp/qwen_cpu.cpp src/cpp/quantize.cpp research/direct-matmul-dec06/cpp/main.cpp | Select-Object -First 22
+
+# WIN：量化与候选召回
+rg -n '召回|K=32|K=64|词表头粗筛|recall|top.K' docs results -g '*2026120[89]*' -g '*dec09*' | Select-Object -First 70
+Get-Content -Encoding utf8 results/exp-20261208-w4a8-vs-w8a8.json,results/exp-20261209-awq-gptq-perrow.json,results/exp-20261209-head-topk-sweep.json
+rg -n '12\.76|2\.36|2\.14|生成文本|条件困惑|条件 PPL|自身|对齐 PPL|伪量化|256.*token|5\.4 倍|W4A8 vs' docs/exp-20261208-cpu-to-npu-journey.md research/eval/awq_gptq_perrow.py docs/quant-report-20261209.md | Select-Object -First 55
+rg -n 'class |QLinear|model\.named_modules|isinstance|lm_head|calib_ids|range\(min|clip|H\[|named_children|wq|mode ==' research/eval/awq_gptq_perrow.py
+Get-Content -Encoding utf8 research/eval/awq_gptq_perrow.py | Select-Object -Skip 198 -First 88
+
+# WIN：Git
+git add -- README.md docs/int8-eval-dec14-commands.md docs/hf-cpu-to-int8-retrospective.md
+git diff --cached --check
+git diff --cached --stat
+git commit -m "Document CPU-to-INT8 inference debugging, failed experiments and RK3576 measurements"
+git push origin codex/int8-eval-dec14
+git status --short --branch
+~~~
+
 ## Windows 质量审核
 
 ```powershell
