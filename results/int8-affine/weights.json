@@ -1,0 +1,50 @@
+[
+  {
+    "path": "q05_final.pack",
+    "version": 1,
+    "affine": false,
+    "segments": 230,
+    "head_tiles": 38,
+    "codes": 493961216,
+    "scales": 477568,
+    "centered_sums": 0,
+    "nonzero_zero_points": 0,
+    "compensated_dots": 0,
+    "backbone_values": 357826560,
+    "backbone_mse": 3.869554095726999e-8,
+    "backbone_relative_l2": 0.00982946897649988,
+    "file_bytes": 495891776
+  },
+  {
+    "path": "symmetric.pack",
+    "version": 2,
+    "affine": false,
+    "segments": 230,
+    "head_tiles": 38,
+    "codes": 493961216,
+    "scales": 477568,
+    "centered_sums": 325632,
+    "nonzero_zero_points": 0,
+    "compensated_dots": 1728,
+    "backbone_values": 357826560,
+    "backbone_mse": 3.869554095726999e-8,
+    "backbone_relative_l2": 0.00982946897649988,
+    "file_bytes": 498496832
+  },
+  {
+    "path": "affine.pack",
+    "version": 2,
+    "affine": true,
+    "segments": 230,
+    "head_tiles": 38,
+    "codes": 493961216,
+    "scales": 477568,
+    "centered_sums": 325632,
+    "nonzero_zero_points": 313998,
+    "compensated_dots": 2304,
+    "backbone_values": 357826560,
+    "backbone_mse": 3.1842235743547816e-8,
+    "backbone_relative_l2": 0.00891664285286954,
+    "file_bytes": 498496832
+  }
+]

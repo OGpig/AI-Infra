@@ -3,11 +3,12 @@
 //
 // 目的：把运行时那 8.35 s 的权重量化开销搬到离线，运行时只做 memcpy。
 //
-// 产物：单文件量化包（格式见 qwen_pack.hpp）
+// 产物：单文件量化包（格式见 npu/pack_format.hpp）
 //   - 按「运行时实际切片」预生成段：L3.q / L0.gate.nseg0 / L0.down.kseg0 ...
 //   - 每段含 INT8/INT4 NATIVE 打包数据 + per-row scale
 //
-// 用法：./quantize <model_dir> <out.pack> [--bits 8|4]
+// 用法：./quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums]
+//   两个新选项均限 INT8，词表头沿用对称量化，其余段附带零点和中心化行和。
 //
 // 切块规则必须与运行时 gemv() 完全一致（顺序也一致）：
 //   n > 4096 → nseg0(4096) / nseg1(余)，子块行偏移 = idx*4096
@@ -71,20 +72,28 @@ static void split_segments(const std::string &name, int n, int k,
 
 int main(int argc, char **argv) {
     try {
-        require(argc >= 3, "usage: quantize <model_dir> <out.pack> [--bits 8|4]");
+        require(argc >= 3, "usage: quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums]");
         const fs::path dir = argv[1];
         const fs::path out = argv[2];
         int bits = 8;
+        bool affine = false, weight_sums = false;
         for (int i = 3; i < argc; ++i) {
             const std::string flag = argv[i];
             if (flag == "--bits") {
                 require(i + 1 < argc, "missing value for --bits");
                 bits = std::stoi(argv[++i]);
+            } else if (flag == "--affine-w") {
+                affine = true;
+            } else if (flag == "--weight-sums") {
+                weight_sums = true;
             } else {
                 throw std::runtime_error("unknown option: " + flag);
             }
         }
         require(bits == 4 || bits == 8, "--bits must be 4 or 8");
+        require(!(affine && weight_sums), "--affine-w already includes sums; choose one mode");
+        const bool correction = affine || weight_sums;
+        require(!correction || bits == 8, "--affine-w and --weight-sums require --bits 8");
 
         // ---- 读配置 ----
         J cfg = load_json(dir / "config.json");
@@ -180,7 +189,12 @@ int main(int argc, char **argv) {
         //   结论：保留 gate/up 各自独立切片（见 results/exp-20261209-fuse-qkv.json）。
 
         // ---- 逐段量化 ----
-        struct Out { PackDesc desc; std::vector<uint8_t> data; std::vector<float> scales; };
+        struct Out {
+            PackDesc desc;
+            std::vector<uint8_t> data;
+            std::vector<float> scales;
+            WeightCorrection corr;
+        };
         std::vector<Out> outs;
         outs.reserve(items.size());
         uint64_t data_cursor = 0, scale_cursor = 0;
@@ -198,7 +212,9 @@ int main(int argc, char **argv) {
             o.desc.bits = bits;
             o.desc.scale_n = s.n;
 
-            o.data = to_quant_native(w, s.n, s.k, s.col0, s.col_step, o.scales, bits);
+            const bool correct_seg = correction && !pack_is_head(s.key);
+            o.data = to_quant_native(w, s.n, s.k, s.col0, s.col_step, o.scales, bits,
+                                     correct_seg ? &o.corr : nullptr, correct_seg && affine);
             require(o.data.size() == size_t(s.n) * s.k * bits / 8,
                     "data size mismatch: " + s.key);
 
@@ -207,7 +223,7 @@ int main(int argc, char **argv) {
             data_cursor = o.desc.data_off + o.data.size();
 
             o.desc.scale_off = pack_align_up(scale_cursor, kPackAlign);
-            scale_cursor = o.desc.scale_off + o.scales.size() * sizeof(float);
+            scale_cursor = o.desc.scale_off + pack_scale_bytes(s.n, correct_seg);
 
             outs.push_back(std::move(o));
         }
@@ -215,7 +231,8 @@ int main(int argc, char **argv) {
         // ---- 计算布局 ----
         PackHeader hdr{};
         std::memcpy(hdr.magic, kPackMagic, 4);
-        hdr.version = kPackVersion;
+        hdr.version = correction ? kPackCorrectionVersion : kPackVersion;
+        hdr.reserved = affine ? kPackAffineWeights : 0;
         hdr.n_desc = uint32_t(outs.size());
         hdr.data_off = pack_align_up(sizeof(PackHeader) + outs.size() * sizeof(PackDesc), kPackAlign);
         hdr.data_bytes = data_cursor;
@@ -244,8 +261,14 @@ int main(int argc, char **argv) {
                             &outs[i].desc, sizeof(PackDesc));
             for (const Out &o : outs) {
                 std::memcpy(base + hdr.data_off + o.desc.data_off, o.data.data(), o.data.size());
-                std::memcpy(base + hdr.scale_off + o.desc.scale_off, o.scales.data(),
-                            o.scales.size() * sizeof(float));
+                auto *meta = base + hdr.scale_off + o.desc.scale_off;
+                const size_t scale_bytes = o.scales.size() * sizeof(float);
+                std::memcpy(meta, o.scales.data(), scale_bytes);
+                if (!o.corr.zeros.empty()) {
+                    const size_t bytes = o.scales.size() * sizeof(int32_t);
+                    std::memcpy(meta + scale_bytes, o.corr.zeros.data(), bytes);
+                    std::memcpy(meta + scale_bytes + bytes, o.corr.centered_sums.data(), bytes);
+                }
             }
             require(::msync(map, size_t(file_size), MS_SYNC) == 0, "msync failed");
             ::munmap(map, size_t(file_size));

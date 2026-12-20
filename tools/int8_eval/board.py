@@ -14,6 +14,7 @@ HF = str(MODELS / "Qwen2.5-0.5B-Instruct")
 PACK = str(MODELS / "q05_final.pack")
 RK = {k:str(MODELS / ("qwen2.5-0.5b_"+t+".rkllm")) for k,t in
       (("rk8","w8a8"),("fp16","fp16"))}
+AFFINE = {"sym":(False,False), "wa":(True,False), "aa":(False,True), "both":(True,True)}
 
 
 def trial(name, case, ids, steps, hidden, native=False):
@@ -35,7 +36,13 @@ def trial(name, case, ids, steps, hidden, native=False):
         if name in ("batch32","m32","m64","m16"):
             cmd[cmd.index("--kbatch")+1] = "32" if name=="batch32" else name[1:]
         if name in ("m32","m64","m16"): cmd[0] = "./split"
-        if name in ("bind","big","prefill","batch32","m32","m64","m16"):
+        if name in AFFINE:
+            aw, aa = AFFINE[name]
+            cmd[0] = "./infer"
+            cmd[cmd.index("--pack")+1] = "affine.pack" if aw else "symmetric.pack"
+            cmd[cmd.index("--kbatch")+1] = "64"
+            if aa: cmd.append("--affine-a")
+        if name in AFFINE or name in ("bind","big","prefill","batch32","m32","m64","m16"):
             cmd = ["taskset","-c","4-7"] + cmd
         if hidden: cmd.extend(["--dump-hidden",str(dest)])
     if hidden and dest.exists(): raise FileExistsError(dest)
@@ -58,6 +65,9 @@ def trial(name, case, ids, steps, hidden, native=False):
         out=log.read().decode("utf-8","replace").replace("\r","\n")
     if p.returncode:
         raise RuntimeError(f"{name} {case} rc={p.returncode}: {out[-1600:]}")
+    if name in AFFINE:
+        expected = "BACKBONE W=%s A=%s" % tuple("affine" if v else "sym" for v in AFFINE[name])
+        assert expected in out and "topk -> 256" in out, out[:1200]
     marks=[[tag,int(ns),float(cpu),int(rss)] for tag,ns,cpu,rss in
            re.findall(r"EVAL (\S+) (\d+) ([\d.]+) (\d+)",out)]
     tokens=[int(m[0][6:]) for m in marks if m[0].startswith("token_")]
@@ -78,7 +88,7 @@ TUNINGS = {
     "big":DUAL,
     "prefill":DUAL+["--threads","4"],
     "batch32":DUAL+["--threads","4"],
-    **{n:DUAL+["--threads","4","--decode-m1"] for n in ("m16","m32","m64")},
+    **{n:DUAL+["--threads","4","--decode-m1"] for n in ("m16","m32","m64",*AFFINE)},
     "all":DUAL+["--attention-threads","4"],
     "mask":["--drop-pack-pages","--split-cores"],
 }

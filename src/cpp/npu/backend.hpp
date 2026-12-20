@@ -34,6 +34,7 @@ static thread_local bool t_npu_no_stats = false;
 struct NpuBackend {
     static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
     bool split_cores = false, reuse_workers = false, decode_m1 = false;
+    bool affine_a = false;
     enum Mode { ONE, ALL } mode = ONE;
     int bits = 8;                          // 权重量化位宽：4（W4A8）或 8（W8A8）
     Stats *stats = nullptr;
@@ -54,6 +55,7 @@ struct NpuBackend {
         std::unique_ptr<Ctx> decode;
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
+        std::vector<int32_t> w_zero, w_centered_sum;
         void init(int k, int n, int b_, int m, rknn_tensor_mem *shared_a = nullptr,
                   const Ctx *owner = nullptr) {
             const bool same_a = (shared_a && a == shared_a);
@@ -165,7 +167,10 @@ struct NpuBackend {
                 CHECK(rknn_mem_sync(q.ctx, q.b, RKNN_MEMORY_SYNC_TO_DEVICE));
                 if (stats && !t_npu_no_stats) stats->npu_upload_ms += sw.elapsed_ms();
                 q.w_scale.assign(pscale, pscale + n);
+                if (pack->has_correction())
+                    pack->correction(key, n, q.w_zero, q.w_centered_sum);
             } else {
+                require(!pack || !pack->has_correction(), "missing or incompatible v2 projection: " + key);
                 if (w == nullptr)
                     throw std::runtime_error("no pack segment and no source weights for: " + key);
                 auto native = to_quant_native(w, n, k, col0, col_step, q.w_scale, bits);
@@ -180,24 +185,41 @@ struct NpuBackend {
         }
 
         Ctx &q = (m == 1 && base.decode) ? *base.decode : base;
-        // 激活量化：per-token 预归一化（等价 per-token scale，但 NPU 只看到全局 scale）
-        //   s[r] = max_k |x[r][k]|；qx = round(x / s[r] * 127)；反量化乘回 s[r]/127。
-        //   好处：批量 prefill 时每行都填满 [-127,127]，小幅度行不被压平，
-        //         因此 kbatch 可放大到 33/64 而不损精度。m=1 时与原 per-layer 完全等价。
+        // Each K segment has independent weight and activation scales.
         sw.reset();
+        const bool affine_w = pack && pack->affine_weights();
+        const bool correct = affine_a || affine_w;
+        std::vector<int32_t> zero_a(affine_a ? m : 0), sum_a(affine_w ? m : 0);
         std::vector<float> row_scale(size_t(m), 0.f);
         auto *dst = static_cast<int8_t*>(q.a->virt_addr);
         for (int r = 0; r < m; ++r) {
             const float *xr = x + size_t(r) * k;
-            float peak = 0.f;
-            for (int i = 0; i < k; ++i) peak = std::max(peak, std::fabs(xr[i]));
-            const float s = peak == 0.f ? 1.f : peak / 127.f;
+            float s;
+            int z = 0;
+            if (affine_a) {
+                float lo = 0.f, hi = 0.f;
+                for (int i = 0; i < k; ++i) {
+                    lo = std::min(lo, xr[i]);
+                    hi = std::max(hi, xr[i]);
+                }
+                s = hi == lo ? 1.f : (hi - lo) / 255.f;
+                if (hi != lo) z = std::clamp(int(std::nearbyint(-lo / s)) - 128, -128, 127);
+                zero_a[r] = z;
+            } else {
+                float peak = 0.f;
+                for (int i = 0; i < k; ++i) peak = std::max(peak, std::fabs(xr[i]));
+                s = peak == 0.f ? 1.f : peak / 127.f;
+            }
             row_scale[size_t(r)] = s;
             int8_t *dr = dst + size_t(r) * k;
+            int32_t sum = 0;
+            const int lower = affine_a ? -128 : -127;
             for (int i = 0; i < k; ++i) {
-                int v = int(std::nearbyint(xr[i] / s));
-                dr[i] = int8_t(std::max(-127, std::min(127, v)));
+                int v = int(std::nearbyint(xr[i] / s)) + z;
+                dr[i] = int8_t(std::clamp(v, lower, 127));
+                if (affine_w) sum += dr[i];
             }
+            if (affine_w) sum_a[r] = sum;
         }
         CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
         if (stats && !t_npu_no_stats) stats->npu_a_ms += sw.elapsed_ms();
@@ -214,8 +236,18 @@ struct NpuBackend {
             const float rs = row_scale[size_t(r)];
             const int32_t *cr = cp + size_t(r) * n;
             float *yr = y + size_t(r) * n;
-            for (int i = 0; i < n; ++i)
-                yr[i] = float(cr[i]) * rs * base.w_scale[size_t(i)];
+            if (!correct) {
+                for (int i = 0; i < n; ++i)
+                    yr[i] = float(cr[i]) * rs * base.w_scale[size_t(i)];
+            } else {
+                // sum((a-za)*(w-zw)) = dot(a,w) - zw*sum(a) - za*sum(w-zw).
+                const int32_t sa = affine_w ? sum_a[r] : 0;
+                const int32_t za = affine_a ? zero_a[r] : 0;
+                for (int i = 0; i < n; ++i) {
+                    const int32_t acc = cr[i] - base.w_zero[i]*sa - za*base.w_centered_sum[i];
+                    yr[i] = float(acc) * rs * base.w_scale[i];
+                }
+            }
         }
         if (stats && !t_npu_no_stats) {
             stats->npu_read_ms += sw.elapsed_ms();

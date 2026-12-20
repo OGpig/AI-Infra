@@ -1,0 +1,680 @@
+{
+  "hf": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 46.8816,
+        "accuracy_pct": 36.51,
+        "agreement_pct": 100.0,
+        "better_than_sym": 1
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 38.0299,
+        "accuracy_pct": 32.94,
+        "agreement_pct": 100.0,
+        "better_than_sym": 1
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 40.7549,
+        "accuracy_pct": 34.12,
+        "agreement_pct": 100.0,
+        "better_than_sym": 2
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 39.8875,
+        "accuracy_pct": 29.98,
+        "agreement_pct": 100.0,
+        "better_than_sym": 4
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 19.9091,
+        "accuracy_pct": 45.98,
+        "agreement_pct": 100.0,
+        "better_than_sym": 4
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 41.2805,
+        "accuracy_pct": 31.37,
+        "agreement_pct": 100.0,
+        "better_than_sym": 5
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 22.6603,
+        "accuracy_pct": 43.37,
+        "agreement_pct": 100.0,
+        "better_than_sym": 5
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 27.413,
+        "accuracy_pct": 39.56,
+        "agreement_pct": 100.0,
+        "better_than_sym": 10
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.17923600069694412,
+      "矩阵": 0.09615350667659353,
+      "设备": 0.0017754977109968517
+    },
+    "timing": null
+  },
+  "sym": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 49.2705,
+        "accuracy_pct": 36.51,
+        "agreement_pct": 91.27,
+        "better_than_sym": 0
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 40.0213,
+        "accuracy_pct": 31.76,
+        "agreement_pct": 91.37,
+        "better_than_sym": 0
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 42.87,
+        "accuracy_pct": 33.33,
+        "agreement_pct": 91.34,
+        "better_than_sym": 0
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 43.2851,
+        "accuracy_pct": 31.05,
+        "agreement_pct": 84.8,
+        "better_than_sym": 0
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 20.5266,
+        "accuracy_pct": 46.18,
+        "agreement_pct": 91.18,
+        "better_than_sym": 0
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 44.4928,
+        "accuracy_pct": 32.21,
+        "agreement_pct": 86.17,
+        "better_than_sym": 0
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 23.4591,
+        "accuracy_pct": 43.29,
+        "agreement_pct": 91.22,
+        "better_than_sym": 0
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 28.7446,
+        "accuracy_pct": 39.78,
+        "agreement_pct": 89.61,
+        "better_than_sym": 0
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.09232268190934885,
+      "矩阵": 0.07061721766007133,
+      "设备": 0.00043358422951750156
+    },
+    "timing": {
+      "tpot": 67.494,
+      "tps": 14.816,
+      "p95": 69.589,
+      "init": 7676.129,
+      "ttft": 886.198,
+      "start_first": 8592.911,
+      "start_last": 10140.211,
+      "ready_last": 2438.702,
+      "cpu_ms_token": 47.004,
+      "hwm": 1102.68,
+      "available_min": 757.633,
+      "load_cpu": 0.455,
+      "load_rss": 1102.113,
+      "load_npu0": 2.136,
+      "load_npu1": 0,
+      "pf_cpu": 1.762,
+      "pf_rss": 892.195,
+      "pf_npu0": 1.941,
+      "pf_npu1": 0.647,
+      "dec_cpu": 0.696,
+      "dec_rss": 892.348,
+      "dec_npu0": 26.207,
+      "dec_npu1": 14.759,
+      "ttft_range": [
+        882.232,
+        891.402
+      ],
+      "tpot_range": [
+        67.274,
+        68.088
+      ],
+      "start_first_range": [
+        6316.994,
+        8640.449
+      ]
+    }
+  },
+  "wa": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 47.2782,
+        "accuracy_pct": 36.51,
+        "agreement_pct": 88.89,
+        "better_than_sym": 1
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 39.7783,
+        "accuracy_pct": 32.55,
+        "agreement_pct": 91.76,
+        "better_than_sym": 1
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 42.1167,
+        "accuracy_pct": 33.86,
+        "agreement_pct": 90.81,
+        "better_than_sym": 2
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 41.5088,
+        "accuracy_pct": 30.41,
+        "agreement_pct": 89.29,
+        "better_than_sym": 4
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 20.4449,
+        "accuracy_pct": 45.49,
+        "agreement_pct": 90.39,
+        "better_than_sym": 3
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 42.6727,
+        "accuracy_pct": 31.7,
+        "agreement_pct": 89.21,
+        "better_than_sym": 5
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 23.356,
+        "accuracy_pct": 42.9,
+        "agreement_pct": 90.67,
+        "better_than_sym": 4
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 28.2808,
+        "accuracy_pct": 39.35,
+        "agreement_pct": 90.2,
+        "better_than_sym": 9
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.3569828606286557,
+      "矩阵": 0.13343667315014357,
+      "设备": 0.002156332996720725
+    },
+    "timing": {
+      "tpot": 69.781,
+      "tps": 14.33,
+      "p95": 71.706,
+      "init": 5590.112,
+      "ttft": 993.981,
+      "start_first": 6591.483,
+      "start_last": 8196.454,
+      "ready_last": 2598.952,
+      "cpu_ms_token": 49.707,
+      "hwm": 1100.254,
+      "available_min": 754.457,
+      "load_cpu": 0.599,
+      "load_rss": 1098.168,
+      "load_npu0": 2.498,
+      "load_npu1": 1.427,
+      "pf_cpu": 1.629,
+      "pf_rss": 892.039,
+      "pf_npu0": 1.143,
+      "pf_npu1": 0.429,
+      "dec_cpu": 0.712,
+      "dec_rss": 892.211,
+      "dec_npu0": 26.828,
+      "dec_npu1": 15.103,
+      "ttft_range": [
+        916.414,
+        1032.08
+      ],
+      "tpot_range": [
+        68.256,
+        70.78
+      ],
+      "start_first_range": [
+        6385.309,
+        8330.159
+      ]
+    }
+  },
+  "aa": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 49.181,
+        "accuracy_pct": 38.1,
+        "agreement_pct": 92.86,
+        "better_than_sym": 1
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 39.9851,
+        "accuracy_pct": 33.33,
+        "agreement_pct": 92.94,
+        "better_than_sym": 1
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 42.8183,
+        "accuracy_pct": 34.91,
+        "agreement_pct": 92.91,
+        "better_than_sym": 2
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 42.6157,
+        "accuracy_pct": 29.98,
+        "agreement_pct": 92.08,
+        "better_than_sym": 3
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 20.2598,
+        "accuracy_pct": 45.88,
+        "agreement_pct": 91.86,
+        "better_than_sym": 3
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 43.9331,
+        "accuracy_pct": 31.7,
+        "agreement_pct": 92.24,
+        "better_than_sym": 4
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 23.2107,
+        "accuracy_pct": 43.37,
+        "agreement_pct": 92.08,
+        "better_than_sym": 4
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 28.422,
+        "accuracy_pct": 39.67,
+        "agreement_pct": 92.13,
+        "better_than_sym": 8
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.14975928352310708,
+      "矩阵": 0.10850259545818841,
+      "设备": 4.933226788787219e-05
+    },
+    "timing": {
+      "tpot": 69.215,
+      "tps": 14.448,
+      "p95": 70.979,
+      "init": 5388.064,
+      "ttft": 941.337,
+      "start_first": 6345.569,
+      "start_last": 7937.525,
+      "ready_last": 2533.292,
+      "cpu_ms_token": 49.68,
+      "hwm": 1103.371,
+      "available_min": 757.82,
+      "load_cpu": 0.62,
+      "load_rss": 1098.594,
+      "load_npu0": 4.371,
+      "load_npu1": 2.468,
+      "pf_cpu": 1.716,
+      "pf_rss": 892.027,
+      "pf_npu0": 1.611,
+      "pf_npu1": 0.771,
+      "dec_cpu": 0.718,
+      "dec_rss": 892.195,
+      "dec_npu0": 26.621,
+      "dec_npu1": 14.586,
+      "ttft_range": [
+        928.929,
+        998.499
+      ],
+      "tpot_range": [
+        68.606,
+        69.658
+      ],
+      "start_first_range": [
+        3687.098,
+        6667.637
+      ]
+    }
+  },
+  "both": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 47.3558,
+        "accuracy_pct": 37.3,
+        "agreement_pct": 91.27,
+        "better_than_sym": 1
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 40.0363,
+        "accuracy_pct": 31.76,
+        "agreement_pct": 92.94,
+        "better_than_sym": 0
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 42.3222,
+        "accuracy_pct": 33.6,
+        "agreement_pct": 92.39,
+        "better_than_sym": 1
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 42.4994,
+        "accuracy_pct": 29.98,
+        "agreement_pct": 90.79,
+        "better_than_sym": 3
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 20.1048,
+        "accuracy_pct": 45.59,
+        "agreement_pct": 93.04,
+        "better_than_sym": 4
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 43.4878,
+        "accuracy_pct": 31.53,
+        "agreement_pct": 90.89,
+        "better_than_sym": 4
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 23.0744,
+        "accuracy_pct": 42.82,
+        "agreement_pct": 93.02,
+        "better_than_sym": 4
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 28.2166,
+        "accuracy_pct": 39.24,
+        "agreement_pct": 92.34,
+        "better_than_sym": 8
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.14741062748102998,
+      "矩阵": 0.09025329085424423,
+      "设备": 0.013704271457558509
+    },
+    "timing": {
+      "tpot": 69.439,
+      "tps": 14.401,
+      "p95": 71.834,
+      "init": 5409.614,
+      "ttft": 1013.648,
+      "start_first": 6430.748,
+      "start_last": 8027.84,
+      "ready_last": 2610.74,
+      "cpu_ms_token": 49.76,
+      "hwm": 1099.043,
+      "available_min": 757.867,
+      "load_cpu": 0.612,
+      "load_rss": 1097.801,
+      "load_npu0": 3.631,
+      "load_npu1": 2.228,
+      "pf_cpu": 1.606,
+      "pf_rss": 891.922,
+      "pf_npu0": 2.167,
+      "pf_npu1": 0.974,
+      "dec_cpu": 0.716,
+      "dec_rss": 892.203,
+      "dec_npu0": 26.131,
+      "dec_npu1": 14.656,
+      "ttft_range": [
+        931.388,
+        1034.186
+      ],
+      "tpot_range": [
+        68.791,
+        70.786
+      ],
+      "start_first_range": [
+        6341.906,
+        6513.909
+      ]
+    }
+  },
+  "rk8": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 47.4922,
+        "accuracy_pct": 34.92,
+        "agreement_pct": 86.51,
+        "better_than_sym": 1
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 41.9558,
+        "accuracy_pct": 31.76,
+        "agreement_pct": 81.18,
+        "better_than_sym": 0
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 43.7114,
+        "accuracy_pct": 32.81,
+        "agreement_pct": 82.94,
+        "better_than_sym": 1
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 43.4958,
+        "accuracy_pct": 29.34,
+        "agreement_pct": 82.44,
+        "better_than_sym": 1
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 22.0805,
+        "accuracy_pct": 45.1,
+        "agreement_pct": 84.31,
+        "better_than_sym": 0
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 44.3159,
+        "accuracy_pct": 30.52,
+        "agreement_pct": 83.31,
+        "better_than_sym": 2
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 25.1053,
+        "accuracy_pct": 42.43,
+        "agreement_pct": 83.69,
+        "better_than_sym": 0
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 30.0684,
+        "accuracy_pct": 38.65,
+        "agreement_pct": 83.57,
+        "better_than_sym": 2
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.5182766132830231,
+      "矩阵": 0.3626202572308765,
+      "设备": 0.0020581701957132076
+    },
+    "timing": {
+      "tpot": 68.247,
+      "tps": 14.653,
+      "p95": 82.22,
+      "init": 4638.873,
+      "ttft": 1317.287,
+      "start_first": 5972.648,
+      "start_last": 7512.058,
+      "ready_last": 2856.696,
+      "cpu_ms_token": 142.98,
+      "hwm": 1141.461,
+      "available_min": 514.043,
+      "load_cpu": 0.65,
+      "load_rss": 1141.008,
+      "load_npu0": 3.374,
+      "load_npu1": 1.937,
+      "pf_cpu": 0.793,
+      "pf_rss": 887.082,
+      "pf_npu0": 2.093,
+      "pf_npu1": 0,
+      "dec_cpu": 2.109,
+      "dec_rss": 888.832,
+      "dec_npu0": 32.644,
+      "dec_npu1": 0,
+      "ttft_range": [
+        1138.602,
+        1390.978
+      ],
+      "tpot_range": [
+        66.931,
+        68.744
+      ],
+      "start_first_range": [
+        5831.124,
+        5980.936
+      ]
+    }
+  },
+  "fp16": {
+    "quality": {
+      "old_zh": {
+        "n": 126,
+        "ppl": 46.8678,
+        "accuracy_pct": 36.51,
+        "agreement_pct": 100.0,
+        "better_than_sym": 1
+      },
+      "old_wiki": {
+        "n": 255,
+        "ppl": 38.0337,
+        "accuracy_pct": 32.94,
+        "agreement_pct": 100.0,
+        "better_than_sym": 1
+      },
+      "original381": {
+        "n": 381,
+        "ppl": 40.7536,
+        "accuracy_pct": 34.12,
+        "agreement_pct": 100.0,
+        "better_than_sym": 2
+      },
+      "extended_zh": {
+        "n": 467,
+        "ppl": 39.8837,
+        "accuracy_pct": 29.98,
+        "agreement_pct": 99.57,
+        "better_than_sym": 4
+      },
+      "extended_wiki": {
+        "n": 1020,
+        "ppl": 19.911,
+        "accuracy_pct": 45.88,
+        "agreement_pct": 99.8,
+        "better_than_sym": 4
+      },
+      "all_zh": {
+        "n": 593,
+        "ppl": 41.2749,
+        "accuracy_pct": 31.37,
+        "agreement_pct": 99.66,
+        "better_than_sym": 5
+      },
+      "all_wiki": {
+        "n": 1275,
+        "ppl": 22.6625,
+        "accuracy_pct": 43.29,
+        "agreement_pct": 99.84,
+        "better_than_sym": 5
+      },
+      "all": {
+        "n": 1868,
+        "ppl": 27.4135,
+        "accuracy_pct": 39.51,
+        "agreement_pct": 99.79,
+        "better_than_sym": 10
+      }
+    },
+    "original_zh_probability_pct": {
+      "请求": 0.1784211418453885,
+      "矩阵": 0.0969525736973897,
+      "设备": 0.001772007977360764
+    },
+    "timing": {
+      "tpot": 117.266,
+      "tps": 8.528,
+      "p95": 129.057,
+      "init": 6795.875,
+      "ttft": 1316.841,
+      "start_first": 8120.262,
+      "start_last": 10837.873,
+      "ready_last": 4034.452,
+      "cpu_ms_token": 161.382,
+      "hwm": 1608.961,
+      "available_min": 42.418,
+      "load_cpu": 0.609,
+      "load_rss": 1608.93,
+      "load_npu0": 4.587,
+      "load_npu1": 0,
+      "pf_cpu": 0.726,
+      "pf_rss": 1354.605,
+      "pf_npu0": 4.577,
+      "pf_npu1": 0,
+      "dec_cpu": 1.376,
+      "dec_rss": 1356.391,
+      "dec_npu0": 56.441,
+      "dec_npu1": 0,
+      "ttft_range": [
+        1312.712,
+        1375.795
+      ],
+      "tpot_range": [
+        113.732,
+        118.157
+      ],
+      "start_first_range": [
+        8117.668,
+        8301.783
+      ]
+    }
+  }
+}

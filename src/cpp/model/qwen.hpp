@@ -125,6 +125,7 @@ public:
         // gu 的 n=9728 > 4096，包里只有切段名（"L0.gu.nseg0"…），裸名不存在
         fused_gu_ = (pack != nullptr && pack->has("L0.gu.nseg0"));
     }
+    void set_affine_activations(bool enabled) { npu_.affine_a = enabled; }
     void set_scheduling(bool split, bool reuse, bool decode_m1) {
         npu_.split_cores = split;
         npu_.reuse_workers = reuse;

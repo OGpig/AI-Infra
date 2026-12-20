@@ -37,6 +37,7 @@ static void usage(const char *argv0) {
                  "  --pack     : 离线量化包路径（有包时跳过运行时量化，TTFT 大幅下降）\n"
                  "  --kbatch   : prefill 批量大小（1..64，默认 1）\n"
                  "  --decode-m1 : 单行计算使用独立 A/C，复用批量 B 权重\n"
+                 "  --affine-a : 主干激活逐行非对称 INT8，需要带补偿数据的 W8 包\n"
                  "  --full-kv : 按模型上下文上限分配 KV，默认按请求长度分配\n"
                  "  --drop-pack-pages : 预热上传后释放量化包的只读映射页\n"
                  "  --split-cores : gate/up 和词表分块分别绑定双 NPU 核\n"
@@ -104,6 +105,7 @@ int main(int argc, char **argv) {
         std::vector<int> override_ids;
         bool full_kv = false;
         bool drop_pack = false, split = false, reuse = false, decode_m1 = false;
+        bool affine_a = false;
         int attention_threads = 1;
         std::string hidden_path;
 
@@ -116,6 +118,7 @@ int main(int argc, char **argv) {
             if (flag == "--split-cores") { split = true; continue; }
             if (flag == "--reuse-workers") { reuse = true; continue; }
             if (flag == "--decode-m1") { decode_m1 = true; continue; }
+            if (flag == "--affine-a") { affine_a = true; continue; }
             if (flag == "--no-prefetch-embed") { prefetch_embed = false; continue; }
             if (flag == "--no-par-gate-up") { par_gate_up = false; continue; }
             require(i + 1 < argc, "missing value for " + flag);
@@ -199,10 +202,17 @@ int main(int argc, char **argv) {
             std::fprintf(stderr, "[qwen_cpu] pack loaded: %zu segs, %.1f MiB\n",
                          pack->count(), double(pack->bytes()) / 1048576.0);
         }
+        if (affine_a || (pack && pack->has_correction())) {
+            require(mode == "npu-all" && qbits == 8 && pack && pack->has_correction(),
+                    "affine quantization requires --mode npu-all --bits 8 and a v2 pack");
+        }
+        std::fprintf(stderr, "BACKBONE W=%s A=%s\n",
+                     pack && pack->affine_weights() ? "affine" : "sym", affine_a ? "affine" : "sym");
         model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu,
                        head_threads);
         model.set_topk(topk);
         model.set_scheduling(split, reuse, decode_m1);
+        model.set_affine_activations(affine_a);
         model.set_par_gate_up(par_gate_up);
         if (!skip_layers.empty()) {
             std::unordered_set<int> sk;
