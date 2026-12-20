@@ -1,6 +1,6 @@
 "use strict";
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const {chapters,qs,bench,policies} = JSON.parse($("#content").textContent);
+const {chapters,qs,bench,policies,primers,practice,links} = JSON.parse($("#content").textContent);
 const lookup = new Map(qs.map(t=>[t.id,t]));
 const difficulty = ["全部","基础","进阶","深入"];
 const collections = [
@@ -177,10 +177,20 @@ function refs(t){
  ];
  return '<div class="ref">'+links.map(([name,url])=>`<a target="_blank" rel="noopener noreferrer" href="${url}">${name}${icon("ArrowUpRight")}</a>`).join("")+"</div>";
 }
+function example(t,print=false){
+ if(!practice[t.id])return "";
+ const labels=["先看场景","一步步推导","怎样验证"];
+ return '<div class="walk">'+practice[t.id].map((x,i)=>`<h3>${labels[i]}</h3><p>${rich(x)}</p>`).join("")+
+  (print?"":`<a href="qwen-cpp-scheduling.html#${links[t.id]}">对照 C++ 调度源码 ${icon("ArrowRight")}</a>`)+"</div>";
+}
+function intro(t){
+ const [title,...paragraphs]=primers[t.ch];
+ return `<details class="intro"><summary>本章导读　${rich(title)}</summary>${paragraphs.map(x=>"<p>"+rich(x)+"</p>").join("")}</details>`;
+}
 function body(t){
  if(test&&!revealed)return `<div class="blank">${icon("EyeOff")}<p>先试着用自己的话回答，再对照关键点。</p>${action("reveal","查看参考回答",'class="cta"')}</div>`;
  const code=t.code?`<figure><div class="codeHead">C++17 · 参考实现${action("copy",icon("Copy")+"复制代码")}</div><pre tabindex="0">${esc(t.code)}</pre></figure>`:"";
- return `<h2>${icon("BookOpen")}参考回答</h2><p>${rich(t.a)}</p>${media(t)}${code}
+ return `${intro(t)}<h2>${icon("BookOpen")}参考回答</h2><p>${rich(t.a)}</p>${media(t)}${example(t)}${code}
   <h2>${icon("Lightbulb")}深入理解</h2><p>${rich(t.deep)}</p>
   <div class="follow"><h2>${icon("MessageCircle")}面试官追问</h2><strong>${rich(t.follow)}</strong>
   ${test&&!answered?action("reply","查看追问答案"+icon("ChevronDown")):"<p>"+rich(t.reply)+"</p>"}</div>
@@ -227,7 +237,7 @@ function mark(k){
  toast((set.has(id)?"已标记为":"已移出")+names.get(k));
  save();
 }
-const indexData=qs.map(t=>({t,title:t.q.toLowerCase(),text:[names.get(t.ch),t.q,t.a,t.deep,t.follow,t.reply,t.code].join(" ").toLowerCase()}));
+const indexData=qs.map(t=>({t,title:t.q.toLowerCase(),text:[names.get(t.ch),t.q,t.a,t.deep,t.follow,t.reply,t.code,...(practice[t.id]||[]),...(t.num===1?primers[t.ch]:[])].join(" ").toLowerCase()}));
 let cursor=0;
 function results(){
  const terms=$("#query").value.toLowerCase().trim().split(/\s+/);
@@ -253,7 +263,7 @@ function printList(){
  const entries=list.length?list:qs;
  $("#printout").innerHTML=`<h1>AI Infra 面试手册 · ${list.length?names.get(topic):"全部题目"}</h1>`+entries.map(t=>
    `<section><h2>${names.get(t.ch)} · Q${pad(t.num)} · ${difficulty[t.d]}　${rich(t.q)}</h2><p>${rich(t.a)}</p>${t.code?"<pre>"+esc(t.code)+"</pre>":""}
-   <p>${rich(t.deep)}</p><p><b>追问　${rich(t.follow)}</b><br>${rich(t.reply)}</p></section>`).join("");
+   ${example(t,true)}<p>${rich(t.deep)}</p><p><b>追问　${rich(t.follow)}</b><br>${rich(t.reply)}</p></section>`).join("");
 }
 window.addEventListener("beforeprint",printList);
 window.addEventListener("afterprint",()=>$("#printout").replaceChildren());

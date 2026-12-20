@@ -46,9 +46,20 @@ const policies=mix.slice(0,8).map(([label,,original,zh,,overall],i)=>{
  if(label!==timing[0])throw Error("Policy row mismatch");
  return [label,zh,overall,timing[2],timing[4]];
 });
+const primers=JSON.parse(read("guide/primers.json")),practice=JSON.parse(read("guide/practice.json"));
+const route=read("study.js").split("const stages=")[1].split("];")[0].match(/[a-z]+-\d+/g);
+const guideIds=["start-1","entry-2","pack-1","model-7","model-9","entry-2",
+ "backend-1","start-2","backend-2","backend-7","model-2","backend-4",
+ "backend-7","backend-7","backend-9","backend-9","backend-3","backend-9",
+ "end-3","backend-6","backend-5","workers-2","entry-3","workers-8",
+ "end-2","workers-4","end-2","end-1","pack-1","entry-1"];
+if(chapters.some(([name])=>primers[name]?.length!==4)||route.length!==guideIds.length||
+   route.some((id,i)=>id!==Object.keys(practice)[i]||practice[id]?.length!==3||!qs.some(q=>q.id===id)))
+ throw Error("Check the primers and worked examples against the chapter list");
+const links=Object.fromEntries(route.map((id,i)=>[id,guideIds[i]]));
 let html=read("layout.html").replace("<!--ICONS-->",()=>svg)
  .replace("/*STYLES*/",()=>read("style.css")).replace("/*CODE*/",()=>read("study.js"))
- .replace("/*QUESTIONS*/",()=>JSON.stringify({chapters,qs,bench,policies}).replaceAll("<","\\u003c"));
+ .replace("/*QUESTIONS*/",()=>JSON.stringify({chapters,qs,bench,policies,practice,primers,links}).replaceAll("<","\\u003c"));
 for(const file of ["results/int8-mixed/policies.png","results/int8-dec14/timeline.png"]){
  html=html.replaceAll("@"+path.basename(file),"data:image/png;base64,"+fs.readFileSync(path.join(__dirname,"../..",file)).toString("base64"));
 }
