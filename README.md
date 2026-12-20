@@ -11,6 +11,8 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**[AI Infra 算子面试手册](docs/ai-infra-interview.html)** 收录 14 个专题、270 道主问题和 270 道追问。下载 HTML 后用浏览器打开，点击「端侧面试串讲」可按顺序练习 30 道 Qwen / RK3576 相关题目。附 [构建与验证记录](docs/ai-infra-interview-commands.md)。
+
 **[分层混合 INT8 板测](docs/int8-mixed.md)** 比较三种分配策略和统一量化，附 [24 层投影选择图](results/int8-mixed/policies.png)。
 
 **[INT8 对称与非对称量化板测](docs/int8-affine.md)**。分开比较权重和激活的零点策略，包含十段中英文困惑度与 RK3576 延迟、内存、CPU 和 NPU 采样。

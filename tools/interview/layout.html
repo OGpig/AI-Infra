@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>AI Infra 面试手册</title>
+<style>/*STYLES*/</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><defs><!--ICONS--></defs></svg>
+<header>
+ <button class="square navTrigger" data-do="menu" aria-label="专题目录" data-i="Menu"></button>
+ <a href="#ops-1" class="brand" data-do="home"><b data-i="Layers"></b><strong>AI Infra</strong><span>面试手册</span></a>
+ <button id="search" data-do="search" aria-label="搜索全部题目"><i data-i="Search"></i><span>搜索题目、知识点…</span><kbd>Ctrl K</kbd></button>
+ <div class="topright">
+ <button class="square" data-do="theme" id="theme" data-i="Moon" aria-label="切换深浅主题" title="切换深浅主题"></button>
+ <button class="square print" data-do="print" data-i="Printer" aria-label="打印当前题集" title="打印当前题集"></button>
+ <button class="shuffle" data-do="random" title="在当前题集抽题自测"><i data-i="Shuffle"></i>随机抽题</button>
+ <button class="square listTrigger" data-do="list" data-i="List" aria-label="打开题目列表"></button>
+ </div>
+</header>
+<div class="shade" data-do="close"></div>
+<div id="layout">
+ <aside id="left" aria-label="学习目录">
+ <div id="primary"></div><div class="sideTitle"><span>专题目录</span><span id="total"></span></div>
+ <nav id="chapters" aria-label="按专题学习"></nav>
+ <footer id="progress"></footer>
+ </aside>
+ <main id="main">
+ <div class="articleBar">
+ <button id="crumb" data-do="list" aria-label="当前题目列表"></button>
+ <div class="modes"><button data-do="reading"><i data-i="BookOpen"></i>学习</button><button data-do="test"><i data-i="EyeOff"></i>自测</button></div>
+ </div>
+ <article id="article"></article>
+ <div id="bottom"></div>
+ </main>
+ <aside id="right" aria-label="题目目录">
+ <div class="listHead"><strong id="listTitle"></strong><span id="amount"></span></div>
+ <div id="levels" class="levels"></div>
+ <div id="outline"></div>
+ </aside>
+</div>
+<dialog id="finder">
+ <div class="findbar"><i data-i="Search"></i><input id="query" type="search" placeholder="搜索全部题目与答案" autocomplete="off" aria-label="全文搜索"><button data-do="exit" class="square" aria-label="关闭搜索" data-i="X"></button></div>
+ <div id="matches"></div>
+</dialog>
+<dialog id="zoom"><button data-do="exit" aria-label="关闭大图" class="square" data-i="X"></button><img alt="项目实测图"></dialog>
+<div id="notify" role="status"></div><div id="printout"></div>
+<script type="application/json" id="content">/*QUESTIONS*/</script>
+<script>/*CODE*/</script>
+</body>
+</html>
