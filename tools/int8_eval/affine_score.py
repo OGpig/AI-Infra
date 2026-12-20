@@ -1,4 +1,5 @@
-"""Run next to score.py, cases.json, hidden.jsonl and the board's FP32 hidden files."""
+"""Score the board's FP32 hidden states from hidden.jsonl or --mixed's mixed-hidden.jsonl."""
+import argparse
 import hashlib
 import json
 import math
@@ -13,6 +14,7 @@ from score import HF, diagnose, write
 
 
 NAMES = ("sym", "wa", "aa", "both", "rk8", "fp16")
+MIXED_NAMES = ("budget", "best", "w60")
 ZH = ["zh"] + ["zh" + str(i) for i in range(2, 6)]
 WIKI = ["wiki"] + ["wiki" + str(i) for i in range(2, 6)]
 GROUPS = {
@@ -29,8 +31,8 @@ def rows(path):
                 yield json.loads(line)
 
 
-def validate(cases):
-    required = {(name, key) for name in NAMES for key in GROUPS["all"]}
+def validate(cases, names=NAMES, manifest="hidden.jsonl"):
+    required = {(name, key) for name in names for key in GROUPS["all"]}
     seen = {}
     for key in GROUPS["all"]:
         ids = cases[key]
@@ -38,7 +40,7 @@ def validate(cases):
             raise ValueError(f"Invalid token IDs: {key}")
     if len(cases["zh"]) != 127 or len(cases["wiki"]) != 256:
         raise ValueError("Expected the original 127 and 256 token segments")
-    for row in rows("hidden.jsonl"):
+    for row in rows(manifest):
         name, key = pair = row["name"], row["case"]
         if key in ("short", "long"):
             continue
@@ -91,12 +93,15 @@ def aggregate(scores, keys, name):
 
 
 @torch.no_grad()
-def main():
+def main(mixed=False):
+    names = MIXED_NAMES if mixed else NAMES
+    manifest = "mixed-hidden.jsonl" if mixed else "hidden.jsonl"
+    prefix = "mixed" if mixed else "affine"
     cases = json.loads(Path("cases.json").read_text(encoding="utf-8"))
-    states = validate(cases)
+    states = validate(cases, names, manifest)
     if Path("bench.jsonl").exists():
         tok = AutoTokenizer.from_pretrained(HF, local_files_only=True)
-        write("affine-examples.json", [
+        write(f"{prefix}-examples.json", [
             dict(name=r["name"], case=r["case"], trial=r.get("trial"), ids=r["ids"],
                  text=tok.decode(r["ids"], skip_special_tokens=True))
             for r in rows("bench.jsonl")])
@@ -116,7 +121,7 @@ def main():
                 raise ValueError(f"Unexpected HF final normalization: {key}")
             scores[key] = {}
             hf_pred = None
-            for name in ("hf",) + NAMES:
+            for name in ("hf",) + names:
                 h = ref if name == "hf" else states[name, key]
                 diag = diagnose(h, ref, before[0][0])
                 score, pred = project_tokens(head, h, ids[1:], hf_pred)
@@ -126,10 +131,13 @@ def main():
                 print(key, name, round(score["ppl"], 4), diag["norm_diagnostic"], flush=True)
     finally:
         hook.remove()
-    groups = {g: {name: aggregate(scores, keys, name) for name in ("hf",) + NAMES}
+    groups = {g: {name: aggregate(scores, keys, name) for name in ("hf",) + names}
               for g, keys in GROUPS.items()}
-    write("affine-score.json", dict(cases=scores, groups=groups, group_cases=GROUPS))
+    write(f"{prefix}-score.json", dict(cases=scores, groups=groups, group_cases=GROUPS))
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mixed", action="store_true",
+                        help="Score budget, best and w60 from mixed-hidden.jsonl.")
+    main(mixed=parser.parse_args().mixed)

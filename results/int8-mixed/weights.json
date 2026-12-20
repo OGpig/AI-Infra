@@ -1,0 +1,86 @@
+[
+  {
+    "path": "budget.pack",
+    "version": 3,
+    "affine": null,
+    "segments": 230,
+    "head_tiles": 38,
+    "codes": 493961216,
+    "scales": 477568,
+    "centered_sums": 325632,
+    "nonzero_zero_points": 101238,
+    "compensated_dots": 1905,
+    "policy_projections": {
+      "sym": 90,
+      "wa": 0,
+      "aa": 0,
+      "both": 30
+    },
+    "policy_segments": {
+      "sym": 171,
+      "wa": 0,
+      "aa": 0,
+      "both": 59
+    },
+    "backbone_values": 357826560,
+    "backbone_mse": 3.6519404806767324e-8,
+    "backbone_relative_l2": 0.009549077993042032,
+    "file_bytes": 498497088
+  },
+  {
+    "path": "best.pack",
+    "version": 3,
+    "affine": null,
+    "segments": 230,
+    "head_tiles": 38,
+    "codes": 493961216,
+    "scales": 477568,
+    "centered_sums": 325632,
+    "nonzero_zero_points": 9050,
+    "compensated_dots": 1749,
+    "policy_projections": {
+      "sym": 4,
+      "wa": 0,
+      "aa": 112,
+      "both": 4
+    },
+    "policy_segments": {
+      "sym": 44,
+      "wa": 0,
+      "aa": 179,
+      "both": 7
+    },
+    "backbone_values": 357826560,
+    "backbone_mse": 3.833090520206253e-8,
+    "backbone_relative_l2": 0.009783046838789838,
+    "file_bytes": 498497088
+  },
+  {
+    "path": "w60.pack",
+    "version": 3,
+    "affine": null,
+    "segments": 230,
+    "head_tiles": 38,
+    "codes": 493961216,
+    "scales": 477568,
+    "centered_sums": 325632,
+    "nonzero_zero_points": 129990,
+    "compensated_dots": 2007,
+    "policy_projections": {
+      "sym": 60,
+      "wa": 60,
+      "aa": 0,
+      "both": 0
+    },
+    "policy_segments": {
+      "sym": 137,
+      "wa": 93,
+      "aa": 0,
+      "both": 0
+    },
+    "backbone_values": 357826560,
+    "backbone_mse": 3.511506972181894e-8,
+    "backbone_relative_l2": 0.009363675670464413,
+    "file_bytes": 498497088
+  }
+]

@@ -204,10 +204,15 @@ int main(int argc, char **argv) {
         }
         if (affine_a || (pack && pack->has_correction())) {
             require(mode == "npu-all" && qbits == 8 && pack && pack->has_correction(),
-                    "affine quantization requires --mode npu-all --bits 8 and a v2 pack");
+                    "affine quantization requires --mode npu-all --bits 8 and a v2 or v3 pack");
         }
-        std::fprintf(stderr, "BACKBONE W=%s A=%s\n",
-                     pack && pack->affine_weights() ? "affine" : "sym", affine_a ? "affine" : "sym");
+        if (pack && pack->mixed()) {
+            require(!affine_a, "v3 pack already specifies activation modes; omit --affine-a");
+            std::fprintf(stderr, "BACKBONE mixed v3\n");
+        } else {
+            std::fprintf(stderr, "BACKBONE W=%s A=%s\n",
+                         pack && pack->affine_weights() ? "affine" : "sym", affine_a ? "affine" : "sym");
+        }
         model.set_mode(mode, threads, &stats, npu_layer, qbits, pack.get(), kbatch, head_npu,
                        head_threads);
         model.set_topk(topk);

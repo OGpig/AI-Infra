@@ -56,6 +56,7 @@ struct NpuBackend {
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
         std::vector<int32_t> w_zero, w_centered_sum;
+        unsigned quant_policy = 0;
         void init(int k, int n, int b_, int m, rknn_tensor_mem *shared_a = nullptr,
                   const Ctx *owner = nullptr) {
             const bool same_a = (shared_a && a == shared_a);
@@ -148,6 +149,8 @@ struct NpuBackend {
         //   无包时：就地从 BF16 量化（原路径）。
         if (!base.weight_uploaded) {
             Ctx &q = base;
+            q.quant_policy = pack && pack->mixed() ? pack->policy(key)
+                : ((pack && pack->affine_weights() ? 1u : 0u) | (affine_a ? 2u : 0u));
             if (split_cores) {
                 for (Ctx *target : {&base, base.decode.get()}) {
                     if (!target) continue;
@@ -187,16 +190,17 @@ struct NpuBackend {
         Ctx &q = (m == 1 && base.decode) ? *base.decode : base;
         // Each K segment has independent weight and activation scales.
         sw.reset();
-        const bool affine_w = pack && pack->affine_weights();
-        const bool correct = affine_a || affine_w;
-        std::vector<int32_t> zero_a(affine_a ? m : 0), sum_a(affine_w ? m : 0);
+        const bool affine_w = (base.quant_policy & 1u) != 0;
+        const bool use_affine_a = (base.quant_policy & 2u) != 0;
+        const bool correct = use_affine_a || affine_w;
+        std::vector<int32_t> zero_a(use_affine_a ? m : 0), sum_a(affine_w ? m : 0);
         std::vector<float> row_scale(size_t(m), 0.f);
         auto *dst = static_cast<int8_t*>(q.a->virt_addr);
         for (int r = 0; r < m; ++r) {
             const float *xr = x + size_t(r) * k;
             float s;
             int z = 0;
-            if (affine_a) {
+            if (use_affine_a) {
                 float lo = 0.f, hi = 0.f;
                 for (int i = 0; i < k; ++i) {
                     lo = std::min(lo, xr[i]);
@@ -213,7 +217,7 @@ struct NpuBackend {
             row_scale[size_t(r)] = s;
             int8_t *dr = dst + size_t(r) * k;
             int32_t sum = 0;
-            const int lower = affine_a ? -128 : -127;
+            const int lower = use_affine_a ? -128 : -127;
             for (int i = 0; i < k; ++i) {
                 int v = int(std::nearbyint(xr[i] / s)) + z;
                 dr[i] = int8_t(std::clamp(v, lower, 127));
@@ -242,7 +246,7 @@ struct NpuBackend {
             } else {
                 // sum((a-za)*(w-zw)) = dot(a,w) - zw*sum(a) - za*sum(w-zw).
                 const int32_t sa = affine_w ? sum_a[r] : 0;
-                const int32_t za = affine_a ? zero_a[r] : 0;
+                const int32_t za = use_affine_a ? zero_a[r] : 0;
                 for (int i = 0; i < n; ++i) {
                     const int32_t acc = cr[i] - base.w_zero[i]*sa - za*base.w_centered_sum[i];
                     yr[i] = float(acc) * rs * base.w_scale[i];

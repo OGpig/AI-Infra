@@ -9,6 +9,7 @@ import numpy as np
 
 HEADER = struct.Struct("<4sIIIQQQQ")
 DESC = struct.Struct("<48siiiiQQQ")
+METHODS = {"sym": 0, "wa": 1, "aa": 2, "both": 3}
 
 
 def require(ok, message):
@@ -20,6 +21,20 @@ def equal(actual, expected, label):
     if not np.array_equal(actual, expected):
         pos = tuple(np.argwhere(actual != expected)[0])
         raise ValueError(f"{label}{pos}: {actual[pos]} != {expected[pos]}")
+
+
+def read_policy(path):
+    missing = {f"L{i}.{op}" for i in range(24) for op in ("qkv", "o", "gate", "up", "down")}
+    policy = {}
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        fields = line.split()
+        require(len(fields) == 2 and fields[0] in missing and fields[1] in METHODS,
+                f"{path}:{line_no}: unexpected or duplicate policy {line!r}")
+        key, method = fields
+        missing.remove(key)
+        policy[key] = METHODS[method]
+    require(not missing, f"{path}: missing policies {sorted(missing)}")
+    return policy
 
 
 def hf_segments(model):
@@ -60,14 +75,30 @@ class Pack:
         self.label = str(path)
         magic, ver, count, flags, start, size, meta, msize = HEADER.unpack_from(self.raw)
         require((magic, ver, flags) == (b"QWPK", version, int(affine)), f"{path}: header")
-        require(HEADER.size + count * DESC.size <= start and start % 64 == meta % 64 == 0
+        desc_end = HEADER.size + count * DESC.size
+        require(desc_end <= start and start % 64 == meta % 64 == 0
                 and start + size <= meta and meta + msize == len(self.raw), f"{path}: offsets")
+        self.policy = {}
+        if version == 3:
+            require(count == 230 and flags == 0 and start == (desc_end + count + 63) // 64 * 64,
+                    f"{path}: v3 policy layout")
+            self.policy = read_policy(Path(path).with_suffix(".tsv"))
+        self.masks = {}
         self.entries = {}
         data_end = meta_end = 0
         for i in range(count):
             name, n, k, bits, ns, q, length, s = DESC.unpack_from(self.raw, HEADER.size + i * DESC.size)
             name = name.split(b"\0", 1)[0].decode("ascii")
-            extra = version == 2 and not name.startswith("head.")
+            head = name.startswith("head.")
+            extra = version >= 2 and not head
+            mask = int(affine and not head)
+            if version == 3:
+                mask = int(self.raw[desc_end + i])
+                # Slices of an output or input projection share its logical policy.
+                key = ".".join(name.split(".")[:2])
+                expected = 0 if head else self.policy.get(key)
+                require(mask == expected, f"{path}: {name} policy {mask} != {expected}")
+            self.masks[name] = mask
             require(name not in self.entries and 0 < n <= 4096 and 0 < k <= 4096 and
                     n % 32 == k % 32 == 0 and bits == 8 and ns == n and length == n*k and
                     q % 64 == s % 64 == 0 and q >= data_end and s >= meta_end, f"{path}: {name}")
@@ -121,6 +152,10 @@ def verify(model, pack):
     stats = dict(path=pack.label, version=pack.version, affine=pack.affine,
                  segments=0, head_tiles=0, codes=0, scales=0, centered_sums=0,
                  nonzero_zero_points=0, compensated_dots=0)
+    if pack.version == 3:
+        stats["affine"] = None
+        stats["policy_projections"] = {k: list(pack.policy.values()).count(v) for k, v in METHODS.items()}
+        stats["policy_segments"] = {k: list(pack.masks.values()).count(v) for k, v in METHODS.items()}
     squared_error, energy, count = 0.0, 0.0, 0
     for name, bf16 in hf_segments(model):
         label = pack.label + " " + name
@@ -128,7 +163,7 @@ def verify(model, pack):
         head = name.startswith("head.")
         w = (bf16.astype(np.uint32) << 16).view(np.float32)
         require(np.isfinite(w).all(), label + " nonfinite source")
-        expected, scales, zeros = reference(w, pack.affine and not head)
+        expected, scales, zeros = reference(w, bool(pack.masks[name] & 1))
         equal(scale.view(np.uint32), scales.view(np.uint32), label + " scale bits")
         equal(q, expected, label + " codes")
         if not head:
@@ -160,7 +195,10 @@ if __name__ == "__main__":
     ap.add_argument("--v1", type=Path, help="optional original symmetric QWPK v1")
     ap.add_argument("--symmetric", type=Path, default=Path("symmetric.pack"))
     ap.add_argument("--affine", type=Path, default=Path("affine.pack"))
+    ap.add_argument("--mixed", type=Path, nargs="+", help="verify only these v3 packs and their sibling .tsv policies")
     args = ap.parse_args()
-    for path, version, affine in [(args.v1, 1, False), (args.symmetric, 2, False), (args.affine, 2, True)]:
+    packs = ([(p, 3, False) for p in args.mixed] if args.mixed else
+             [(args.v1, 1, False), (args.symmetric, 2, False), (args.affine, 2, True)])
+    for path, version, affine in packs:
         if path is not None:
             print(json.dumps(verify(args.model, Pack(path, version, affine))), flush=True)

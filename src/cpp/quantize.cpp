@@ -7,8 +7,8 @@
 //   - 按「运行时实际切片」预生成段：L3.q / L0.gate.nseg0 / L0.down.kseg0 ...
 //   - 每段含 INT8/INT4 NATIVE 打包数据 + per-row scale
 //
-// 用法：./quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums]
-//   两个新选项均限 INT8，词表头沿用对称量化，其余段附带零点和中心化行和。
+// 用法：./quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums | --mix-policy file.tsv]
+//   三个校正选项均限 INT8，词表头沿用对称量化，其余段附带零点和中心化行和。
 //
 // 切块规则必须与运行时 gemv() 完全一致（顺序也一致）：
 //   n > 4096 → nseg0(4096) / nseg1(余)，子块行偏移 = idx*4096
@@ -22,10 +22,45 @@
 
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
 static constexpr int K_LIMIT = 4096;   // 与运行时一致
+
+using MixPolicy = std::map<std::string, uint8_t>;
+
+// 无表头，每行两个字段，例如 L0.qkv wa。只接受完整的 24 层 × 5 个投影。
+static MixPolicy read_mix_policy(const std::string &path) {
+    std::ifstream file(path);
+    require(file.is_open(), "cannot open mix policy: " + path);
+    const MixPolicy modes{{"sym", 0}, {"wa", kPackAffineWeights}, {"aa", kPackAffineActivations},
+                          {"both", kPackAffineWeights | kPackAffineActivations}};
+    std::set<std::string> required;
+    for (int l = 0; l < 24; ++l)
+        for (const char *op : {"qkv", "o", "gate", "up", "down"})
+            required.insert("L" + std::to_string(l) + "." + op);
+    MixPolicy policy;
+    std::string line;
+    int line_no = 0;
+    while (std::getline(file, line)) {
+        ++line_no;
+        std::istringstream row(line);
+        std::string key, mode, extra;
+        require((row >> key >> mode) && !(row >> extra),
+                "expected two fields in mix policy line " + std::to_string(line_no));
+        require(!policy.count(key), "duplicate mix policy key: " + key);
+        require(required.erase(key) == 1, "unknown mix policy key: " + key);
+        require(modes.count(mode), "invalid mix policy mode for " + key + ": " + mode);
+        policy.emplace(key, modes.at(mode));
+    }
+    require(file.eof() && !file.bad(), "cannot read mix policy: " + path);
+    if (!required.empty()) throw std::runtime_error("missing mix policy key: " + *required.begin());
+    return policy;
+}
 
 // 一个待量化段：源权重指针 + 段内行列偏移 + 段形状 + 运行时 key
 struct SegSpec {
@@ -72,11 +107,12 @@ static void split_segments(const std::string &name, int n, int k,
 
 int main(int argc, char **argv) {
     try {
-        require(argc >= 3, "usage: quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums]");
+        require(argc >= 3, "usage: quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums | --mix-policy file.tsv]");
         const fs::path dir = argv[1];
         const fs::path out = argv[2];
         int bits = 8;
         bool affine = false, weight_sums = false;
+        std::string mix_path;
         for (int i = 3; i < argc; ++i) {
             const std::string flag = argv[i];
             if (flag == "--bits") {
@@ -86,14 +122,20 @@ int main(int argc, char **argv) {
                 affine = true;
             } else if (flag == "--weight-sums") {
                 weight_sums = true;
+            } else if (flag == "--mix-policy") {
+                require(mix_path.empty() && i + 1 < argc && argv[i + 1][0],
+                        "--mix-policy requires a single file path");
+                mix_path = argv[++i];
             } else {
                 throw std::runtime_error("unknown option: " + flag);
             }
         }
         require(bits == 4 || bits == 8, "--bits must be 4 or 8");
-        require(!(affine && weight_sums), "--affine-w already includes sums; choose one mode");
-        const bool correction = affine || weight_sums;
-        require(!correction || bits == 8, "--affine-w and --weight-sums require --bits 8");
+        const bool mixed = !mix_path.empty();
+        require(affine + weight_sums + mixed <= 1, "choose one of --affine-w, --weight-sums, --mix-policy");
+        const bool correction = affine || weight_sums || mixed;
+        require(!correction || bits == 8, "correction modes require --bits 8");
+        const MixPolicy policy = mixed ? read_mix_policy(mix_path) : MixPolicy{};
 
         // ---- 读配置 ----
         J cfg = load_json(dir / "config.json");
@@ -102,10 +144,18 @@ int main(int argc, char **argv) {
         const int L = int(cfg.at("num_hidden_layers").as_int());
         const int KVH = int(cfg.at("num_key_value_heads").as_int());
         const int HEADS = int(cfg.at("num_attention_heads").as_int());
-        const int KV = KVH * (H / HEADS);   // 2 * 64 = 128
+        const int vocab = int(cfg.at("vocab_size").as_int());
         require(H == 896 && I == 4864 && L == 24, "expects Qwen2.5-0.5B-Instruct");
+        require(HEADS > 0 && (!mixed || (HEADS == 14 && KVH == 2 && vocab == 151936)),
+                "invalid attention or vocabulary dimensions");
+        const int KV = KVH * (H / HEADS);   // 2 * 64 = 128
 
         SafeTensors st(dir / "model.safetensors");
+        auto weights = [&](const std::string &name, int n, int k) {
+            require(st.has(name), "missing tensor: " + name);
+            if (mixed) require(st.shape(name) == std::vector<long>{n, k}, "incorrect shape: " + name);
+            return st.bf16(name);
+        };
 
         // 投影：（运行时短名, safetensors 后缀, n, k）
         //   注意：q/k/v 不在这里——它们由下面「融合 qkv」一段统一提供。
@@ -119,25 +169,29 @@ int main(int argc, char **argv) {
         };
 
         // ---- 收集所有段（保持与运行时的遍历顺序一致）----
-        struct Item { SegSpec seg; const uint16_t *w; };
+        struct Item { SegSpec seg; const uint16_t *w; uint8_t mask; };
         std::vector<Item> items;
+        auto mask_for = [&](const std::string &key) -> uint8_t {
+            return mixed ? policy.at(key) : (affine ? kPackAffineWeights : 0);
+        };
         for (int l = 0; l < L; ++l) {
             const std::string prefix = "model.layers." + std::to_string(l) + ".";
             const std::string lname = "L" + std::to_string(l) + ".";
             for (const Proj &p : projs) {
                 const std::string full = prefix + p.suffix + ".weight";
-                require(st.has(full), "missing tensor: " + full);
+                const auto *w = weights(full, p.n, p.k);
+                const std::string key = lname + p.short_name;
+                const uint8_t mask = mask_for(key);
                 std::vector<SegSpec> segs;
-                split_segments(lname + p.short_name, p.n, p.k, segs);
-                for (const SegSpec &s : segs) items.push_back({s, st.bf16(full)});
+                split_segments(key, p.n, p.k, segs);
+                for (const SegSpec &s : segs) items.push_back({s, w, mask});
             }
         }
 
         // ---- 词表头（lm_head = tied embed_tokens）：按 4096 行切 tile ----
         //   N=151936，每 tile 4096 行（最后一块 151936 - 37*4096 = 384 行），
         //   K=896。key 形如 "head.t0" … "head.t37"。
-        const int vocab = int(cfg.at("vocab_size").as_int());
-        const uint16_t *emb = st.bf16("model.embed_tokens.weight");
+        const uint16_t *emb = weights("model.embed_tokens.weight", vocab, H);
         int head_tiles = 0;
         for (int v0 = 0; v0 < vocab; v0 += K_LIMIT) {
             const int n = std::min(K_LIMIT, vocab - v0);
@@ -148,7 +202,7 @@ int main(int argc, char **argv) {
             s.row0 = v0;
             s.col0 = 0;
             s.col_step = H;
-            items.push_back({s, emb});
+            items.push_back({s, emb, 0});
         }
 
         // ---- 融合投影 q/k/v：同层三者共用输入 x，合并成一次 [1152, 896] 的 GEMM ----
@@ -160,10 +214,9 @@ int main(int argc, char **argv) {
         const int qkv_n = H + 2 * KV;
         for (int l = 0; l < L; ++l) {
             const std::string prefix = "model.layers." + std::to_string(l) + ".";
-            require(st.has(prefix + "self_attn.q_proj.weight"), "missing q_proj");
-            const uint16_t *wq = st.bf16(prefix + "self_attn.q_proj.weight");
-            const uint16_t *wk = st.bf16(prefix + "self_attn.k_proj.weight");
-            const uint16_t *wv = st.bf16(prefix + "self_attn.v_proj.weight");
+            const uint16_t *wq = weights(prefix + "self_attn.q_proj.weight", H, H);
+            const uint16_t *wk = weights(prefix + "self_attn.k_proj.weight", KV, H);
+            const uint16_t *wv = weights(prefix + "self_attn.v_proj.weight", KV, H);
             std::vector<uint16_t> buf(size_t(qkv_n) * H);
             std::memcpy(buf.data(), wq, size_t(H) * H * sizeof(uint16_t));
             std::memcpy(buf.data() + size_t(H) * H, wk, size_t(KV) * H * sizeof(uint16_t));
@@ -176,8 +229,9 @@ int main(int argc, char **argv) {
             s.row0 = 0;
             s.col0 = 0;
             s.col_step = H;
-            items.push_back({s, qkv_bufs.back().data()});
+            items.push_back({s, qkv_bufs.back().data(), mask_for(s.key)});
         }
+        require(!mixed || items.size() == kPackMixedSegments, "invalid v3 segment count");
 
         std::fprintf(stderr,
                      "[quantize] %zu segments (%d head tiles + %d fused qkv), bits=%d, H=%d I=%d L=%d KV=%d\n",
@@ -214,7 +268,7 @@ int main(int argc, char **argv) {
 
             const bool correct_seg = correction && !pack_is_head(s.key);
             o.data = to_quant_native(w, s.n, s.k, s.col0, s.col_step, o.scales, bits,
-                                     correct_seg ? &o.corr : nullptr, correct_seg && affine);
+                                     correct_seg ? &o.corr : nullptr, (it.mask & kPackAffineWeights) != 0);
             require(o.data.size() == size_t(s.n) * s.k * bits / 8,
                     "data size mismatch: " + s.key);
 
@@ -231,10 +285,11 @@ int main(int argc, char **argv) {
         // ---- 计算布局 ----
         PackHeader hdr{};
         std::memcpy(hdr.magic, kPackMagic, 4);
-        hdr.version = correction ? kPackCorrectionVersion : kPackVersion;
+        hdr.version = mixed ? kPackMixedVersion : (correction ? kPackCorrectionVersion : kPackVersion);
         hdr.reserved = affine ? kPackAffineWeights : 0;
         hdr.n_desc = uint32_t(outs.size());
-        hdr.data_off = pack_align_up(sizeof(PackHeader) + outs.size() * sizeof(PackDesc), kPackAlign);
+        const size_t desc_end = sizeof(PackHeader) + outs.size() * sizeof(PackDesc);
+        hdr.data_off = pack_align_up(desc_end + (mixed ? items.size() : 0), kPackAlign);
         hdr.data_bytes = data_cursor;
         hdr.scale_off = pack_align_up(hdr.data_off + data_cursor, kPackAlign);
         hdr.scale_bytes = scale_cursor;
@@ -256,9 +311,11 @@ int main(int argc, char **argv) {
             std::memset(base, 0, size_t(file_size));   // padding 全 0
 
             std::memcpy(base, &hdr, sizeof(hdr));
-            for (size_t i = 0; i < outs.size(); ++i)
+            for (size_t i = 0; i < outs.size(); ++i) {
                 std::memcpy(base + sizeof(PackHeader) + i * sizeof(PackDesc),
                             &outs[i].desc, sizeof(PackDesc));
+                if (mixed) base[desc_end + i] = items[i].mask;
+            }
             for (const Out &o : outs) {
                 std::memcpy(base + hdr.data_off + o.desc.data_off, o.data.data(), o.data.size());
                 auto *meta = base + hdr.scale_off + o.desc.scale_off;
