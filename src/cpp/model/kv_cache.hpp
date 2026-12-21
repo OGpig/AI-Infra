@@ -26,12 +26,59 @@ struct Cache {
     static constexpr int heads = 2;
     static constexpr int dim = 64;
 
-    Cache(int layers, int capacity, Type type, bool head_first, bool paged)
+private:
+    struct Page {
+        std::vector<float> f32, scales;
+        std::vector<uint16_t> f16;
+        std::vector<int8_t> i8;
+
+        Page(Type type, size_t count) {
+            if (type == Type::F32) f32.resize(count * dim);
+            else if (type == Type::F16) f16.resize(count * dim);
+            else {
+                i8.resize(count * dim);
+                scales.resize(count);
+            }
+        }
+    };
+
+    // All page ownership changes occur on the scheduler thread. The pool owns
+    // physical storage until its last user exits, even if the Pool handle dies.
+    struct PoolState {
+        int layers, span, limit, peak = 0;
+        Type type;
+        std::vector<std::unique_ptr<Page>> slabs;
+        std::vector<Page*> free;
+
+        PoolState(int l, Type t, int s, int n) : layers(l), span(s), limit(n), type(t) {
+            if (l < 1 || s < 1 || n < 1) throw std::invalid_argument("invalid KV pool");
+            free.reserve(n); // returning a slab cannot allocate
+        }
+        int live() const { return int(slabs.size() - free.size()); }
+    };
+
+public:
+    class Pool {
+        friend struct Cache;
+        std::shared_ptr<PoolState> state_;
+    public:
+        Pool(int layers, Type type, int page_tokens, int limit)
+            : state_(std::make_shared<PoolState>(layers, type, page_tokens, limit)) {}
+        int live() const { return state_->live(); }
+        int peak() const { return state_->peak; }
+        int allocated() const { return int(state_->slabs.size()); }
+    };
+
+    Cache(int layers, int capacity, Type type, bool head_first, bool paged,
+          int page_tokens = page_size, Pool* pool = nullptr)
         : layers_(layers), capacity_(capacity), type_(type),
-          head_first_(head_first), paged_(paged), span_(paged ? page_size : capacity) {
-        if (layers <= 0 || capacity <= 0)
+          head_first_(head_first), paged_(paged), span_(paged ? page_tokens : capacity),
+          pool_(pool ? pool->state_ : nullptr) {
+        if (layers <= 0 || capacity <= 0 || page_tokens <= 0)
             throw std::invalid_argument("KV cache requires positive layers and capacity");
-        pages_.reserve(paged ? 1 + (capacity - 1) / page_size : 1);
+        if (pool_ && (!paged || pool_->span != span_ || pool_->layers != layers || pool_->type != type))
+            throw std::invalid_argument("incompatible KV pool");
+        pages_.reserve(paged ? 1 + (capacity - 1) / span_ : 1);
         if (!paged) ensure(capacity);
     }
 
@@ -41,15 +88,25 @@ struct Cache {
     // The scheduler checks token identity/model identity and waits for ALL layers
     // to finish before publishing. Only whole, immutable pages can be reused.
     void share_prefix(Cache& source, int length) {
-        if (!paged_ || !source.paged_ || this == &source || !pages_.empty() ||
-            type_ != source.type_ || head_first_ != source.head_first_ || layers_ != source.layers_ ||
-            length <= 0 || length % page_size || length > capacity_ || length > source.capacity_ ||
-            size_t(length / page_size) > source.pages_.size())
-            throw std::invalid_argument("incompatible KV prefix");
-        const int count = length / page_size;
+        if (length % span_) throw std::invalid_argument("whole KV pages required");
+        fork_prefix(source, length);
+    }
+
+    // Partial pages remain shared until the first append by either branch.
+    void fork_prefix(Cache& source, int length) {
+        const int count = prefix_pages(source, length);
+        if (pool_ != source.pool_) throw std::invalid_argument("different KV pools");
         pages_.assign(source.pages_.begin(), source.pages_.begin() + count);
         frozen_ = length;
         source.frozen_ = std::max(source.frozen_, length);
+    }
+
+    // Control: skip the same prefill rows but pay for copying the whole slabs.
+    void copy_prefix(Cache& source, int length) {
+        const int count = prefix_pages(source, length);
+        ensure(length);
+        for (int i = 0; i < count; ++i) *pages_[i] = *source.pages_[i];
+        frozen_ = length;
     }
 
     // Count shared payload only once, including any cache kept alive by a prefix index.
@@ -75,8 +132,24 @@ struct Cache {
         if (length < 0 || length > capacity_)
             throw std::out_of_range("KV cache length exceeds capacity");
         const size_t need = length ? 1 + (length - 1) / span_ : 0;
-        while (pages_.size() < need)
-            pages_.emplace_back(std::make_shared<Page>(type_, vectors_per_page()));
+        if (need > pages_.size()) check_room(need - pages_.size());
+        while (pages_.size() < need) pages_.push_back(acquire());
+    }
+
+    // Preflight both tail detachment and growth, before entering the workers.
+    void prepare(int start, int count) {
+        if (!writable(layers_, start, count)) throw std::out_of_range("invalid KV write range");
+        const size_t tail = frozen_ / span_;
+        const bool detach = frozen_ % span_ && size_t(start / span_) == tail &&
+                            pages_[tail].use_count() > 1;
+        const size_t need = 1 + (start + count - 1) / span_;
+        check_room((need > pages_.size() ? need - pages_.size() : 0) + size_t(detach));
+        if (detach) {
+            auto fresh = acquire();
+            *fresh = *pages_[tail];
+            pages_[tail] = std::move(fresh);
+        }
+        ensure(start + count);
     }
 
     // Includes unused positions of allocated tail pages and all INT8 scales.
@@ -91,7 +164,11 @@ struct Cache {
     // No shared scratch or page-table mutations. Writers own distinct (l,pos).
     void write(int l, int pos, const float* k, const float* v) {
         if (pos < frozen_) throw std::logic_error("immutable KV prefix");
-        auto& page = *pages_[paged_ ? pos / page_size : 0];
+        const size_t p = page_id(pos);
+        if (p >= pages_.size() || pos >= capacity_) throw std::out_of_range("unallocated KV slot");
+        if (frozen_ && pages_[p].use_count() > 1)
+            throw std::logic_error("call prepare before writing a shared KV tail");
+        auto& page = *pages_[p];
         for (int h = 0; h < heads; ++h) {
             store(page, index(l, pos, h, false), k + h * dim);
             store(page, index(l, pos, h, true), v + h * dim);
@@ -101,7 +178,7 @@ struct Cache {
     // Caller provides 64 floats of private scratch for each live decoded vector.
     // The FP32 path returns a direct pointer into the storage.
     const float* read(int l, int pos, int h, bool value, float* scratch) const {
-        const auto& page = *pages_[paged_ ? pos / page_size : 0];
+        const auto& page = *pages_[page_id(pos)];
         const size_t i = index(l, pos, h, value);
         if (type_ == Type::F32) return page.f32.data() + i * dim;
         if (type_ == Type::F16) {
@@ -131,33 +208,53 @@ struct Cache {
     }
 
 private:
-    struct Page {
-        std::vector<float> f32, scales;
-        std::vector<uint16_t> f16;
-        std::vector<int8_t> i8;
-
-        Page(Type type, size_t count) {
-            if (type == Type::F32) f32.resize(count * dim);
-            else if (type == Type::F16) f16.resize(count * dim);
-            else {
-                i8.resize(count * dim);
-                scales.resize(count);
-            }
-        }
-    };
     int layers_, capacity_;
     Type type_;
     bool head_first_, paged_;
     int span_;
     int frozen_ = 0;
+    std::shared_ptr<PoolState> pool_;
     std::vector<std::shared_ptr<Page>> pages_;
+
+    int prefix_pages(const Cache& source, int length) const {
+        if (!paged_ || !source.paged_ || this == &source || !pages_.empty() ||
+            type_ != source.type_ || head_first_ != source.head_first_ || layers_ != source.layers_ ||
+            span_ != source.span_ || length <= 0 || length > capacity_ || length > source.capacity_ ||
+            size_t((length - 1) / span_) >= source.pages_.size())
+            throw std::invalid_argument("incompatible KV prefix");
+        return 1 + (length - 1) / span_;
+    }
+    void check_room(size_t count) const {
+        if (pool_ && count > size_t(pool_->limit - pool_->live()))
+            throw std::length_error("KV pool exhausted");
+    }
+    std::shared_ptr<Page> acquire() {
+        if (!pool_) return std::make_shared<Page>(type_, vectors_per_page());
+        Page* p;
+        if (!pool_->free.empty()) {
+            p = pool_->free.back();
+            pool_->free.pop_back();
+        } else {
+            check_room(1);
+            pool_->slabs.push_back(std::make_unique<Page>(type_, vectors_per_page()));
+            p = pool_->slabs.back().get();
+        }
+        pool_->peak = std::max(pool_->peak, pool_->live());
+        return std::shared_ptr<Page>(p, [owner = pool_](Page* ptr) noexcept {
+            owner->free.push_back(ptr);
+        });
+    }
+
+    size_t page_id(int pos) const {
+        return !paged_ ? 0 : span_ == page_size ? pos / page_size : pos / span_;
+    }
 
     size_t vectors_per_page() const {
         return size_t(layers_) * 2 * heads * span_;
     }
 
     size_t index(int l, int pos, int h, bool value) const {
-        const int t = paged_ ? pos % page_size : pos;
+        const int t = !paged_ ? pos : span_ == page_size ? pos % page_size : pos % span_;
         const size_t base = (size_t(l) * 2 + value) * heads * span_;
         // [layer][K/V][head][position] or [layer][K/V][position][head]
         return base + (head_first_ ? h * span_ + t : t * heads + h);

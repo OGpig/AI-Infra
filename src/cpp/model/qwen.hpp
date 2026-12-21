@@ -165,6 +165,12 @@ public:
         npu_.reuse_workers = reuse;
         npu_.decode_m1 = decode_m1;
     }
+    struct DecodeRow { kv::Cache* table; int position; };
+    // May only be enabled before warmup. The lab reads these counters between calls.
+    void enable_serving() { npu_.serve_small = true; }
+    uint64_t trunk_runs() const { return npu_.trunk_runs.load(); }
+    uint64_t trunk_rows() const { return npu_.trunk_rows.load(); }
+    uint64_t head_runs() const { return npu_.head_runs.load(); }
 
 private:
     // 把 [0,n) 切成 nt 段并行执行：fn(beg, end, tid)
@@ -326,11 +332,30 @@ public:
     // stay on this model and must never be entered by two requests concurrently.
     void step_batch(int pos0, int m, const std::vector<float> &embeddings,
                     std::vector<float> &hidden, int attention_threads = 1, float *all_hidden = nullptr,
-                    kv::Cache *request = nullptr) {
+                    kv::Cache *request = nullptr, const std::vector<DecodeRow>* batch = nullptr) {
         require(pos0 >= 0 && m > 0 && pos0 <= cfg_.max_pos - m, "KV capacity exceeded");
+        // In serving mode each matrix row belongs to a different request.
+        // Its position, rotary phase and causal upper bound are independent.
+        int length = pos0 + m;
+        if (batch) {
+            require(cache_ && !request && all_hidden && npu_.serve_small && m <= 4 &&
+                    int(batch->size()) == m && embeddings.size() == size_t(m) * cfg_.hidden,
+                    "invalid serving batch");
+            length = 0;
+            for (int i = 0; i < m; ++i) {
+                auto row = (*batch)[i];
+                require(row.table && row.position < cfg_.max_pos &&
+                        row.table->writable(cfg_.layers, row.position, 1), "invalid serving row");
+                for (int j = 0; j < i; ++j)
+                    require((*batch)[j].table != row.table, "duplicate request in batch");
+                length = std::max(length, row.position + 1);
+            }
+        }
         if (request) require(cache_ && request->writable(cfg_.layers, pos0, m),
                              "invalid request KV range or mode");
         kv::Cache *active = request ? request : cache_.get();
+        auto position = [&](int r) { return batch ? (*batch)[r].position : pos0 + r; };
+        auto table = [&](int r) { return batch ? (*batch)[r].table : active; };
         const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
         const int KV = cfg_.kv_heads * D;
         const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
@@ -346,10 +371,12 @@ public:
         std::vector<float> gu(fused_gu_ ? size_t(m) * gu_n : 0);
         // 每个工作线程一份 scores，避免 attention 并行时的写冲突
         const int nt = std::max(1, std::min(threads_, m));
-        const int na = pos0 + m >= 64 ? std::max(nt, attention_threads) : nt;
-        if (active) active->ensure(pos0 + m);
+        const int na = length >= 64 ? std::max(nt, attention_threads) : nt;
+        if (batch) {
+            for (const auto& row : *batch) row.table->prepare(row.position, 1);
+        } else if (active) active->prepare(pos0, m);
         const int group = kv_mode_.grouped ? kv_mul : 1;
-        const size_t nscore = size_t(group) * (kv_mode_.online ? 32 : pos0 + m);
+        const size_t nscore = size_t(group) * (kv_mode_.online ? 32 : length);
         std::vector<std::vector<float>> scores(size_t(na), std::vector<float>(nscore, 0.f));
 
         // CPU 算子分项计时（只统计 prefill，即 m>1 时，避免污染 decode 读数）
@@ -399,11 +426,11 @@ public:
             swt.reset();
             parallel_ranges(m, nt, [&](int beg, int end, int) {
                 for (int r = beg; r < end; ++r) {
-                    const int pos = pos0 + r;
+                    const int pos = position(r);
                     rope(q.data() + size_t(r) * H, heads, pos);
                     rope(k.data() + size_t(r) * KV, cfg_.kv_heads, pos);
                     if (active) {
-                        active->write(l, pos, k.data() + size_t(r) * KV, v.data() + size_t(r) * KV);
+                        table(r)->write(l, pos, k.data() + size_t(r) * KV, v.data() + size_t(r) * KV);
                         continue;
                     }
                     std::copy(k.begin() + size_t(r) * KV, k.begin() + size_t(r + 1) * KV,
@@ -423,7 +450,7 @@ public:
                     for (int i = beg; i < end; ++i) {
                         const int r = i / groups, hh = (i % groups) * group;
                         const size_t off = size_t(r) * H + hh * D;
-                        kv::attend(*active, l, pos0 + r, hh / kv_mul, q.data() + off,
+                        kv::attend(*table(r), l, position(r), hh / kv_mul, q.data() + off,
                                    att.data() + off, group, kv_mode_.neon, kv_mode_.online,
                                    scores[size_t(tid)].data());
                     }
@@ -484,7 +511,7 @@ public:
                     std::copy(src, src + I, gate.data() + size_t(r) * I);
                     std::copy(src + I, src + gu_n, up.data() + size_t(r) * I);
                 }
-            } else if (par_gate_up_ && m == 1 && npu_.reuse_workers && mode_ == "npu-all") {
+            } else if (par_gate_up_ && (m == 1 || batch) && npu_.reuse_workers && mode_ == "npu-all") {
                 std::exception_ptr errors[2];
                 parallel_ranges(2, 2, [&](int begin, int, int) {
                     const bool prior = t_npu_no_stats;

@@ -2,6 +2,7 @@
 // npu/backend.hpp —— NPU 矩阵乘后端（context 池 / 量化包上传 / 词表头粗筛）
 // =============================================================================
 #pragma once
+#include <atomic>
 
 #include "../base/common.hpp"
 #include "../base/profiling.hpp"
@@ -34,6 +35,10 @@ static thread_local bool t_npu_no_stats = false;
 struct NpuBackend {
     static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
     bool split_cores = false, reuse_workers = false, decode_m1 = false;
+    // Set before warmup. Gated counters include completions from both
+    // gate/up workers and all vocabulary workers, even if timing is disabled.
+    bool serve_small = false;
+    std::atomic<uint64_t> trunk_runs{0}, head_runs{0}, trunk_rows{0};
     bool affine_a = false;
     enum Mode { ONE, ALL } mode = ONE;
     int bits = 8;                          // 权重量化位宽：4（W4A8）或 8（W8A8）
@@ -53,6 +58,7 @@ struct NpuBackend {
         bool b_shared = false;
         rknn_matmul_tensor_attr b_layout{};
         std::unique_ptr<Ctx> decode;
+        std::unique_ptr<Ctx> rows2, rows4;
         bool weight_uploaded = false;   // B 缓冲已写入权重
         std::vector<float> w_scale;     // 权重的 per-row 量化尺度（长度 N）
         std::vector<int32_t> w_zero, w_centered_sum;
@@ -100,7 +106,9 @@ struct NpuBackend {
         }
         void release() {
             if (!ready) return;
-            decode.reset();  // Detach the M=1 client before freeing its shared B.
+            rows4.reset();
+            rows2.reset();
+            decode.reset();  // Detach all clients before freeing their shared B.
             if (c) rknn_destroy_mem(ctx, c);
             if (b && !b_shared) rknn_destroy_mem(ctx, b);
             if (a && !a_shared) rknn_destroy_mem(ctx, a);   // 共享 A 由创建者释放
@@ -139,9 +147,17 @@ struct NpuBackend {
         const bool is_head = key.rfind("head.", 0) == 0;
         const int Mbuf = is_head ? m : std::max(m, mcap);
         base.init(k, n, bits, Mbuf);
-        if (decode_m1 && Mbuf > 1 && !base.decode) {
+        if ((decode_m1 || serve_small) && Mbuf > 1 && !base.decode) {
             base.decode = std::make_unique<Ctx>();
             base.decode->init(k, n, bits, 1, nullptr, &base);
+        }
+        if (serve_small && !is_head && Mbuf >= 4 && !base.rows2) {
+            base.rows2 = std::make_unique<Ctx>();
+            base.rows2->init(k, n, bits, 2, nullptr, &base);
+            if (Mbuf > 4) {  // Mbuf == 4 already provides this shape.
+                base.rows4 = std::make_unique<Ctx>();
+                base.rows4->init(k, n, bits, 4, nullptr, &base);
+            }
         }
         Stopwatch sw;
         // 权重常驻：每个 key 只上传一次。
@@ -152,7 +168,7 @@ struct NpuBackend {
             q.quant_policy = pack && pack->mixed() ? pack->policy(key)
                 : ((pack && pack->affine_weights() ? 1u : 0u) | (affine_a ? 2u : 0u));
             if (split_cores) {
-                for (Ctx *target : {&base, base.decode.get()}) {
+                for (Ctx *target : {&base, base.decode.get(), base.rows2.get(), base.rows4.get()}) {
                     if (!target) continue;
                     if (key.find(".gate.") != std::string::npos)
                         CHECK(rknn_matmul_set_core_mask(target->ctx, RKNN_NPU_CORE_0));
@@ -187,7 +203,9 @@ struct NpuBackend {
             q.weight_uploaded = true;
         }
 
-        Ctx &q = (m == 1 && base.decode) ? *base.decode : base;
+        Ctx &q = (m == 1 && base.decode) ? *base.decode
+               : (m == 2 && base.rows2) ? *base.rows2
+               : ((m == 3 || m == 4) && base.rows4) ? *base.rows4 : base;
         // Each K segment has independent weight and activation scales.
         sw.reset();
         const bool affine_w = (base.quant_policy & 1u) != 0;
@@ -225,11 +243,17 @@ struct NpuBackend {
             }
             if (affine_w) sum_a[r] = sum;
         }
+        if (serve_small && m == 3 && q.M == 4)
+            std::fill_n(dst + size_t(m) * k, k, int8_t{0});
         CHECK(rknn_mem_sync(q.ctx, q.a, RKNN_MEMORY_SYNC_TO_DEVICE));
         if (stats && !t_npu_no_stats) stats->npu_a_ms += sw.elapsed_ms();
 
         sw.reset();
         CHECK(rknn_matmul_run(q.ctx));                       // blocking
+        if (serve_small) {
+            trunk_runs.fetch_add(1, std::memory_order_relaxed);
+            trunk_rows.fetch_add(q.M, std::memory_order_relaxed);
+        }
         if (stats && !t_npu_no_stats) stats->npu_run_ms += sw.elapsed_ms();
 
         // 读 int32 结果 [m,n]，按 acc * row_scale[r] * w_scale[i] 反量化
@@ -335,6 +359,7 @@ struct NpuBackend {
                 const int n = std::min(K_LIMIT, vocab - t * K_LIMIT);
                 Ctx &q = pool.at("head.t" + std::to_string(t));
                 CHECK(rknn_matmul_run(q.ctx));
+                if (serve_small) head_runs.fetch_add(1, std::memory_order_relaxed);
                 CHECK(rknn_mem_sync(q.ctx, q.c, RKNN_MEMORY_SYNC_FROM_DEVICE));
                 const int32_t *cp = static_cast<const int32_t*>(q.c->virt_addr);
                 const int v0 = t * K_LIMIT;
