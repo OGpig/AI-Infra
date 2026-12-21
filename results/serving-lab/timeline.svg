@@ -1,0 +1,357 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1090" height="858" viewBox="0 0 1090 858" role="img" aria-labelledby="title desc">
+<title id="title">六个请求错峰到达时的输出时间线</title>
+<desc id="desc">横坐标为距实验开始的秒数。橙色菱形为请求到达，实心圆为首次输出，短竖线为后续输出。</desc>
+<rect width="1090" height="858" fill="white"/>
+<g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<text x="26.00" y="35" font-size="24" fill="#132d48" font-weight="700" text-anchor="start">六个请求错峰到达后，用户何时看到输出？</text>
+<text x="26.00" y="65" font-size="15" fill="#466078" font-weight="400" text-anchor="start">RK3576  ·  第二轮实测  ·  每块最多 32 个 token  ·  解码最多合并 4 行</text>
+<path d="M684.00 54l5 5-5 5-5-5Z" fill="#b75308"/>
+<text x="697.00" y="65" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求到达</text>
+<circle cx="803.00" cy="59" r="5.5" fill="#132d48"/>
+<text x="816.00" y="65" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">首个 token</text>
+<path d="M931.00 53L931.00 65" stroke="#132d48" stroke-width="2"/>
+<text x="945.00" y="65" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">后续 token</text>
+<rect x="16" y="87" width="1058" height="34" rx="5" fill="#f0f5f9"/>
+<text x="28.00" y="110" font-size="17" fill="#2361a6" font-weight="700" text-anchor="start">每个待处理请求都做一块预填充</text>
+<text x="910.00" y="110" font-size="15" fill="#466078" font-weight="400" text-anchor="end">整批用时 5.02 秒</text>
+<text x="1053.00" y="110" font-size="15" fill="#466078" font-weight="400" text-anchor="end">首响（ms）</text>
+<path d="M112.00 127L112.00 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="112.00" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">0 s</text>
+<path d="M229.71 127L229.71 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="229.71" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">1 s</text>
+<path d="M347.43 127L347.43 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="347.43" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">2 s</text>
+<path d="M465.14 127L465.14 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="465.14" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">3 s</text>
+<path d="M582.86 127L582.86 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="582.86" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">4 s</text>
+<path d="M700.57 127L700.57 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="700.57" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">5 s</text>
+<path d="M818.29 127L818.29 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="818.29" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">6 s</text>
+<path d="M936.00 127L936.00 293" stroke="#dce6ed" stroke-width="1"/>
+<text x="936.00" y="313" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">7 s</text>
+<text x="29.00" y="145" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 1</text>
+<path d="M112.00 140L273.84 140" stroke="#edcaa4" stroke-width="2"/>
+<path d="M273.84 140L703.25 140" stroke="#c5d4df" stroke-width="2"/>
+<path d="M112.00 135l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="273.84" cy="140" r="5.5" fill="#2361a6"/>
+<path d="M343.53 134L343.53 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M415.64 134L415.64 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M468.71 134L468.71 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M500.39 134L500.39 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M528.86 134L528.86 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M558.85 134L558.85 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M589.60 134L589.60 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M615.20 134L615.20 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M641.75 134L641.75 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M654.89 134L654.89 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M666.89 134L666.89 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M678.54 134L678.54 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M687.84 134L687.84 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M695.44 134L695.44 146" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M703.25 134L703.25 146" stroke="#2361a6" stroke-width="2.3"/>
+<text x="1042.00" y="145" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1375</text>
+<text x="29.00" y="173" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 2</text>
+<path d="M141.43 168L245.16 168" stroke="#edcaa4" stroke-width="2"/>
+<path d="M245.16 168L560.12 168" stroke="#c5d4df" stroke-width="2"/>
+<path d="M141.43 163l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="245.16" cy="168" r="5.5" fill="#2361a6"/>
+<path d="M253.02 162L253.02 174" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M344.79 162L344.79 174" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M416.83 162L416.83 174" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M469.89 162L469.89 174" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M501.66 162L501.66 174" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M530.18 162L530.18 174" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M560.12 162L560.12 174" stroke="#2361a6" stroke-width="2.3"/>
+<text x="1042.00" y="173" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">881</text>
+<text x="29.00" y="201" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 3</text>
+<path d="M182.63 196L298.81 196" stroke="#edcaa4" stroke-width="2"/>
+<path d="M298.81 196L668.17 196" stroke="#c5d4df" stroke-width="2"/>
+<path d="M182.63 191l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="298.81" cy="196" r="5.5" fill="#2361a6"/>
+<path d="M346.06 190L346.06 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M418.06 190L418.06 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M471.12 190L471.12 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M502.97 190L502.97 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M531.48 190L531.48 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M561.42 190L561.42 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M590.81 190L590.81 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M616.41 190L616.41 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M643.05 190L643.05 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M656.25 190L656.25 202" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M668.17 190L668.17 202" stroke="#2361a6" stroke-width="2.3"/>
+<text x="1042.00" y="201" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">987</text>
+<text x="29.00" y="229" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 4</text>
+<path d="M241.49 224L367.63 224" stroke="#edcaa4" stroke-width="2"/>
+<path d="M367.63 224L617.66 224" stroke="#c5d4df" stroke-width="2"/>
+<path d="M241.49 219l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="367.63" cy="224" r="5.5" fill="#2361a6"/>
+<path d="M419.30 218L419.30 230" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M472.38 218L472.38 230" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M504.26 218L504.26 230" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M532.78 218L532.78 230" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M562.66 218L562.66 230" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M592.04 218L592.04 230" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M617.66 218L617.66 230" stroke="#2361a6" stroke-width="2.3"/>
+<text x="1042.00" y="229" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1072</text>
+<text x="29.00" y="257" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 5</text>
+<path d="M318.00 252L400.15 252" stroke="#edcaa4" stroke-width="2"/>
+<path d="M400.15 252L679.99 252" stroke="#c5d4df" stroke-width="2"/>
+<path d="M318.00 247l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="400.15" cy="252" r="5.5" fill="#2361a6"/>
+<path d="M426.72 246L426.72 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M480.98 246L480.98 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M512.50 246L512.50 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M541.27 246L541.27 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M571.31 246L571.31 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M593.25 246L593.25 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M619.03 246L619.03 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M644.31 246L644.31 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M657.55 246L657.55 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M669.50 246L669.50 258" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M679.99 246L679.99 258" stroke="#2361a6" stroke-width="2.3"/>
+<text x="1042.00" y="257" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">698</text>
+<text x="29.00" y="285" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 6</text>
+<path d="M394.51 280L452.07 280" stroke="#edcaa4" stroke-width="2"/>
+<path d="M452.07 280L645.54 280" stroke="#c5d4df" stroke-width="2"/>
+<path d="M394.51 275l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="452.07" cy="280" r="5.5" fill="#2361a6"/>
+<path d="M482.32 274L482.32 286" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M513.81 274L513.81 286" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M542.64 274L542.64 286" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M572.66 274L572.66 286" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M600.68 274L600.68 286" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M626.28 274L626.28 286" stroke="#2361a6" stroke-width="2.3"/>
+<path d="M645.54 274L645.54 286" stroke="#2361a6" stroke-width="2.3"/>
+<text x="1042.00" y="285" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">489</text>
+<rect x="16" y="332" width="1058" height="34" rx="5" fill="#f0f5f9"/>
+<text x="28.00" y="355" font-size="17" fill="#087766" font-weight="700" text-anchor="start">每轮最多做一块预填充</text>
+<text x="910.00" y="355" font-size="15" fill="#466078" font-weight="400" text-anchor="end">整批用时 5.01 秒</text>
+<text x="1053.00" y="355" font-size="15" fill="#466078" font-weight="400" text-anchor="end">首响（ms）</text>
+<path d="M112.00 372L112.00 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="112.00" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">0 s</text>
+<path d="M229.71 372L229.71 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="229.71" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">1 s</text>
+<path d="M347.43 372L347.43 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="347.43" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">2 s</text>
+<path d="M465.14 372L465.14 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="465.14" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">3 s</text>
+<path d="M582.86 372L582.86 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="582.86" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">4 s</text>
+<path d="M700.57 372L700.57 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="700.57" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">5 s</text>
+<path d="M818.29 372L818.29 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="818.29" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">6 s</text>
+<path d="M936.00 372L936.00 538" stroke="#dce6ed" stroke-width="1"/>
+<text x="936.00" y="558" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">7 s</text>
+<text x="29.00" y="390" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 1</text>
+<path d="M112.00 385L269.70 385" stroke="#edcaa4" stroke-width="2"/>
+<path d="M269.70 385L700.88 385" stroke="#c5d4df" stroke-width="2"/>
+<path d="M112.00 380l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="269.70" cy="385" r="5.5" fill="#087766"/>
+<path d="M277.85 379L277.85 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M313.44 379L313.44 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M360.54 379L360.54 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M402.79 379L402.79 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M452.57 379L452.57 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M506.47 379L506.47 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M537.67 379L537.67 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M565.16 379L565.16 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M592.42 379L592.42 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M620.50 379L620.50 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M648.65 379L648.65 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M669.37 379L669.37 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M681.84 379L681.84 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M691.35 379L691.35 391" stroke="#087766" stroke-width="2.3"/>
+<path d="M700.88 379L700.88 391" stroke="#087766" stroke-width="2.3"/>
+<text x="1042.00" y="390" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1340</text>
+<text x="29.00" y="418" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 2</text>
+<path d="M141.43 413L242.13 413" stroke="#edcaa4" stroke-width="2"/>
+<path d="M242.13 413L507.76 413" stroke="#c5d4df" stroke-width="2"/>
+<path d="M141.43 408l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="242.13" cy="413" r="5.5" fill="#087766"/>
+<path d="M249.64 407L249.64 419" stroke="#087766" stroke-width="2.3"/>
+<path d="M279.14 407L279.14 419" stroke="#087766" stroke-width="2.3"/>
+<path d="M314.73 407L314.73 419" stroke="#087766" stroke-width="2.3"/>
+<path d="M361.86 407L361.86 419" stroke="#087766" stroke-width="2.3"/>
+<path d="M404.03 407L404.03 419" stroke="#087766" stroke-width="2.3"/>
+<path d="M453.84 407L453.84 419" stroke="#087766" stroke-width="2.3"/>
+<path d="M507.76 407L507.76 419" stroke="#087766" stroke-width="2.3"/>
+<text x="1042.00" y="418" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">855</text>
+<text x="29.00" y="446" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 3</text>
+<path d="M182.63 441L304.21 441" stroke="#edcaa4" stroke-width="2"/>
+<path d="M304.21 441L670.70 441" stroke="#c5d4df" stroke-width="2"/>
+<path d="M182.63 436l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="304.21" cy="441" r="5.5" fill="#087766"/>
+<path d="M316.02 435L316.02 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M363.15 435L363.15 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M405.30 435L405.30 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M455.10 435L455.10 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M509.04 435L509.04 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M538.93 435L538.93 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M566.43 435L566.43 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M593.86 435L593.86 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M621.85 435L621.85 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M649.92 435L649.92 447" stroke="#087766" stroke-width="2.3"/>
+<path d="M670.70 435L670.70 447" stroke="#087766" stroke-width="2.3"/>
+<text x="1042.00" y="446" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1033</text>
+<text x="29.00" y="474" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 4</text>
+<path d="M241.49 469L386.70 469" stroke="#edcaa4" stroke-width="2"/>
+<path d="M386.70 469L623.17 469" stroke="#c5d4df" stroke-width="2"/>
+<path d="M241.49 464l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="386.70" cy="469" r="5.5" fill="#087766"/>
+<path d="M406.60 463L406.60 475" stroke="#087766" stroke-width="2.3"/>
+<path d="M456.44 463L456.44 475" stroke="#087766" stroke-width="2.3"/>
+<path d="M510.31 463L510.31 475" stroke="#087766" stroke-width="2.3"/>
+<path d="M540.19 463L540.19 475" stroke="#087766" stroke-width="2.3"/>
+<path d="M567.69 463L567.69 475" stroke="#087766" stroke-width="2.3"/>
+<path d="M595.20 463L595.20 475" stroke="#087766" stroke-width="2.3"/>
+<path d="M623.17 463L623.17 475" stroke="#087766" stroke-width="2.3"/>
+<text x="1042.00" y="474" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1234</text>
+<text x="29.00" y="502" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 5</text>
+<path d="M318.00 497L438.28 497" stroke="#edcaa4" stroke-width="2"/>
+<path d="M438.28 497L702.20 497" stroke="#c5d4df" stroke-width="2"/>
+<path d="M318.00 492l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="438.28" cy="497" r="5.5" fill="#087766"/>
+<path d="M464.23 491L464.23 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M518.84 491L518.84 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M541.49 491L541.49 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M568.94 491L568.94 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M596.49 491L596.49 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M624.51 491L624.51 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M651.16 491L651.16 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M671.99 491L671.99 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M683.13 491L683.13 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M692.66 491L692.66 503" stroke="#087766" stroke-width="2.3"/>
+<path d="M702.20 491L702.20 503" stroke="#087766" stroke-width="2.3"/>
+<text x="1042.00" y="502" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1022</text>
+<text x="29.00" y="530" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 6</text>
+<path d="M394.51 525L490.28 525" stroke="#edcaa4" stroke-width="2"/>
+<path d="M490.28 525L673.30 525" stroke="#c5d4df" stroke-width="2"/>
+<path d="M394.51 520l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="490.28" cy="525" r="5.5" fill="#087766"/>
+<path d="M520.17 519L520.17 531" stroke="#087766" stroke-width="2.3"/>
+<path d="M548.96 519L548.96 531" stroke="#087766" stroke-width="2.3"/>
+<path d="M576.02 519L576.02 531" stroke="#087766" stroke-width="2.3"/>
+<path d="M604.20 519L604.20 531" stroke="#087766" stroke-width="2.3"/>
+<path d="M632.40 519L632.40 531" stroke="#087766" stroke-width="2.3"/>
+<path d="M652.47 519L652.47 531" stroke="#087766" stroke-width="2.3"/>
+<path d="M673.30 519L673.30 531" stroke="#087766" stroke-width="2.3"/>
+<text x="1042.00" y="530" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">814</text>
+<rect x="16" y="577" width="1058" height="34" rx="5" fill="#f0f5f9"/>
+<text x="28.00" y="600" font-size="17" fill="#805196" font-weight="700" text-anchor="start">有请求在解码时暂停预填充</text>
+<text x="910.00" y="600" font-size="15" fill="#466078" font-weight="400" text-anchor="end">整批用时 6.23 秒</text>
+<text x="1053.00" y="600" font-size="15" fill="#466078" font-weight="400" text-anchor="end">首响（ms）</text>
+<path d="M112.00 617L112.00 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="112.00" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">0 s</text>
+<path d="M229.71 617L229.71 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="229.71" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">1 s</text>
+<path d="M347.43 617L347.43 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="347.43" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">2 s</text>
+<path d="M465.14 617L465.14 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="465.14" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">3 s</text>
+<path d="M582.86 617L582.86 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="582.86" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">4 s</text>
+<path d="M700.57 617L700.57 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="700.57" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">5 s</text>
+<path d="M818.29 617L818.29 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="818.29" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">6 s</text>
+<path d="M936.00 617L936.00 783" stroke="#dce6ed" stroke-width="1"/>
+<text x="936.00" y="803" font-size="14" fill="#466078" font-weight="400" text-anchor="middle">7 s</text>
+<text x="29.00" y="635" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 1</text>
+<path d="M112.00 630L314.75 630" stroke="#edcaa4" stroke-width="2"/>
+<path d="M314.75 630L430.93 630" stroke="#c5d4df" stroke-width="2"/>
+<path d="M112.00 625l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="314.75" cy="630" r="5.5" fill="#805196"/>
+<path d="M322.07 624L322.07 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M329.43 624L329.43 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M337.05 624L337.05 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M344.90 624L344.90 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M352.56 624L352.56 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M360.28 624L360.28 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M368.31 624L368.31 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M376.29 624L376.29 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M384.25 624L384.25 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M392.29 624L392.29 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M399.91 624L399.91 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M407.54 624L407.54 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M415.47 624L415.47 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M423.27 624L423.27 636" stroke="#805196" stroke-width="2.3"/>
+<path d="M430.93 624L430.93 636" stroke="#805196" stroke-width="2.3"/>
+<text x="1042.00" y="635" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">1722</text>
+<text x="29.00" y="663" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 2</text>
+<path d="M141.43 658L240.94 658" stroke="#edcaa4" stroke-width="2"/>
+<path d="M240.94 658L294.82 658" stroke="#c5d4df" stroke-width="2"/>
+<path d="M141.43 653l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="240.94" cy="658" r="5.5" fill="#805196"/>
+<path d="M248.53 652L248.53 664" stroke="#805196" stroke-width="2.3"/>
+<path d="M256.26 652L256.26 664" stroke="#805196" stroke-width="2.3"/>
+<path d="M264.18 652L264.18 664" stroke="#805196" stroke-width="2.3"/>
+<path d="M271.94 652L271.94 664" stroke="#805196" stroke-width="2.3"/>
+<path d="M279.61 652L279.61 664" stroke="#805196" stroke-width="2.3"/>
+<path d="M287.32 652L287.32 664" stroke="#805196" stroke-width="2.3"/>
+<path d="M294.82 652L294.82 664" stroke="#805196" stroke-width="2.3"/>
+<text x="1042.00" y="663" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">845</text>
+<text x="29.00" y="691" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 3</text>
+<path d="M182.63 686L456.83 686" stroke="#edcaa4" stroke-width="2"/>
+<path d="M456.83 686L541.68 686" stroke="#c5d4df" stroke-width="2"/>
+<path d="M182.63 681l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="456.83" cy="686" r="5.5" fill="#805196"/>
+<path d="M464.70 680L464.70 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M472.50 680L472.50 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M480.32 680L480.32 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M487.81 680L487.81 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M495.32 680L495.32 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M503.01 680L503.01 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M510.88 680L510.88 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M518.61 680L518.61 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M526.41 680L526.41 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M534.06 680L534.06 692" stroke="#805196" stroke-width="2.3"/>
+<path d="M541.68 680L541.68 692" stroke="#805196" stroke-width="2.3"/>
+<text x="1042.00" y="691" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">2329</text>
+<text x="29.00" y="719" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 4</text>
+<path d="M241.49 714L791.40 714" stroke="#edcaa4" stroke-width="2"/>
+<path d="M791.40 714L845.67 714" stroke="#c5d4df" stroke-width="2"/>
+<path d="M241.49 709l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="791.40" cy="714" r="5.5" fill="#805196"/>
+<path d="M799.32 708L799.32 720" stroke="#805196" stroke-width="2.3"/>
+<path d="M806.96 708L806.96 720" stroke="#805196" stroke-width="2.3"/>
+<path d="M814.62 708L814.62 720" stroke="#805196" stroke-width="2.3"/>
+<path d="M822.28 708L822.28 720" stroke="#805196" stroke-width="2.3"/>
+<path d="M829.90 708L829.90 720" stroke="#805196" stroke-width="2.3"/>
+<path d="M837.80 708L837.80 720" stroke="#805196" stroke-width="2.3"/>
+<path d="M845.67 708L845.67 720" stroke="#805196" stroke-width="2.3"/>
+<text x="1042.00" y="719" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">4672</text>
+<text x="29.00" y="747" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 5</text>
+<path d="M318.00 742L606.53 742" stroke="#edcaa4" stroke-width="2"/>
+<path d="M606.53 742L690.84 742" stroke="#c5d4df" stroke-width="2"/>
+<path d="M318.00 737l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="606.53" cy="742" r="5.5" fill="#805196"/>
+<path d="M614.09 736L614.09 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M621.80 736L621.80 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M629.70 736L629.70 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M637.47 736L637.47 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M645.05 736L645.05 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M652.58 736L652.58 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M660.24 736L660.24 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M667.91 736L667.91 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M675.49 736L675.49 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M683.04 736L683.04 748" stroke="#805196" stroke-width="2.3"/>
+<path d="M690.84 736L690.84 748" stroke="#805196" stroke-width="2.3"/>
+<text x="1042.00" y="747" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">2451</text>
+<text x="29.00" y="775" font-size="15" fill="#132d48" font-weight="400" text-anchor="start">请求 6</text>
+<path d="M394.51 770L716.95 770" stroke="#edcaa4" stroke-width="2"/>
+<path d="M716.95 770L770.87 770" stroke="#c5d4df" stroke-width="2"/>
+<path d="M394.51 765l5 5-5 5-5-5Z" fill="#b75308"/>
+<circle cx="716.95" cy="770" r="5.5" fill="#805196"/>
+<path d="M724.81 764L724.81 776" stroke="#805196" stroke-width="2.3"/>
+<path d="M732.34 764L732.34 776" stroke="#805196" stroke-width="2.3"/>
+<path d="M740.03 764L740.03 776" stroke="#805196" stroke-width="2.3"/>
+<path d="M747.74 764L747.74 776" stroke="#805196" stroke-width="2.3"/>
+<path d="M755.39 764L755.39 776" stroke="#805196" stroke-width="2.3"/>
+<path d="M763.16 764L763.16 776" stroke="#805196" stroke-width="2.3"/>
+<path d="M770.87 764L770.87 776" stroke="#805196" stroke-width="2.3"/>
+<text x="1042.00" y="775" font-size="16" fill="#132d48" font-weight="500" text-anchor="end">2739</text>
+<text x="26.00" y="840" font-size="15" fill="#466078" font-weight="400" text-anchor="start">横轴从整批开始计时。右列按每个请求的到达时刻计算首次响应延迟，包含排队时间。</text>
+</g></svg>

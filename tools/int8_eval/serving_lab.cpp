@@ -46,7 +46,7 @@ template<typename List> void emit(const List& list) {
 static void run(QwenCPU& model, const uint16_t* embed, const IDs& base, const std::string& suite,
                 int chunk, const Plan& p, int rep) {
     // Known output budgets are hard limits. One token is produced directly by prefill.
-    const bool dynamic = suite == "arrival" || suite == "pool" || suite == "tune";
+    const bool dynamic = suite == "arrival" || suite == "pool" || suite == "tune" || suite == "eos";
     const int lcp = suite == "page" || suite == "cow" ? 63 : 64;
     const int n = dynamic ? 6 : 4;
     const int arrivals[] = {0, 250, 600, 1100, 1750, 2400};
@@ -83,7 +83,8 @@ static void run(QwenCPU& model, const uint16_t* embed, const IDs& base, const st
             std::memcpy(&b, &f, sizeof(b));
             r.digest = (r.digest ^ b) * 1099511628211ULL;
         }
-        if (int(r.output.size()) == r.goal) {
+        const bool eos = r.output.back() == Tokenizer::IM_END || r.output.back() == Tokenizer::ENDOFTEXT;
+        if (int(r.output.size()) == r.goal || (suite == "eos" && eos)) {
             reserve -= r.reserved;
             r.table.reset();
             ++finished;
@@ -268,7 +269,8 @@ int main(int argc, char** argv) try {
     if (suite == "batch") plans = {{"m1",1},{"m2",2},{"m4",4}};
     else if (suite == "priority") plans = {{"sweep"},{"fair",4,"fair"},{"strict",4,"strict"}};
     else if (suite == "chunk") plans = {{"fair",4,"fair"}};
-    else if (suite == "arrival") plans = {{"single",1,"fair"},{"sweep"},{"fair",4,"fair"},{"strict",4,"strict"}};
+    else if (suite == "arrival" || suite == "eos")
+        plans = {{"single",1,"fair"},{"sweep"},{"fair",4,"fair"},{"strict",4,"strict"}};
     else if (suite == "tune") plans = {{"m2",2,"fair"},{"m4",4,"fair"}};
     else if (suite == "long") plans = {{"m1",1},{"m2",2},{"m4",4}};
     else if (suite == "page" || suite == "aligned")
