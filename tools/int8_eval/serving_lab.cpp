@@ -46,7 +46,7 @@ template<typename List> void emit(const List& list) {
 static void run(QwenCPU& model, const uint16_t* embed, const IDs& base, const std::string& suite,
                 int chunk, const Plan& p, int rep) {
     // Known output budgets are hard limits. One token is produced directly by prefill.
-    const bool dynamic = suite == "arrival" || suite == "pool";
+    const bool dynamic = suite == "arrival" || suite == "pool" || suite == "tune";
     const int lcp = suite == "page" || suite == "cow" ? 63 : 64;
     const int n = dynamic ? 6 : 4;
     const int arrivals[] = {0, 250, 600, 1100, 1750, 2400};
@@ -58,7 +58,7 @@ static void run(QwenCPU& model, const uint16_t* embed, const IDs& base, const st
         r.prompt[lcp] = (r.prompt[lcp] + i) % 151936;
         if (dynamic) r.prompt.resize(103 - 12 * (i % 3));
         r.arrival = dynamic ? arrivals[i] : 0;
-        r.goal = dynamic ? goals[i] : 12;
+        r.goal = dynamic ? goals[i] : suite == "long" ? (i == 1 ? 128 : 32) : 12;
     }
     kv::Cache::Pool pool(24, kv::Type::F32, p.page, p.budget);
     auto fresh = [&] {return std::make_unique<kv::Cache>(24,cap,kv::Type::F32,true,true,p.page,&pool);};
@@ -269,6 +269,8 @@ int main(int argc, char** argv) try {
     else if (suite == "priority") plans = {{"sweep"},{"fair",4,"fair"},{"strict",4,"strict"}};
     else if (suite == "chunk") plans = {{"fair",4,"fair"}};
     else if (suite == "arrival") plans = {{"single",1,"fair"},{"sweep"},{"fair",4,"fair"},{"strict",4,"strict"}};
+    else if (suite == "tune") plans = {{"m2",2,"fair"},{"m4",4,"fair"}};
+    else if (suite == "long") plans = {{"m1",1},{"m2",2},{"m4",4}};
     else if (suite == "page")
         for (int size : {8,16,32,64}) plans.push_back({"p"+std::to_string(size),4,"sweep",size});
     else if (suite == "pool")
