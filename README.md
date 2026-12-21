@@ -11,6 +11,8 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**[多请求分页 KV 与前缀共享实验](docs/paged-lab.md)** 在 RK3576 上对照四个请求的内存、首次响应、流式输出间隔和总吞吐，附[实测时间线](results/paged-lab/timeline.svg)。
+
 **[RK3576 KV Cache 与注意力消融](docs/kv-ablation.md)** 对比 GQA 分组复用、NEON、存储布局、FP16 / INT8 KV、在线 softmax 和分页。含 103 至 999 token 的板测、分阶段计时与十段中英文困惑度。
 
 **[Qwen 端侧推理与 C++ 调度详解](docs/qwen-cpp-scheduling.html)** 以 w60 的 103 个输入和 24 个输出为例，分 41 讲对照 11 份源码。可以切换首块、尾块和单行解码，查看分段提交、线程同步和三轮原始日志。附 [构建与验证记录](docs/qwen-cpp-scheduling-commands.md)。

@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 466" width="940" height="466">
+<rect width="940" height="466" fill="white"/>
+<g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#173653">
+<text x="24" y="35" font-size="23" font-weight="700">共享相同的 64 个 token，四个用户各自要等多久？</text>
+<text x="24" y="62" font-size="15" font-weight="400">RK3576  ·  第二轮实测  ·  所有请求在 0 秒到达</text>
+<text x="625" y="62" font-size="15" font-weight="400">大圆为首 token，小圆为后续输出</text>
+<path d="M114.0 106V416" stroke="#d9e4ed"/>
+<text x="107.0" y="445" font-size="15" font-weight="400">0 s</text>
+<path d="M309.0 106V416" stroke="#d9e4ed"/>
+<text x="302.0" y="445" font-size="15" font-weight="400">1 s</text>
+<path d="M504.0 106V416" stroke="#d9e4ed"/>
+<text x="497.0" y="445" font-size="15" font-weight="400">2 s</text>
+<path d="M699.0 106V416" stroke="#d9e4ed"/>
+<text x="692.0" y="445" font-size="15" font-weight="400">3 s</text>
+<path d="M894.0 106V416" stroke="#d9e4ed"/>
+<text x="887.0" y="445" font-size="15" font-weight="400">4 s</text>
+<text x="24" y="96" font-size="17" font-weight="700">先到先服务</text>
+<text x="37" y="129" font-size="15" font-weight="400">请求 1</text>
+<path d="M114 124H357.03" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="268.63" cy="124" r="7" fill="#2f63ac"/>
+<circle cx="281.39" cy="124" r="4" fill="#2f63ac"/>
+<circle cx="294.59" cy="124" r="4" fill="#2f63ac"/>
+<circle cx="307.14" cy="124" r="4" fill="#2f63ac"/>
+<circle cx="319.34" cy="124" r="4" fill="#2f63ac"/>
+<circle cx="331.91" cy="124" r="4" fill="#2f63ac"/>
+<circle cx="344.44" cy="124" r="4" fill="#2f63ac"/>
+<circle cx="357.03" cy="124" r="4" fill="#2f63ac"/>
+<text x="37" y="167" font-size="15" font-weight="400">请求 2</text>
+<path d="M114 162H516.09" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="427.92" cy="162" r="7" fill="#2f63ac"/>
+<circle cx="440.50" cy="162" r="4" fill="#2f63ac"/>
+<circle cx="453.14" cy="162" r="4" fill="#2f63ac"/>
+<circle cx="465.57" cy="162" r="4" fill="#2f63ac"/>
+<circle cx="478.07" cy="162" r="4" fill="#2f63ac"/>
+<circle cx="491.05" cy="162" r="4" fill="#2f63ac"/>
+<circle cx="503.51" cy="162" r="4" fill="#2f63ac"/>
+<circle cx="516.09" cy="162" r="4" fill="#2f63ac"/>
+<text x="37" y="205" font-size="15" font-weight="400">请求 3</text>
+<path d="M114 200H677.00" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="588.25" cy="200" r="7" fill="#2f63ac"/>
+<circle cx="601.28" cy="200" r="4" fill="#2f63ac"/>
+<circle cx="614.32" cy="200" r="4" fill="#2f63ac"/>
+<circle cx="627.01" cy="200" r="4" fill="#2f63ac"/>
+<circle cx="639.90" cy="200" r="4" fill="#2f63ac"/>
+<circle cx="652.05" cy="200" r="4" fill="#2f63ac"/>
+<circle cx="664.41" cy="200" r="4" fill="#2f63ac"/>
+<circle cx="677.00" cy="200" r="4" fill="#2f63ac"/>
+<text x="37" y="243" font-size="15" font-weight="400">请求 4</text>
+<path d="M114 238H836.80" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="747.26" cy="238" r="7" fill="#2f63ac"/>
+<circle cx="760.19" cy="238" r="4" fill="#2f63ac"/>
+<circle cx="773.13" cy="238" r="4" fill="#2f63ac"/>
+<circle cx="785.63" cy="238" r="4" fill="#2f63ac"/>
+<circle cx="798.57" cy="238" r="4" fill="#2f63ac"/>
+<circle cx="811.42" cy="238" r="4" fill="#2f63ac"/>
+<circle cx="824.09" cy="238" r="4" fill="#2f63ac"/>
+<circle cx="836.80" cy="238" r="4" fill="#2f63ac"/>
+<text x="24" y="266" font-size="17" font-weight="700">分块轮转</text>
+<text x="37" y="299" font-size="15" font-weight="400">请求 1</text>
+<path d="M114 294H793.33" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="268.30" cy="294" r="7" fill="#087865"/>
+<circle cx="493.94" cy="294" r="4" fill="#087865"/>
+<circle cx="545.44" cy="294" r="4" fill="#087865"/>
+<circle cx="597.89" cy="294" r="4" fill="#087865"/>
+<circle cx="648.17" cy="294" r="4" fill="#087865"/>
+<circle cx="696.52" cy="294" r="4" fill="#087865"/>
+<circle cx="745.06" cy="294" r="4" fill="#087865"/>
+<circle cx="793.33" cy="294" r="4" fill="#087865"/>
+<text x="37" y="337" font-size="15" font-weight="400">请求 2</text>
+<path d="M114 332H805.12" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="337.51" cy="332" r="7" fill="#087865"/>
+<circle cx="507.20" cy="332" r="4" fill="#087865"/>
+<circle cx="558.46" cy="332" r="4" fill="#087865"/>
+<circle cx="610.77" cy="332" r="4" fill="#087865"/>
+<circle cx="660.25" cy="332" r="4" fill="#087865"/>
+<circle cx="708.80" cy="332" r="4" fill="#087865"/>
+<circle cx="757.45" cy="332" r="4" fill="#087865"/>
+<circle cx="805.12" cy="332" r="4" fill="#087865"/>
+<text x="37" y="375" font-size="15" font-weight="400">请求 3</text>
+<path d="M114 370H817.14" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="409.20" cy="370" r="7" fill="#087865"/>
+<circle cx="519.99" cy="370" r="4" fill="#087865"/>
+<circle cx="571.42" cy="370" r="4" fill="#087865"/>
+<circle cx="623.56" cy="370" r="4" fill="#087865"/>
+<circle cx="672.35" cy="370" r="4" fill="#087865"/>
+<circle cx="720.69" cy="370" r="4" fill="#087865"/>
+<circle cx="769.35" cy="370" r="4" fill="#087865"/>
+<circle cx="817.14" cy="370" r="4" fill="#087865"/>
+<text x="37" y="413" font-size="15" font-weight="400">请求 4</text>
+<path d="M114 408H829.32" stroke="#ced9e1" stroke-width="2"/>
+<circle cx="481.06" cy="408" r="7" fill="#087865"/>
+<circle cx="532.58" cy="408" r="4" fill="#087865"/>
+<circle cx="584.74" cy="408" r="4" fill="#087865"/>
+<circle cx="636.18" cy="408" r="4" fill="#087865"/>
+<circle cx="684.41" cy="408" r="4" fill="#087865"/>
+<circle cx="732.93" cy="408" r="4" fill="#087865"/>
+<circle cx="781.24" cy="408" r="4" fill="#087865"/>
+<circle cx="829.32" cy="408" r="4" fill="#087865"/>
+</g></svg>

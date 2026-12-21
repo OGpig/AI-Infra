@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
+#include <unordered_set>
 #include <vector>
 
 #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -16,7 +18,7 @@ namespace kv {
 
 enum class Type { F32, F16, I8 };
 
-// One request, Qwen2.5-0.5B. Each layer has two K heads and two V heads.
+// One block table per request. Each layer has two K heads and two V heads.
 // A logical page maps to an independently allocated slab, shared by all layers
 // at the same sequence positions. Different pages need not be adjacent.
 struct Cache {
@@ -33,6 +35,40 @@ struct Cache {
         if (!paged) ensure(capacity);
     }
 
+    Cache(const Cache&) = delete;
+    Cache& operator=(const Cache&) = delete;
+
+    // The scheduler checks token identity/model identity and waits for ALL layers
+    // to finish before publishing. Only whole, immutable pages can be reused.
+    void share_prefix(Cache& source, int length) {
+        if (!paged_ || !source.paged_ || this == &source || !pages_.empty() ||
+            type_ != source.type_ || head_first_ != source.head_first_ || layers_ != source.layers_ ||
+            length <= 0 || length % page_size || length > capacity_ || length > source.capacity_ ||
+            size_t(length / page_size) > source.pages_.size())
+            throw std::invalid_argument("incompatible KV prefix");
+        const int count = length / page_size;
+        pages_.assign(source.pages_.begin(), source.pages_.begin() + count);
+        frozen_ = length;
+        source.frozen_ = std::max(source.frozen_, length);
+    }
+
+    // Count shared payload only once, including any cache kept alive by a prefix index.
+    static size_t unique_bytes(const std::vector<const Cache*>& tables) {
+        std::unordered_set<const void*> seen;
+        size_t total = 0;
+        for (const Cache* table : tables) {
+            if (!table || table->pages_.empty()) continue;
+            const size_t slab = table->bytes() / table->pages_.size();
+            for (const auto& page : table->pages_)
+                if (seen.insert(page.get()).second) total += slab;
+        }
+        return total;
+    }
+
+    bool writable(int layers, int start, int count) const {
+        return layers == layers_ && start >= frozen_ && count > 0 && start <= capacity_ - count;
+    }
+
     // Call once before parallel writes. A chunk crossing a page boundary can
     // allocate multiple pages. Later calls with a shorter length keep the pool.
     void ensure(int length) {
@@ -40,7 +76,7 @@ struct Cache {
             throw std::out_of_range("KV cache length exceeds capacity");
         const size_t need = length ? 1 + (length - 1) / span_ : 0;
         while (pages_.size() < need)
-            pages_.emplace_back(type_, vectors_per_page());
+            pages_.emplace_back(std::make_shared<Page>(type_, vectors_per_page()));
     }
 
     // Includes unused positions of allocated tail pages and all INT8 scales.
@@ -54,7 +90,8 @@ struct Cache {
 
     // No shared scratch or page-table mutations. Writers own distinct (l,pos).
     void write(int l, int pos, const float* k, const float* v) {
-        auto& page = pages_[paged_ ? pos / page_size : 0];
+        if (pos < frozen_) throw std::logic_error("immutable KV prefix");
+        auto& page = *pages_[paged_ ? pos / page_size : 0];
         for (int h = 0; h < heads; ++h) {
             store(page, index(l, pos, h, false), k + h * dim);
             store(page, index(l, pos, h, true), v + h * dim);
@@ -64,7 +101,7 @@ struct Cache {
     // Caller provides 64 floats of private scratch for each live decoded vector.
     // The FP32 path returns a direct pointer into the storage.
     const float* read(int l, int pos, int h, bool value, float* scratch) const {
-        const auto& page = pages_[paged_ ? pos / page_size : 0];
+        const auto& page = *pages_[paged_ ? pos / page_size : 0];
         const size_t i = index(l, pos, h, value);
         if (type_ == Type::F32) return page.f32.data() + i * dim;
         if (type_ == Type::F16) {
@@ -112,7 +149,8 @@ private:
     Type type_;
     bool head_first_, paged_;
     int span_;
-    std::vector<Page> pages_;
+    int frozen_ = 0;
+    std::vector<std::shared_ptr<Page>> pages_;
 
     size_t vectors_per_page() const {
         return size_t(layers_) * 2 * heads * span_;

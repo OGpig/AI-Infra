@@ -322,9 +322,15 @@ public:
     // 批量前向：一次处理 m 个连续 token（pos0..pos0+m-1），用于 prefill。
     //   embeddings 是 [m, H] 行优先；输出 hidden 是最后一行（第 m-1 个 token）的最终状态。
     //   线性层用 M=m 的批量 GEMM；RoPE / KV 写 / attention 仍逐行（因果约束）。
+    // Optional request table for a single-threaded scheduler. The NPU contexts
+    // stay on this model and must never be entered by two requests concurrently.
     void step_batch(int pos0, int m, const std::vector<float> &embeddings,
-                    std::vector<float> &hidden, int attention_threads = 1, float *all_hidden = nullptr) {
+                    std::vector<float> &hidden, int attention_threads = 1, float *all_hidden = nullptr,
+                    kv::Cache *request = nullptr) {
         require(pos0 >= 0 && m > 0 && pos0 <= cfg_.max_pos - m, "KV capacity exceeded");
+        if (request) require(cache_ && request->writable(cfg_.layers, pos0, m),
+                             "invalid request KV range or mode");
+        kv::Cache *active = request ? request : cache_.get();
         const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
         const int KV = cfg_.kv_heads * D;
         const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;
@@ -341,7 +347,7 @@ public:
         // 每个工作线程一份 scores，避免 attention 并行时的写冲突
         const int nt = std::max(1, std::min(threads_, m));
         const int na = pos0 + m >= 64 ? std::max(nt, attention_threads) : nt;
-        if (cache_) cache_->ensure(pos0 + m);
+        if (active) active->ensure(pos0 + m);
         const int group = kv_mode_.grouped ? kv_mul : 1;
         const size_t nscore = size_t(group) * (kv_mode_.online ? 32 : pos0 + m);
         std::vector<std::vector<float>> scores(size_t(na), std::vector<float>(nscore, 0.f));
@@ -396,8 +402,8 @@ public:
                     const int pos = pos0 + r;
                     rope(q.data() + size_t(r) * H, heads, pos);
                     rope(k.data() + size_t(r) * KV, cfg_.kv_heads, pos);
-                    if (cache_) {
-                        cache_->write(l, pos, k.data() + size_t(r) * KV, v.data() + size_t(r) * KV);
+                    if (active) {
+                        active->write(l, pos, k.data() + size_t(r) * KV, v.data() + size_t(r) * KV);
                         continue;
                     }
                     std::copy(k.begin() + size_t(r) * KV, k.begin() + size_t(r + 1) * KV,
@@ -411,13 +417,13 @@ public:
             swt.reset();
             const float inv_sqrt_d = 1.f / std::sqrt(float(D));
             // 分组后每行只有两份独立任务。每份写不相交的输出，读取同一行的因果前缀。
-            if (cache_) {
+            if (active) {
                 const int groups = heads / group;
                 parallel_ranges(m * groups, na, [&](int beg, int end, int tid) {
                     for (int i = beg; i < end; ++i) {
                         const int r = i / groups, hh = (i % groups) * group;
                         const size_t off = size_t(r) * H + hh * D;
-                        kv::attend(*cache_, l, pos0 + r, hh / kv_mul, q.data() + off,
+                        kv::attend(*active, l, pos0 + r, hh / kv_mul, q.data() + off,
                                    att.data() + off, group, kv_mode_.neon, kv_mode_.online,
                                    scores[size_t(tid)].data());
                     }
