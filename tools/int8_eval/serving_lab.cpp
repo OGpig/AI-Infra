@@ -271,7 +271,7 @@ int main(int argc, char** argv) try {
     else if (suite == "arrival") plans = {{"single",1,"fair"},{"sweep"},{"fair",4,"fair"},{"strict",4,"strict"}};
     else if (suite == "tune") plans = {{"m2",2,"fair"},{"m4",4,"fair"}};
     else if (suite == "long") plans = {{"m1",1},{"m2",2},{"m4",4}};
-    else if (suite == "page")
+    else if (suite == "page" || suite == "aligned")
         for (int size : {8,16,32,64}) plans.push_back({"p"+std::to_string(size),4,"sweep",size});
     else if (suite == "pool")
         for (int limit : {16,24,32}) plans.push_back({"b"+std::to_string(limit),4,"fair",16,limit});
