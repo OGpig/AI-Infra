@@ -8,11 +8,13 @@
 #include "../io/safetensors.hpp"
 #include "../io/tokenizer.hpp"
 #include "../npu/backend.hpp"
+#include "kv_attention.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <memory>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <cerrno>
@@ -41,6 +43,36 @@ struct Layer {
     const uint16_t *wg = nullptr, *wu = nullptr, *wd = nullptr;
 };
 
+struct KVMode {
+    bool legacy = true, grouped = false, neon = false, head = false, online = false, paged = false;
+    kv::Type type = kv::Type::F32;
+
+    static KVMode parse(const std::string &name) {
+        KVMode opt;
+        if (name == "legacy") return opt;
+        opt.legacy = false;
+        if (name == "plain") return opt;
+        std::unordered_set<std::string> seen;
+        for (size_t p = 0;;) {
+            const size_t end = name.find('+', p);
+            const std::string flag = name.substr(p, end - p);
+            require(!flag.empty() && seen.insert(flag).second, "invalid --kv-mode: " + name);
+            if (flag == "gqa") opt.grouped = true;
+            else if (flag == "neon") opt.neon = true;
+            else if (flag == "head") opt.head = true;
+            else if (flag == "online") opt.online = true;
+            else if (flag == "paged") opt.paged = true;
+            else if (flag == "i8" || flag == "f16") {
+                require(opt.type == kv::Type::F32, "conflicting KV formats");
+                opt.type = flag == "i8" ? kv::Type::I8 : kv::Type::F16;
+            } else throw std::invalid_argument("unknown --kv-mode flag: " + flag);
+            if (end == std::string::npos) break;
+            p = end + 1;
+        }
+        return opt;
+    }
+};
+
 class QwenCPU {
     ModelConfig cfg_;
     const SafeTensors &st_;
@@ -49,6 +81,8 @@ class QwenCPU {
     std::vector<Layer> layers_;
     // KV cache: FP32，[layers][pos][kv_heads * dim]
     std::vector<std::vector<float>> kcache_, vcache_;
+    KVMode kv_mode_;
+    std::unique_ptr<kv::Cache> cache_;
     std::vector<float> rope_freq_;   // RoPE 频率表
     NpuBackend npu_;
     std::string mode_ = "cpu";       // cpu | npu-one | npu-all
@@ -234,7 +268,7 @@ private:
     }
 
 public:
-    QwenCPU(const SafeTensors &st, const ModelConfig &cfg) : cfg_(cfg), st_(st) {
+    QwenCPU(const SafeTensors &st, const ModelConfig &cfg, KVMode opt = {}) : cfg_(cfg), st_(st) {
         embed_ = st_.bf16("model.embed_tokens.weight");
         final_norm_ = st_.bf16("model.norm.weight");
         for (int l = 0; l < cfg_.layers; ++l) {
@@ -258,12 +292,31 @@ public:
         rope_freq_.resize(size_t(cfg_.dim / 2));
         for (int i = 0; i < cfg_.dim / 2; ++i)
             rope_freq_[size_t(i)] = 1.f / std::pow(cfg_.theta, float(2 * i) / float(cfg_.dim));
+        reset_kv(opt);
+    }
+
+    // Called only between requests. Never retain KV or allocate both formats together.
+    void reset_kv(KVMode opt) {
+        kv_mode_ = opt;
+        kcache_.clear();
+        vcache_.clear();
+        cache_.reset();
+        if (!opt.legacy) {
+            require(cfg_.heads == 14 && cfg_.kv_heads == 2 && cfg_.dim == 64, "unsupported KV shape");
+            cache_ = std::make_unique<kv::Cache>(cfg_.layers, cfg_.max_pos, opt.type, opt.head, opt.paged);
+            return;
+        }
         kcache_.resize(cfg_.layers);
         vcache_.resize(cfg_.layers);
         for (int l = 0; l < cfg_.layers; ++l) {
             kcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
             vcache_[l].assign(size_t(cfg_.max_pos) * cfg_.kv_heads * cfg_.dim, 0.f);
         }
+    }
+
+    size_t kv_bytes() const {
+        return cache_ ? cache_->bytes() : size_t(cfg_.layers) * 2 * cfg_.max_pos *
+                                          cfg_.kv_heads * cfg_.dim * sizeof(float);
     }
 
     // 批量前向：一次处理 m 个连续 token（pos0..pos0+m-1），用于 prefill。
@@ -288,8 +341,10 @@ public:
         // 每个工作线程一份 scores，避免 attention 并行时的写冲突
         const int nt = std::max(1, std::min(threads_, m));
         const int na = pos0 + m >= 64 ? std::max(nt, attention_threads) : nt;
-        std::vector<std::vector<float>> scores(size_t(na),
-                                               std::vector<float>(size_t(pos0 + m), 0.f));
+        if (cache_) cache_->ensure(pos0 + m);
+        const int group = kv_mode_.grouped ? kv_mul : 1;
+        const size_t nscore = size_t(group) * (kv_mode_.online ? 32 : pos0 + m);
+        std::vector<std::vector<float>> scores(size_t(na), std::vector<float>(nscore, 0.f));
 
         // CPU 算子分项计时（只统计 prefill，即 m>1 时，避免污染 decode 读数）
         Stopwatch swt;
@@ -341,6 +396,10 @@ public:
                     const int pos = pos0 + r;
                     rope(q.data() + size_t(r) * H, heads, pos);
                     rope(k.data() + size_t(r) * KV, cfg_.kv_heads, pos);
+                    if (cache_) {
+                        cache_->write(l, pos, k.data() + size_t(r) * KV, v.data() + size_t(r) * KV);
+                        continue;
+                    }
                     std::copy(k.begin() + size_t(r) * KV, k.begin() + size_t(r + 1) * KV,
                               kcache_[l].data() + size_t(pos) * KV);
                     std::copy(v.begin() + size_t(r) * KV, v.begin() + size_t(r + 1) * KV,
@@ -351,8 +410,19 @@ public:
             // 5) attention：逐行做因果（第 r 行只看 0..pos0+r）
             swt.reset();
             const float inv_sqrt_d = 1.f / std::sqrt(float(D));
-            // Partition independent (row, query head) pairs, never the dot-product reduction.
-            parallel_ranges(m * heads, na, [&](int beg, int end, int tid) {
+            // 分组后每行只有两份独立任务。每份写不相交的输出，读取同一行的因果前缀。
+            if (cache_) {
+                const int groups = heads / group;
+                parallel_ranges(m * groups, na, [&](int beg, int end, int tid) {
+                    for (int i = beg; i < end; ++i) {
+                        const int r = i / groups, hh = (i % groups) * group;
+                        const size_t off = size_t(r) * H + hh * D;
+                        kv::attend(*cache_, l, pos0 + r, hh / kv_mul, q.data() + off,
+                                   att.data() + off, group, kv_mode_.neon, kv_mode_.online,
+                                   scores[size_t(tid)].data());
+                    }
+                });
+            } else parallel_ranges(m * heads, na, [&](int beg, int end, int tid) {
               float *sc = scores[size_t(tid)].data();
               for (int pair = beg; pair < end; ++pair) {
                 const int r = pair / heads, hh = pair % heads;
@@ -459,6 +529,7 @@ public:
 
     // 单 token 前向：输入该 token 的 embedding（FP32），输出最后一层 hidden（未过 lm_head）
     void step(int pos, const std::vector<float> &embedding, std::vector<float> &hidden) {
+        if (cache_) return step_batch(pos, 1, embedding, hidden);
         const int H = cfg_.hidden, I = cfg_.inner, D = cfg_.dim;
         const int KV = cfg_.kv_heads * D;
         const int heads = cfg_.heads, kv_mul = heads / cfg_.kv_heads;

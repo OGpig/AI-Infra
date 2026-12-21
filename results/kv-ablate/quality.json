@@ -1,0 +1,1112 @@
+{
+  "head": "model.embed_tokens.weight FP32 full vocabulary",
+  "modes": {
+    "legacy": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 938.7852628082037,
+          "ppl": 39.70633848584476,
+          "matches_legacy": 255,
+          "top1_agreement_legacy": 1.0,
+          "correct": 83,
+          "top1_accuracy": 0.3254901960784314
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 810.4008343883324,
+          "ppl": 23.99972778033031,
+          "matches_legacy": 255,
+          "top1_agreement_legacy": 1.0,
+          "correct": 113,
+          "top1_accuracy": 0.44313725490196076
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 724.5899040010991,
+          "ppl": 17.141956164906258,
+          "matches_legacy": 255,
+          "top1_agreement_legacy": 1.0,
+          "correct": 120,
+          "top1_accuracy": 0.47058823529411764
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 890.0453495458933,
+          "ppl": 32.79820931312742,
+          "matches_legacy": 255,
+          "top1_agreement_legacy": 1.0,
+          "correct": 99,
+          "top1_accuracy": 0.38823529411764707
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 653.0387592620245,
+          "ppl": 12.947934933452702,
+          "matches_legacy": 255,
+          "top1_agreement_legacy": 1.0,
+          "correct": 135,
+          "top1_accuracy": 0.5294117647058824
+        },
+        "zh": {
+          "n": 126,
+          "nll": 488.17869607452303,
+          "ppl": 48.15543921493216,
+          "matches_legacy": 126,
+          "top1_agreement_legacy": 1.0,
+          "correct": 50,
+          "top1_accuracy": 0.3968253968253968
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 475.7934766696417,
+          "ppl": 42.36850705448255,
+          "matches_legacy": 127,
+          "top1_agreement_legacy": 1.0,
+          "correct": 43,
+          "top1_accuracy": 0.33858267716535434
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 473.22077856212854,
+          "ppl": 61.249965848219794,
+          "matches_legacy": 115,
+          "top1_agreement_legacy": 1.0,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 353.58777938224375,
+          "ppl": 23.50078311140171,
+          "matches_legacy": 112,
+          "top1_agreement_legacy": 1.0,
+          "correct": 44,
+          "top1_accuracy": 0.39285714285714285
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 453.7181397987297,
+          "ppl": 55.434645979671764,
+          "matches_legacy": 113,
+          "top1_agreement_legacy": 1.0,
+          "correct": 33,
+          "top1_accuracy": 0.2920353982300885
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6261.35898049282,
+          "ppl": 28.557089836824648,
+          "matches_legacy": 1868,
+          "top1_agreement_legacy": 1.0,
+          "correct": 750,
+          "top1_accuracy": 0.4014989293361884
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2244.4988704872667,
+          "ppl": 44.035215388752576,
+          "matches_legacy": 593,
+          "top1_agreement_legacy": 1.0,
+          "correct": 200,
+          "top1_accuracy": 0.3372681281618887
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4016.860110005553,
+          "ppl": 23.34723397192148,
+          "matches_legacy": 1275,
+          "top1_agreement_legacy": 1.0,
+          "correct": 550,
+          "top1_accuracy": 0.43137254901960786
+        }
+      }
+    },
+    "gqa": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 940.1177338676061,
+          "ppl": 39.91436208946503,
+          "matches_legacy": 234,
+          "top1_agreement_legacy": 0.9176470588235294,
+          "correct": 82,
+          "top1_accuracy": 0.3215686274509804
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 816.2558216569014,
+          "ppl": 24.557154125201162,
+          "matches_legacy": 235,
+          "top1_agreement_legacy": 0.9215686274509803,
+          "correct": 111,
+          "top1_accuracy": 0.43529411764705883
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 725.5617599943653,
+          "ppl": 17.20741224165783,
+          "matches_legacy": 232,
+          "top1_agreement_legacy": 0.9098039215686274,
+          "correct": 117,
+          "top1_accuracy": 0.4588235294117647
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 881.1573250016663,
+          "ppl": 31.674721114507854,
+          "matches_legacy": 232,
+          "top1_agreement_legacy": 0.9098039215686274,
+          "correct": 100,
+          "top1_accuracy": 0.39215686274509803
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 649.5191003344662,
+          "ppl": 12.770447682638851,
+          "matches_legacy": 238,
+          "top1_agreement_legacy": 0.9333333333333333,
+          "correct": 131,
+          "top1_accuracy": 0.5137254901960784
+        },
+        "zh": {
+          "n": 126,
+          "nll": 486.7329541402869,
+          "ppl": 47.60605473648122,
+          "matches_legacy": 115,
+          "top1_agreement_legacy": 0.9126984126984127,
+          "correct": 44,
+          "top1_accuracy": 0.3492063492063492
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 479.59361220756546,
+          "ppl": 43.65542921435538,
+          "matches_legacy": 112,
+          "top1_agreement_legacy": 0.8818897637795275,
+          "correct": 38,
+          "top1_accuracy": 0.2992125984251969
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 475.37771655991673,
+          "ppl": 62.40961028122957,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.8869565217391304,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 348.03335201833397,
+          "ppl": 22.36373431404763,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.9107142857142857,
+          "correct": 43,
+          "top1_accuracy": 0.38392857142857145
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 453.00412787427194,
+          "ppl": 55.08547596900657,
+          "matches_legacy": 105,
+          "top1_agreement_legacy": 0.9292035398230089,
+          "correct": 32,
+          "top1_accuracy": 0.2831858407079646
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6255.35350365538,
+          "ppl": 28.46542840279172,
+          "matches_legacy": 1707,
+          "top1_agreement_legacy": 0.9138115631691649,
+          "correct": 728,
+          "top1_accuracy": 0.3897216274089936
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2242.741762800375,
+          "ppl": 43.9049285507702,
+          "matches_legacy": 536,
+          "top1_agreement_legacy": 0.9038785834738617,
+          "correct": 187,
+          "top1_accuracy": 0.31534569983136596
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4012.6117408550053,
+          "ppl": 23.269569185569715,
+          "matches_legacy": 1171,
+          "top1_agreement_legacy": 0.9184313725490196,
+          "correct": 541,
+          "top1_accuracy": 0.4243137254901961
+        }
+      }
+    },
+    "gqa+neon": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 942.5807236643741,
+          "ppl": 40.3017541283021,
+          "matches_legacy": 228,
+          "top1_agreement_legacy": 0.8941176470588236,
+          "correct": 76,
+          "top1_accuracy": 0.2980392156862745
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 817.6079699328402,
+          "ppl": 24.687715319911618,
+          "matches_legacy": 232,
+          "top1_agreement_legacy": 0.9098039215686274,
+          "correct": 110,
+          "top1_accuracy": 0.43137254901960786
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 721.5156121046166,
+          "ppl": 16.93653272709119,
+          "matches_legacy": 233,
+          "top1_agreement_legacy": 0.9137254901960784,
+          "correct": 116,
+          "top1_accuracy": 0.4549019607843137
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 891.3764230010565,
+          "ppl": 32.96986016156203,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 102,
+          "top1_accuracy": 0.4
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 651.8002417497337,
+          "ppl": 12.885200173977736,
+          "matches_legacy": 244,
+          "top1_agreement_legacy": 0.9568627450980393,
+          "correct": 139,
+          "top1_accuracy": 0.5450980392156862
+        },
+        "zh": {
+          "n": 126,
+          "nll": 488.98478913586587,
+          "ppl": 48.464504295918395,
+          "matches_legacy": 119,
+          "top1_agreement_legacy": 0.9444444444444444,
+          "correct": 48,
+          "top1_accuracy": 0.38095238095238093
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 478.2005336476723,
+          "ppl": 43.17918423267247,
+          "matches_legacy": 109,
+          "top1_agreement_legacy": 0.8582677165354331,
+          "correct": 37,
+          "top1_accuracy": 0.29133858267716534
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 473.6503900773823,
+          "ppl": 61.47920847965208,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.8869565217391304,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 353.804486813955,
+          "ppl": 23.546298508931397,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9285714285714286,
+          "correct": 43,
+          "top1_accuracy": 0.38392857142857145
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 452.641711975215,
+          "ppl": 54.909087718919864,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9203539823008849,
+          "correct": 31,
+          "top1_accuracy": 0.2743362831858407
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6272.162882102712,
+          "ppl": 28.72273326507774,
+          "matches_legacy": 1705,
+          "top1_agreement_legacy": 0.9127408993576017,
+          "correct": 732,
+          "top1_accuracy": 0.39186295503211993
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2247.2819116500905,
+          "ppl": 44.24236521137124,
+          "matches_legacy": 538,
+          "top1_agreement_legacy": 0.9072512647554806,
+          "correct": 189,
+          "top1_accuracy": 0.31871838111298484
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4024.880970452621,
+          "ppl": 23.4945713619644,
+          "matches_legacy": 1167,
+          "top1_agreement_legacy": 0.9152941176470588,
+          "correct": 543,
+          "top1_accuracy": 0.4258823529411765
+        }
+      }
+    },
+    "gqa+neon+head": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 942.5807236643741,
+          "ppl": 40.3017541283021,
+          "matches_legacy": 228,
+          "top1_agreement_legacy": 0.8941176470588236,
+          "correct": 76,
+          "top1_accuracy": 0.2980392156862745
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 817.6079699328402,
+          "ppl": 24.687715319911618,
+          "matches_legacy": 232,
+          "top1_agreement_legacy": 0.9098039215686274,
+          "correct": 110,
+          "top1_accuracy": 0.43137254901960786
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 721.5156121046166,
+          "ppl": 16.93653272709119,
+          "matches_legacy": 233,
+          "top1_agreement_legacy": 0.9137254901960784,
+          "correct": 116,
+          "top1_accuracy": 0.4549019607843137
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 891.3764230010565,
+          "ppl": 32.96986016156203,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 102,
+          "top1_accuracy": 0.4
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 651.8002417497337,
+          "ppl": 12.885200173977736,
+          "matches_legacy": 244,
+          "top1_agreement_legacy": 0.9568627450980393,
+          "correct": 139,
+          "top1_accuracy": 0.5450980392156862
+        },
+        "zh": {
+          "n": 126,
+          "nll": 488.98478913586587,
+          "ppl": 48.464504295918395,
+          "matches_legacy": 119,
+          "top1_agreement_legacy": 0.9444444444444444,
+          "correct": 48,
+          "top1_accuracy": 0.38095238095238093
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 478.2005336476723,
+          "ppl": 43.17918423267247,
+          "matches_legacy": 109,
+          "top1_agreement_legacy": 0.8582677165354331,
+          "correct": 37,
+          "top1_accuracy": 0.29133858267716534
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 473.6503900773823,
+          "ppl": 61.47920847965208,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.8869565217391304,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 353.804486813955,
+          "ppl": 23.546298508931397,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9285714285714286,
+          "correct": 43,
+          "top1_accuracy": 0.38392857142857145
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 452.641711975215,
+          "ppl": 54.909087718919864,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9203539823008849,
+          "correct": 31,
+          "top1_accuracy": 0.2743362831858407
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6272.162882102712,
+          "ppl": 28.72273326507774,
+          "matches_legacy": 1705,
+          "top1_agreement_legacy": 0.9127408993576017,
+          "correct": 732,
+          "top1_accuracy": 0.39186295503211993
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2247.2819116500905,
+          "ppl": 44.24236521137124,
+          "matches_legacy": 538,
+          "top1_agreement_legacy": 0.9072512647554806,
+          "correct": 189,
+          "top1_accuracy": 0.31871838111298484
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4024.880970452621,
+          "ppl": 23.4945713619644,
+          "matches_legacy": 1167,
+          "top1_agreement_legacy": 0.9152941176470588,
+          "correct": 543,
+          "top1_accuracy": 0.4258823529411765
+        }
+      }
+    },
+    "gqa+neon+head+f16": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 939.0902352116536,
+          "ppl": 39.75385449200665,
+          "matches_legacy": 233,
+          "top1_agreement_legacy": 0.9137254901960784,
+          "correct": 78,
+          "top1_accuracy": 0.3058823529411765
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 812.6912823308958,
+          "ppl": 24.216267948430765,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 112,
+          "top1_accuracy": 0.4392156862745098
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 722.9671183404862,
+          "ppl": 17.033213443295377,
+          "matches_legacy": 229,
+          "top1_agreement_legacy": 0.8980392156862745,
+          "correct": 120,
+          "top1_accuracy": 0.47058823529411764
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 890.8900949095841,
+          "ppl": 32.907040989213264,
+          "matches_legacy": 231,
+          "top1_agreement_legacy": 0.9058823529411765,
+          "correct": 100,
+          "top1_accuracy": 0.39215686274509803
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 646.2775200692413,
+          "ppl": 12.609136211214254,
+          "matches_legacy": 234,
+          "top1_agreement_legacy": 0.9176470588235294,
+          "correct": 137,
+          "top1_accuracy": 0.5372549019607843
+        },
+        "zh": {
+          "n": 126,
+          "nll": 490.80603451421484,
+          "ppl": 49.17011342471025,
+          "matches_legacy": 112,
+          "top1_agreement_legacy": 0.8888888888888888,
+          "correct": 45,
+          "top1_accuracy": 0.35714285714285715
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 470.7240935267182,
+          "ppl": 40.71061728602718,
+          "matches_legacy": 114,
+          "top1_agreement_legacy": 0.8976377952755905,
+          "correct": 41,
+          "top1_accuracy": 0.3228346456692913
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 474.4183567762375,
+          "ppl": 61.89113876755505,
+          "matches_legacy": 100,
+          "top1_agreement_legacy": 0.8695652173913043,
+          "correct": 29,
+          "top1_accuracy": 0.25217391304347825
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 351.0968859270215,
+          "ppl": 22.98389203685344,
+          "matches_legacy": 96,
+          "top1_agreement_legacy": 0.8571428571428571,
+          "correct": 42,
+          "top1_accuracy": 0.375
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 449.9291716966545,
+          "ppl": 53.60670136944722,
+          "matches_legacy": 100,
+          "top1_agreement_legacy": 0.8849557522123894,
+          "correct": 33,
+          "top1_accuracy": 0.2920353982300885
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6248.890793302708,
+          "ppl": 28.367116863096697,
+          "matches_legacy": 1679,
+          "top1_agreement_legacy": 0.8988222698072805,
+          "correct": 737,
+          "top1_accuracy": 0.3945396145610278
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2236.9745424408466,
+          "ppl": 43.48000091834545,
+          "matches_legacy": 522,
+          "top1_agreement_legacy": 0.8802698145025295,
+          "correct": 190,
+          "top1_accuracy": 0.32040472175379425
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4011.916250861861,
+          "ppl": 23.25687950765586,
+          "matches_legacy": 1157,
+          "top1_agreement_legacy": 0.9074509803921569,
+          "correct": 547,
+          "top1_accuracy": 0.42901960784313725
+        }
+      }
+    },
+    "gqa+neon+head+i8": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 948.6551181313116,
+          "ppl": 41.273314352209596,
+          "matches_legacy": 206,
+          "top1_agreement_legacy": 0.807843137254902,
+          "correct": 76,
+          "top1_accuracy": 0.2980392156862745
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 815.0399727164768,
+          "ppl": 24.440343453335107,
+          "matches_legacy": 223,
+          "top1_agreement_legacy": 0.8745098039215686,
+          "correct": 112,
+          "top1_accuracy": 0.4392156862745098
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 732.6512542800047,
+          "ppl": 17.69252393229425,
+          "matches_legacy": 218,
+          "top1_agreement_legacy": 0.8549019607843137,
+          "correct": 116,
+          "top1_accuracy": 0.4549019607843137
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 894.1991643860238,
+          "ppl": 33.33684993312176,
+          "matches_legacy": 208,
+          "top1_agreement_legacy": 0.8156862745098039,
+          "correct": 101,
+          "top1_accuracy": 0.396078431372549
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 659.2839595480473,
+          "ppl": 13.268957602839299,
+          "matches_legacy": 221,
+          "top1_agreement_legacy": 0.8666666666666667,
+          "correct": 136,
+          "top1_accuracy": 0.5333333333333333
+        },
+        "zh": {
+          "n": 126,
+          "nll": 491.71197762945667,
+          "ppl": 49.52492176777575,
+          "matches_legacy": 110,
+          "top1_agreement_legacy": 0.873015873015873,
+          "correct": 46,
+          "top1_accuracy": 0.36507936507936506
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 494.680937909754,
+          "ppl": 49.1622226060205,
+          "matches_legacy": 96,
+          "top1_agreement_legacy": 0.7559055118110236,
+          "correct": 37,
+          "top1_accuracy": 0.29133858267716534
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 475.57494742050767,
+          "ppl": 62.51673778166178,
+          "matches_legacy": 99,
+          "top1_agreement_legacy": 0.8608695652173913,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 350.9958148878068,
+          "ppl": 22.963160268950542,
+          "matches_legacy": 98,
+          "top1_agreement_legacy": 0.875,
+          "correct": 42,
+          "top1_accuracy": 0.375
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 477.9808332291432,
+          "ppl": 68.71165792984648,
+          "matches_legacy": 78,
+          "top1_agreement_legacy": 0.6902654867256637,
+          "correct": 29,
+          "top1_accuracy": 0.25663716814159293
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6340.773980138532,
+          "ppl": 29.797324837195884,
+          "matches_legacy": 1557,
+          "top1_agreement_legacy": 0.8335117773019272,
+          "correct": 725,
+          "top1_accuracy": 0.3881156316916488
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2290.9445110766683,
+          "ppl": 47.62285699089362,
+          "matches_legacy": 481,
+          "top1_agreement_legacy": 0.8111298482293423,
+          "correct": 184,
+          "top1_accuracy": 0.3102866779089376
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4049.829469061864,
+          "ppl": 23.95882755166115,
+          "matches_legacy": 1076,
+          "top1_agreement_legacy": 0.8439215686274509,
+          "correct": 541,
+          "top1_accuracy": 0.4243137254901961
+        }
+      }
+    },
+    "gqa+neon+head+online": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 937.3676001580898,
+          "ppl": 39.48620510925441,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 81,
+          "top1_accuracy": 0.3176470588235294
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 813.0504188444465,
+          "ppl": 24.25039764730988,
+          "matches_legacy": 233,
+          "top1_agreement_legacy": 0.9137254901960784,
+          "correct": 111,
+          "top1_accuracy": 0.43529411764705883
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 720.4788218696485,
+          "ppl": 16.86781122625082,
+          "matches_legacy": 229,
+          "top1_agreement_legacy": 0.8980392156862745,
+          "correct": 119,
+          "top1_accuracy": 0.4666666666666667
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 890.1726656100946,
+          "ppl": 32.81458884851889,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 98,
+          "top1_accuracy": 0.3843137254901961
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 653.7862482385681,
+          "ppl": 12.985945277954768,
+          "matches_legacy": 237,
+          "top1_agreement_legacy": 0.9294117647058824,
+          "correct": 138,
+          "top1_accuracy": 0.5411764705882353
+        },
+        "zh": {
+          "n": 126,
+          "nll": 485.639762138715,
+          "ppl": 47.19480516626677,
+          "matches_legacy": 119,
+          "top1_agreement_legacy": 0.9444444444444444,
+          "correct": 49,
+          "top1_accuracy": 0.3888888888888889
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 475.9616231727996,
+          "ppl": 42.42463960968174,
+          "matches_legacy": 115,
+          "top1_agreement_legacy": 0.905511811023622,
+          "correct": 41,
+          "top1_accuracy": 0.3228346456692913
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 472.9817167855799,
+          "ppl": 61.12277178941249,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.8869565217391304,
+          "correct": 29,
+          "top1_accuracy": 0.25217391304347825
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 352.4302827613428,
+          "ppl": 23.259158145952767,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9285714285714286,
+          "correct": 43,
+          "top1_accuracy": 0.38392857142857145
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 452.2194333130028,
+          "ppl": 54.70427652005046,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9203539823008849,
+          "correct": 33,
+          "top1_accuracy": 0.2920353982300885
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6254.088572892288,
+          "ppl": 28.44615934086384,
+          "matches_legacy": 1703,
+          "top1_agreement_legacy": 0.9116702355460385,
+          "correct": 742,
+          "top1_accuracy": 0.39721627408993576
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2239.23281817144,
+          "ppl": 43.64589810678411,
+          "matches_legacy": 544,
+          "top1_agreement_legacy": 0.9173693086003373,
+          "correct": 195,
+          "top1_accuracy": 0.3288364249578415
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4014.8557547208475,
+          "ppl": 23.310559941904096,
+          "matches_legacy": 1159,
+          "top1_agreement_legacy": 0.9090196078431373,
+          "correct": 547,
+          "top1_accuracy": 0.42901960784313725
+        }
+      }
+    },
+    "gqa+neon+head+paged": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 942.5807236643741,
+          "ppl": 40.3017541283021,
+          "matches_legacy": 228,
+          "top1_agreement_legacy": 0.8941176470588236,
+          "correct": 76,
+          "top1_accuracy": 0.2980392156862745
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 817.6079699328402,
+          "ppl": 24.687715319911618,
+          "matches_legacy": 232,
+          "top1_agreement_legacy": 0.9098039215686274,
+          "correct": 110,
+          "top1_accuracy": 0.43137254901960786
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 721.5156121046166,
+          "ppl": 16.93653272709119,
+          "matches_legacy": 233,
+          "top1_agreement_legacy": 0.9137254901960784,
+          "correct": 116,
+          "top1_accuracy": 0.4549019607843137
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 891.3764230010565,
+          "ppl": 32.96986016156203,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 102,
+          "top1_accuracy": 0.4
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 651.8002417497337,
+          "ppl": 12.885200173977736,
+          "matches_legacy": 244,
+          "top1_agreement_legacy": 0.9568627450980393,
+          "correct": 139,
+          "top1_accuracy": 0.5450980392156862
+        },
+        "zh": {
+          "n": 126,
+          "nll": 488.98478913586587,
+          "ppl": 48.464504295918395,
+          "matches_legacy": 119,
+          "top1_agreement_legacy": 0.9444444444444444,
+          "correct": 48,
+          "top1_accuracy": 0.38095238095238093
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 478.2005336476723,
+          "ppl": 43.17918423267247,
+          "matches_legacy": 109,
+          "top1_agreement_legacy": 0.8582677165354331,
+          "correct": 37,
+          "top1_accuracy": 0.29133858267716534
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 473.6503900773823,
+          "ppl": 61.47920847965208,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.8869565217391304,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 353.804486813955,
+          "ppl": 23.546298508931397,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9285714285714286,
+          "correct": 43,
+          "top1_accuracy": 0.38392857142857145
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 452.641711975215,
+          "ppl": 54.909087718919864,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9203539823008849,
+          "correct": 31,
+          "top1_accuracy": 0.2743362831858407
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6272.162882102712,
+          "ppl": 28.72273326507774,
+          "matches_legacy": 1705,
+          "top1_agreement_legacy": 0.9127408993576017,
+          "correct": 732,
+          "top1_accuracy": 0.39186295503211993
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2247.2819116500905,
+          "ppl": 44.24236521137124,
+          "matches_legacy": 538,
+          "top1_agreement_legacy": 0.9072512647554806,
+          "correct": 189,
+          "top1_accuracy": 0.31871838111298484
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4024.880970452621,
+          "ppl": 23.4945713619644,
+          "matches_legacy": 1167,
+          "top1_agreement_legacy": 0.9152941176470588,
+          "correct": 543,
+          "top1_accuracy": 0.4258823529411765
+        }
+      }
+    },
+    "neon": {
+      "cases": {
+        "wiki": {
+          "n": 255,
+          "nll": 942.5807236643741,
+          "ppl": 40.3017541283021,
+          "matches_legacy": 228,
+          "top1_agreement_legacy": 0.8941176470588236,
+          "correct": 76,
+          "top1_accuracy": 0.2980392156862745
+        },
+        "wiki2": {
+          "n": 255,
+          "nll": 817.6079699328402,
+          "ppl": 24.687715319911618,
+          "matches_legacy": 232,
+          "top1_agreement_legacy": 0.9098039215686274,
+          "correct": 110,
+          "top1_accuracy": 0.43137254901960786
+        },
+        "wiki3": {
+          "n": 255,
+          "nll": 721.5156121046166,
+          "ppl": 16.93653272709119,
+          "matches_legacy": 233,
+          "top1_agreement_legacy": 0.9137254901960784,
+          "correct": 116,
+          "top1_accuracy": 0.4549019607843137
+        },
+        "wiki4": {
+          "n": 255,
+          "nll": 891.3764230010565,
+          "ppl": 32.96986016156203,
+          "matches_legacy": 230,
+          "top1_agreement_legacy": 0.9019607843137255,
+          "correct": 102,
+          "top1_accuracy": 0.4
+        },
+        "wiki5": {
+          "n": 255,
+          "nll": 651.8002417497337,
+          "ppl": 12.885200173977736,
+          "matches_legacy": 244,
+          "top1_agreement_legacy": 0.9568627450980393,
+          "correct": 139,
+          "top1_accuracy": 0.5450980392156862
+        },
+        "zh": {
+          "n": 126,
+          "nll": 488.98478913586587,
+          "ppl": 48.464504295918395,
+          "matches_legacy": 119,
+          "top1_agreement_legacy": 0.9444444444444444,
+          "correct": 48,
+          "top1_accuracy": 0.38095238095238093
+        },
+        "zh2": {
+          "n": 127,
+          "nll": 478.2005336476723,
+          "ppl": 43.17918423267247,
+          "matches_legacy": 109,
+          "top1_agreement_legacy": 0.8582677165354331,
+          "correct": 37,
+          "top1_accuracy": 0.29133858267716534
+        },
+        "zh3": {
+          "n": 115,
+          "nll": 473.6503900773823,
+          "ppl": 61.47920847965208,
+          "matches_legacy": 102,
+          "top1_agreement_legacy": 0.8869565217391304,
+          "correct": 30,
+          "top1_accuracy": 0.2608695652173913
+        },
+        "zh4": {
+          "n": 112,
+          "nll": 353.804486813955,
+          "ppl": 23.546298508931397,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9285714285714286,
+          "correct": 43,
+          "top1_accuracy": 0.38392857142857145
+        },
+        "zh5": {
+          "n": 113,
+          "nll": 452.641711975215,
+          "ppl": 54.909087718919864,
+          "matches_legacy": 104,
+          "top1_agreement_legacy": 0.9203539823008849,
+          "correct": 31,
+          "top1_accuracy": 0.2743362831858407
+        }
+      },
+      "groups": {
+        "all": {
+          "n": 1868,
+          "nll": 6272.162882102712,
+          "ppl": 28.72273326507774,
+          "matches_legacy": 1705,
+          "top1_agreement_legacy": 0.9127408993576017,
+          "correct": 732,
+          "top1_accuracy": 0.39186295503211993
+        },
+        "zh": {
+          "n": 593,
+          "nll": 2247.2819116500905,
+          "ppl": 44.24236521137124,
+          "matches_legacy": 538,
+          "top1_agreement_legacy": 0.9072512647554806,
+          "correct": 189,
+          "top1_accuracy": 0.31871838111298484
+        },
+        "wiki": {
+          "n": 1275,
+          "nll": 4024.880970452621,
+          "ppl": 23.4945713619644,
+          "matches_legacy": 1167,
+          "top1_agreement_legacy": 0.9152941176470588,
+          "correct": 543,
+          "top1_accuracy": 0.4258823529411765
+        }
+      }
+    }
+  }
+}
