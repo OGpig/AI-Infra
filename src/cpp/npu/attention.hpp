@@ -74,7 +74,51 @@ struct Matmul {
         return static_cast<const float*>(c->virt_addr);
     }
 };
-struct Pair { Matmul qk,pv; };
+struct Pair {
+    Matmul qk,pv;
+    uint64_t last_used=0;
+};
+
+// The softmax argument is nonpositive. Reduce x = k*ln(2) + r with
+// |r| <= ln(2)/2, use the degree-7 Taylor series, then apply 2^k.
+// Values below -80 contribute less than 8e-31 in a 32768-token row.
+inline float32x4_t exp_neg(float32x4_t x) {
+    x=vmaxq_f32(x,vdupq_n_f32(-80.f));
+    const auto k=vrndnq_f32(vmulq_n_f32(x,1.44269504089f));
+    auto r=vfmsq_n_f32(x,k,0.693145751953125f);
+    r=vfmsq_n_f32(r,k,1.42860676533e-6f);
+    auto p=vdupq_n_f32(1.f/5040);
+    for(float c : {1.f/720,1.f/120,1.f/24,1.f/6,0.5f,1.f,1.f})
+        p=vfmaq_f32(vdupq_n_f32(c),r,p);
+    const auto bits=vshlq_n_s32(vaddq_s32(vcvtq_s32_f32(k),vdupq_n_s32(127)),23);
+    return vmulq_f32(p,vreinterpretq_f32_s32(bits));
+}
+
+inline float row_max(const float* src,int n) {
+    int t=0;
+    auto v=vdupq_n_f32(-std::numeric_limits<float>::infinity());
+    for(;t+4<=n;t+=4) v=vmaxq_f32(v,vld1q_f32(src+t));
+    float hi=vmaxvq_f32(v);
+    for(;t<n;++t) hi=std::max(hi,src[t]);
+    return hi*0.125f;
+}
+
+inline float weights(const float* src,int n,float peak,float16_t* dst) {
+    int t=0;
+    auto acc=vdupq_n_f32(0.f);
+    for(;t+4<=n;t+=4) {
+        const auto w=exp_neg(vfmaq_n_f32(vdupq_n_f32(-peak),vld1q_f32(src+t),0.125f));
+        acc=vaddq_f32(acc,w);
+        vst1_f16(dst+t,vcvt_f16_f32(w));
+    }
+    float total=vaddvq_f32(acc);
+    for(;t<n;++t) {
+        const float w=std::exp(src[t]*0.125f-peak);
+        total+=w;
+        dst[t]=float16_t(w);
+    }
+    return total;
+}
 
 inline void half32(float16_t* dst,const float* src) {
     for(int i=0;i<32;i+=4) vst1_f16(dst+i,vcvt_f16_f32(vld1q_f32(src+i)));
@@ -100,13 +144,21 @@ class Engine {
     // Per-head working buffers, independent of layer, request and prefix. Limit
     // the number of live shapes for clients with variable prefill lengths.
     std::map<std::pair<int,int>,std::unique_ptr<Pair>> pool_[2];
+    uint64_t clock_[2]{};
     Pair& get(int head,int m,int width) {
         auto& pool=pool_[head];
         auto key=std::make_pair(m,width);
         auto it=pool.find(key);
-        if(it!=pool.end()) return *it->second;
-        if(pool.size()>=12) pool.erase(pool.begin());
+        if(it!=pool.end()) {
+            it->second->last_used=++clock_[head];
+            return *it->second;
+        }
+        if(pool.size()>=6)
+            pool.erase(std::min_element(pool.begin(),pool.end(),[](const auto& x,const auto& y) {
+                return x.second->last_used < y.second->last_used;
+            }));
         auto entry=std::make_unique<Pair>();
+        entry->last_used=++clock_[head];
         entry->qk.init(m,64,width,head);
         entry->pv.init(m,width,64,head);
         return *pool.emplace(key,std::move(entry)).first->second;
@@ -151,7 +203,7 @@ class Engine {
                 const float* src=scores+i*width;
                 std::fill(dst+n,dst+width,float16_t(0));
                 if(!n) continue;
-                const float next=std::max(peak[i],*std::max_element(src,src+n)*0.125f);
+                const float next=std::max(peak[i],row_max(src,n));
                 if(!std::isfinite(next)) throw std::runtime_error("nonfinite attention score");
                 if(offset && next>peak[i]) {
                     const float factor=std::exp(peak[i]-next);
@@ -160,13 +212,9 @@ class Engine {
                     for(int d=0;d<64;++d) y[d]*=factor;
                 }
                 peak[i]=next;
-                float den=sum[i];
-                for(int t=0;t<n;++t) {
-                    const float w=std::exp(src[t]*0.125f-next);
-                    den+=w;
-                    dst[t]=float16_t(w);
-                }
-                sum[i]=den;
+                sum[i]+=weights(src,n,next,dst);
+                if(!(sum[i]>0) || !std::isfinite(sum[i]))
+                    throw std::runtime_error("invalid attention denominator");
             }
             metrics.softmax_ms+=sw.reset();
             const float* partial=pair.pv.execute();
