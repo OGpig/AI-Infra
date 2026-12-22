@@ -44,7 +44,7 @@ static void usage(const char *argv0) {
                  "  --drop-pack-pages : 预热上传后释放量化包的只读映射页\n"
                  "  --split-cores : gate/up 和词表分块分别绑定双 NPU 核\n"
                  "  --reuse-workers : gate/up 与词表分块复用 OpenMP 线程\n"
-                 "  --attention : cpu（默认）| npu（QK 和 PV）| npu-prefill（解码用 CPU）\n"
+                 "  --attention : cpu（默认）| npu | npu-prefill（解码用 CPU）| npu-resident（原生 KV 常驻）\n"
                  "  --attention-threads N : 从 64 位置起的 CPU attention 并行度（1..8）\n"
                  "  --dump-hidden FILE : 导出各输入位置的最终 FP32 向量，不生成\n"
                  "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
@@ -171,8 +171,9 @@ int main(int argc, char **argv) {
         require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
                 "--mode must be cpu | npu-one | npu-all");
         require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
-        require(attention == "cpu" || attention == "npu" || attention == "npu-prefill",
-                "--attention must be cpu | npu | npu-prefill");
+        const bool resident = attention == "npu-resident";
+        require(attention == "cpu" || attention == "npu" || attention == "npu-prefill" || resident,
+                "--attention must be cpu | npu | npu-prefill | npu-resident");
         if (attention != "cpu") {
             require(mode == "npu-all", "NPU attention requires --mode npu-all");
             if (!kv_set) kv_mode = "gqa+neon+head+paged";
@@ -246,7 +247,7 @@ int main(int argc, char **argv) {
                        head_threads);
         model.set_topk(topk);
         model.set_scheduling(split, reuse, decode_m1);
-        model.set_npu_attention(attention != "cpu");
+        model.set_npu_attention(attention != "cpu", resident);
         model.set_affine_activations(affine_a);
         model.set_par_gate_up(par_gate_up);
         if (!skip_layers.empty()) {
@@ -308,7 +309,7 @@ int main(int argc, char **argv) {
         }
 
         auto run_request = [&](size_t request) {
-            model.set_npu_attention(attention != "cpu");
+            model.set_npu_attention(attention != "cpu", resident);
             model.reset_attention_metrics();
             const double warm_attn = stats.cpu_attn_ms;
             const double warm_rope = stats.cpu_rope_ms;
@@ -335,6 +336,7 @@ int main(int argc, char **argv) {
                     std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", done, ids.size());
             }
             stats.prefill_ms = phase.elapsed_ms();
+            const auto pre = model.attention_metrics();
             if (attention == "npu-prefill") model.set_npu_attention(false);
             if (!hidden_path.empty()) {
                 std::ofstream file(plan ? hidden_path + "." + std::to_string(request) : hidden_path,
@@ -375,6 +377,18 @@ int main(int argc, char **argv) {
                 model.step_batch(pos++, 1, emb, hidden, attention_threads);
             }
             stats.decode_ms = phase.elapsed_ms();
+            if (attention != "cpu") {
+                const auto end = model.attention_metrics();
+                std::fprintf(stderr,
+                    "NATIVE_KV pre_rows=%llu dec_rows=%llu pre_moved=%llu dec_moved=%llu "
+                    "dec_sync=%llu active_bytes=%zu allocated_bytes=%zu dec_pack_ms=%.6f\n",
+                    (unsigned long long)pre.packed_rows,
+                    (unsigned long long)(end.packed_rows-pre.packed_rows),
+                    (unsigned long long)pre.migrated_bytes,
+                    (unsigned long long)(end.migrated_bytes-pre.migrated_bytes),
+                    (unsigned long long)(end.synced_bytes-pre.synced_bytes),
+                    model.resident_bytes(), model.native_allocated_bytes(), end.pack_ms-pre.pack_ms);
+            }
             std::fprintf(stderr, "KV_STATS %zu %.6f %.6f %.6f %.6f\n", model.kv_bytes(),
                          d_attn0 - warm_attn, stats.cpu_attn_ms - d_attn0,
                          d_rope0 - warm_rope, stats.cpu_rope_ms - d_rope0);
@@ -399,7 +413,7 @@ int main(int argc, char **argv) {
                     "    其余(embedding/拆分/bias 等)  : %7.1f ms (%5.1f%%)\n",
                     tot, int(generated.size()), tot / generated.size(),
                     rn, pc(rn), xfer, pc(xfer), cpu_ops, pc(cpu_ops),
-                    attention == "npu" ? "NPU+CPU" : "CPU", at, pc(at), gr, pc(gr),
+                    attention == "npu" || resident ? "NPU+CPU" : "CPU", at, pc(at), gr, pc(gr),
                     std::max(0.0, tot - rn - xfer - cpu_ops - at - gr),
                     pc(std::max(0.0, tot - rn - xfer - cpu_ops - at - gr)));
                 if (rn > tot * 0.95)

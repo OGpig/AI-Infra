@@ -6,10 +6,12 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <exception>
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -17,9 +19,13 @@
 namespace attn_npu {
 struct Metrics {
     uint64_t qk=0,pv=0;
+    uint64_t packed_rows=0,migrated_bytes=0,synced_bytes=0;
     double pack_ms=0,run_ms=0,softmax_ms=0;
     void add(const Metrics& b) {
         qk+=b.qk; pv+=b.pv;
+        packed_rows+=b.packed_rows;
+        migrated_bytes+=b.migrated_bytes;
+        synced_bytes+=b.synced_bytes;
         pack_ms+=b.pack_ms; run_ms+=b.run_ms; softmax_ms+=b.softmax_ms;
     }
 };
@@ -29,12 +35,53 @@ inline void checked(int rc,const char* what) {
     if (rc) throw std::runtime_error(std::string("attention ")+what+" failed: "+std::to_string(rc));
 }
 
+// These buffers outlive individual M/W matmul contexts, including LRU eviction.
+struct Native {
+    rknn_tensor_mem* mem;
+    explicit Native(size_t bytes)
+        :mem(rknn_create_mem2(0,bytes,RKNN_MEM_FLAG_ALLOC_NO_CONTEXT)) {
+        if (!mem) throw std::runtime_error("resident KV allocation failed");
+        std::memset(mem->virt_addr,0,bytes);
+    }
+    Native(const Native&)=delete;
+    Native& operator=(const Native&)=delete;
+    ~Native() { rknn_destroy_mem(0,mem); }
+    float16_t* data() const { return static_cast<float16_t*>(mem->virt_addr); }
+};
+struct Tile {
+    std::shared_ptr<Native> k,v;
+    int width=0;
+    // Width changes move packed bytes without decoding the source KV again.
+    // K has a width-independent stride. V has four width-dependent groups.
+    void resize(int w,int keep,Metrics& stats) {
+        if (width==w) return;
+        auto keys=std::make_shared<Native>(w*128);
+        auto values=std::make_shared<Native>(w*128);
+        if (keep) {
+            int copy=std::min(w,width);
+            std::memcpy(keys->data(),k->data(),copy*128);
+            for (int g=0;g<4;++g)
+                std::memcpy(values->data()+g*w*16,v->data()+g*width*16,copy*32);
+            stats.migrated_bytes+=copy*256;
+        }
+        k=std::move(keys);
+        v=std::move(values);
+        width=w;
+    }
+};
+struct History {
+    int valid=0;
+    std::vector<Tile> tiles[2];
+};
+
 // Each instance belongs to one core and one static shape, A/C row-major.
 // RK3576 FP16 native B = [N/16,K/32,16,32]. Avoid runtime layout conversion.
 struct Matmul {
     rknn_matmul_ctx ctx{};
     rknn_tensor_mem *a=nullptr,*b=nullptr,*c=nullptr;
     bool ready=false;
+    rknn_matmul_tensor_attr attr_b{};
+    std::shared_ptr<Native> bound;
     Matmul()=default;
     Matmul(const Matmul&)=delete;
     Matmul& operator=(const Matmul&)=delete;
@@ -43,7 +90,7 @@ struct Matmul {
         for (auto* mem:{a,b,c}) if (mem) rknn_destroy_mem(ctx,mem);
         rknn_matmul_destroy(ctx);
     }
-    void init(int m,int k,int n,int head) {
+    void init(int m,int k,int n,int head,bool resident) {
         rknn_matmul_info info{};
         info.M=m; info.K=k; info.N=n;
         info.type=RKNN_FLOAT16_MM_FLOAT16_TO_FLOAT32;
@@ -57,18 +104,24 @@ struct Matmul {
             throw std::runtime_error("unexpected RK3576 FP16 matmul layout");
         checked(rknn_matmul_set_core_mask(ctx,head?RKNN_NPU_CORE_1:RKNN_NPU_CORE_0),"core mask");
         a=rknn_create_mem(ctx,io.A.size);
-        b=rknn_create_mem(ctx,io.B.size);
+        attr_b=io.B;
+        if(!resident) b=rknn_create_mem(ctx,io.B.size);
         c=rknn_create_mem(ctx,io.C.size);
-        if (!a || !b || !c) throw std::runtime_error("attention buffers unavailable");
+        if (!a || (!resident && !b) || !c) throw std::runtime_error("attention buffers unavailable");
         checked(rknn_matmul_set_io_mem(ctx,a,&io.A),"bind A");
-        checked(rknn_matmul_set_io_mem(ctx,b,&io.B),"bind B");
+        if(b) checked(rknn_matmul_set_io_mem(ctx,b,&io.B),"bind B");
         checked(rknn_matmul_set_io_mem(ctx,c,&io.C),"bind C");
     }
     float16_t* A() { return static_cast<float16_t*>(a->virt_addr); }
     float16_t* B() { return static_cast<float16_t*>(b->virt_addr); }
-    const float* execute() {
+    void bind(const std::shared_ptr<Native>& buffer) {
+        if (buffer==bound) return;
+        checked(rknn_matmul_set_io_mem(ctx,buffer->mem,&attr_b),"bind resident KV");
+        bound=buffer;
+    }
+    const float* execute(bool dirty) {
         checked(rknn_mem_sync(ctx,a,RKNN_MEMORY_SYNC_TO_DEVICE),"sync A");
-        checked(rknn_mem_sync(ctx,b,RKNN_MEMORY_SYNC_TO_DEVICE),"sync B");
+        if(dirty) checked(rknn_mem_sync(ctx,b?b:bound->mem,RKNN_MEMORY_SYNC_TO_DEVICE),"sync B");
         checked(rknn_matmul_run(ctx),"matmul");
         checked(rknn_mem_sync(ctx,c,RKNN_MEMORY_SYNC_FROM_DEVICE),"sync C");
         return static_cast<const float*>(c->virt_addr);
@@ -136,11 +189,39 @@ inline void pack_v(float16_t* dst,const float* const* rows,int width,int t) {
         }
     }
 }
+
+inline void append_rows(Tile& tile,const kv::Cache& cache,int layer,int head,int offset,
+                        int begin,int end) {
+    float scratch[4][64];
+    for(int t=begin;t<end;) {
+        // A single new row must never overwrite its three neighbours.
+        int count=(t%4==0 && t+4<=end)?4:1;
+        const float* values[4];
+        for(int j=0;j<count;++j) {
+            int s=t+j;
+            const auto* key=cache.read(layer,offset+s,head,false,scratch[j]);
+            auto* b=tile.k->data()+(s/16)*1024+(s%16)*32;
+            half32(b,key);
+            half32(b+512,key+32);
+            values[j]=cache.read(layer,offset+s,head,true,scratch[j]);
+        }
+        if(count==4) pack_v(tile.v->data(),values,tile.width,t);
+        else {
+            auto* base=tile.v->data()+(t/32)*512+t%32;
+            for(int d=0;d<64;++d)
+                base[(d/16)*tile.width*16+(d%16)*32]=float16_t(values[0][d]);
+        }
+        t+=count;
+    }
+}
 #endif
 
 class Engine {
     Metrics totals_;
+    bool resident_;
 #if defined(__aarch64__)
+    using Ticket=std::weak_ptr<kv::Cache::Changes>;
+    std::map<Ticket,std::vector<History>,std::owner_less<Ticket>> requests_;
     // Per-head working buffers, independent of layer, request and prefix. Limit
     // the number of live shapes for clients with variable prefill lengths.
     std::map<std::pair<int,int>,std::unique_ptr<Pair>> pool_[2];
@@ -159,12 +240,12 @@ class Engine {
             }));
         auto entry=std::make_unique<Pair>();
         entry->last_used=++clock_[head];
-        entry->qk.init(m,64,width,head);
-        entry->pv.init(m,width,64,head);
+        entry->qk.init(m,64,width,head,resident_);
+        entry->pv.init(m,width,64,head,resident_);
         return *pool.emplace(key,std::move(entry)).first->second;
     }
     void attend(const kv::Cache& cache,int layer,int pos,int m,const float* q,float* out,
-                int head,Metrics& metrics) {
+                int head,Metrics& metrics,History* history) {
         const int rows=m*7, length=pos+m;
         std::vector<float> peak(rows,-std::numeric_limits<float>::infinity()),sum(rows,0);
         for(int r=0;r<m;++r) std::fill_n(out+r*896+head*448,448,0.f);
@@ -180,6 +261,17 @@ class Engine {
                 half32(pair.qk.A()+i*64,src);
                 half32(pair.qk.A()+i*64+32,src+32);
             }
+            bool dirty=true;
+            if(history) {
+                auto& tile=history->tiles[head][offset/4096];
+                const int keep=std::clamp(history->valid-offset,0,used);
+                dirty=tile.width!=width || keep<used;
+                tile.resize(width,keep,metrics);
+                append_rows(tile,cache,layer,head,offset,keep,used);
+                pair.qk.bind(tile.k);
+                pair.pv.bind(tile.v);
+                metrics.packed_rows+=used-keep;
+            } else {
             float zero[64]{},tmp[4][64];
             for(int t=0;t<width;t+=4) {
                 const float* v[4];
@@ -193,8 +285,11 @@ class Engine {
                 }
                 pack_v(pair.pv.B(),v,width,t);
             }
+            metrics.packed_rows+=used;
+            }
+            if(dirty) metrics.synced_bytes+=width*256;
             metrics.pack_ms+=sw.reset();
-            const float* scores=pair.qk.execute();
+            const float* scores=pair.qk.execute(dirty);
             ++metrics.qk;
             metrics.run_ms+=sw.reset();
             for(int i=0;i<rows;++i) {
@@ -217,7 +312,7 @@ class Engine {
                     throw std::runtime_error("invalid attention denominator");
             }
             metrics.softmax_ms+=sw.reset();
-            const float* partial=pair.pv.execute();
+            const float* partial=pair.pv.execute(dirty);
             ++metrics.pv;
             metrics.run_ms+=sw.reset();
             for(int i=0;i<rows;++i) {
@@ -230,21 +325,70 @@ class Engine {
     }
 #endif
 public:
+    explicit Engine(bool resident=false):resident_(resident) {}
+    bool resident() const { return resident_; }
+    // Include the last buffers still held by cached matmul contexts, even
+    // after a width promotion or request reset. Count each allocation once.
+    size_t allocated_bytes() const {
+        size_t bytes=0;
+#if defined(__aarch64__)
+        std::set<const Native*> seen;
+        auto count=[&](const std::shared_ptr<Native>& n) {
+            if(n && seen.insert(n.get()).second) bytes+=n->mem->size;
+        };
+        for(const auto& entry:requests_) for(const auto& layer:entry.second)
+            for(const auto& head:layer.tiles) for(const auto& tile:head) {
+                count(tile.k);
+                count(tile.v);
+            }
+        for(const auto& pool:pool_) for(const auto& entry:pool) {
+            count(entry.second->qk.bound);
+            count(entry.second->pv.bound);
+        }
+#endif
+        return bytes;
+    }
+    size_t resident_bytes() const {
+        size_t bytes=0;
+#if defined(__aarch64__)
+        for (const auto& entry:requests_) for (const auto& layer:entry.second)
+            for (const auto& head:layer.tiles) for (const auto& tile:head)
+                bytes+=tile.width*256;
+#endif
+        return bytes;
+    }
     Metrics metrics() const { return totals_; }
     void reset_metrics() { totals_=Metrics{}; }
     void run(const kv::Cache& cache,int layer,int pos,int m,const float* q,float* out) {
 #if defined(__aarch64__)
         if(m<1 || m>64 || pos<0) throw std::invalid_argument("invalid attention shape");
+        History* history=nullptr;
+        if(resident_) {
+            auto changes=cache.observe(this);
+            for(auto it=requests_.begin();it!=requests_.end();)
+                if(it->first.expired()) it=requests_.erase(it);
+                else ++it;
+            auto& table=requests_[Ticket(changes)];
+            if(table.empty()) table.resize(changes->first.size());
+            history=&table.at(layer);
+            auto& first=changes->first[layer];
+            history->valid=std::min(history->valid,first.exchange(std::numeric_limits<int>::max()));
+            for(auto& tiles:history->tiles) tiles.resize((pos+m+4095)/4096);
+        }
         std::exception_ptr errors[2];
         Metrics local[2];
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(2) schedule(static)
 #endif
         for(int h=0;h<2;++h) {
-            try { attend(cache,layer,pos,m,q,out,h,local[h]); }
+            try { attend(cache,layer,pos,m,q,out,h,local[h],history); }
             catch(...) { errors[h]=std::current_exception(); }
         }
-        for(auto& err:errors) if(err) std::rethrow_exception(err);
+        for(auto& err:errors) if(err) {
+            if(history) history->valid=0;
+            std::rethrow_exception(err);
+        }
+        if(history) history->valid=pos+m;
         for(auto& x:local) totals_.add(x);
 #else
         throw std::runtime_error("NPU attention requires RK3576 AArch64");

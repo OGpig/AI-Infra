@@ -37,9 +37,16 @@ def run(mode, ids, steps, rep):
         fields = dict(field.split("=", 1) for field in lines[0].split())
         row.update({k: int(fields[k]) for k in ("qk", "pv")})
         row.update({k: float(fields[k]) for k in ("pack_ms", "run_ms", "softmax_ms")})
-        count = expected_calls(len(ids), len(row["tokens"]) if mode == "npu" else 1)
+        count = expected_calls(len(ids), 1 if mode == "npu-prefill" else len(row["tokens"]))
         if row["qk"] != count or row["pv"] != count:
             raise ValueError(f"expected {count} QK and PV calls, got {lines[0]}")
+        native = re.search(r"^NATIVE_KV (.+)$", err, re.M)
+        if native:
+            for key, value in (field.split("=") for field in native[1].split()):
+                row[key] = float(value) if key.endswith("_ms") else int(value)
+        if mode == "npu-resident":
+            if row["pre_rows"] != 48 * len(ids) or row["dec_rows"] != 48 * (len(row["tokens"])-1):
+                raise ValueError("unexpected repacking during append")
     return row
 
 
@@ -49,7 +56,7 @@ def main():
     parser.add_argument("--lengths", type=int, nargs="+", default=[103, 999])
     parser.add_argument("--rounds", "--reps", type=int, default=3)
     parser.add_argument("--steps", type=int, default=12)
-    parser.add_argument("--modes", nargs="+", choices=["cpu", "npu", "npu-prefill"],
+    parser.add_argument("--modes", nargs="+", choices=["cpu", "npu", "npu-prefill", "npu-resident"],
                         default=["cpu", "npu"])
     args = parser.parse_args()
     x = json.loads(CASES.read_bytes())["long"]

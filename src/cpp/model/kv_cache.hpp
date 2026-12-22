@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -84,6 +85,28 @@ public:
 
     Cache(const Cache&) = delete;
     Cache& operator=(const Cache&) = delete;
+
+    // Optional mirror of a request. Track the earliest changed row, including
+    // edits made while the consumer was inactive. Writers can run in parallel.
+    struct Changes {
+        const void* consumer;
+        std::vector<std::atomic<int>> first;
+        Changes(const void* who, int layers) : consumer(who), first(layers) {
+            for (auto& i : first) i.store(0);
+        }
+        void mark(int layer, int pos) {
+            auto& i=first[layer];
+            int old=i.load(std::memory_order_relaxed);
+            while (pos<old && !i.compare_exchange_weak(old,pos,std::memory_order_relaxed)) {}
+        }
+    };
+
+    // Scheduler thread only, after the KV write barrier. A different consumer
+    // gets a fresh identity, so no two engines can consume each other's edits.
+    std::shared_ptr<Changes> observe(const void* who) const {
+        if (!changes_ || changes_->consumer!=who) changes_=std::make_shared<Changes>(who,layers_);
+        return changes_;
+    }
 
     // The scheduler checks token identity/model identity and waits for ALL layers
     // to finish before publishing. Only whole, immutable pages can be reused.
@@ -173,6 +196,7 @@ public:
             store(page, index(l, pos, h, false), k + h * dim);
             store(page, index(l, pos, h, true), v + h * dim);
         }
+        if (changes_) changes_->mark(l,pos);
     }
 
     // Caller provides 64 floats of private scratch for each live decoded vector.
@@ -215,6 +239,7 @@ private:
     int frozen_ = 0;
     std::shared_ptr<PoolState> pool_;
     std::vector<std::shared_ptr<Page>> pages_;
+    mutable std::shared_ptr<Changes> changes_;
 
     int prefix_pages(const Cache& source, int length) const {
         if (!paged_ || !source.paged_ || this == &source || !pages_.empty() ||

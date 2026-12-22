@@ -100,14 +100,17 @@ class QwenCPU {
     Stats *stats_ = nullptr;
 
 public:
-    void set_npu_attention(bool on) {
+    void set_npu_attention(bool on, bool resident=false) {
         if (on) {
             require(bool(cache_), "NPU attention needs a non-legacy KV cache");
-            if (!attention_) attention_ = std::make_unique<attn_npu::Engine>();
+            if (!attention_ || attention_->resident()!=resident)
+                attention_ = std::make_unique<attn_npu::Engine>(resident);
         }
         use_npu_attention_ = on;
     }
     void reset_attention_metrics() { if (attention_) attention_->reset_metrics(); }
+    size_t resident_bytes() const { return attention_ ? attention_->resident_bytes() : 0; }
+    size_t native_allocated_bytes() const { return attention_ ? attention_->allocated_bytes() : 0; }
     attn_npu::Metrics attention_metrics() const {
         return attention_ ? attention_->metrics() : attn_npu::Metrics{};
     }
