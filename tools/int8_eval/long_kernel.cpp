@@ -66,7 +66,7 @@ struct Lab {
             for(int d=0;d<448;++d) tasks[j].query[d]=((d*47+11*j)%101-50)*.012f;
         for(auto& w:work) w.scratch.resize(limit*7);
     }
-    void measure(int n, int threads, int group, int hot, int pressure, int rep) {
+    void measure(int n, int threads, int group, int hot, int pressure, int rep, bool separate=false) {
         const int loops=std::max(1,(group==7 ? 16384 : group==1 ? 32768 : 65536)/n);
         const View view{cache,hot?15:limit-1};
         Clock::time_point begin,end;
@@ -81,7 +81,12 @@ struct Lab {
                 for(int j=tid;j<2*layers;j+=threads) {
                     auto& task=tasks[j];
                     if(!group) scan(view,j/2,n,j%2,task.out);
-                    else if(group==1)
+                    else if(separate) {
+                        // Same seven Q heads, but visit K and V once per Q.
+                        for(int i=0;i<7;++i)
+                            kv::attention_detail::run<1,true,false>(view,j/2,n-1,j%2,
+                                task.query+64*i,task.out+64*i,work[tid].scratch.data());
+                    } else if(group==1)
                         kv::attention_detail::run<1,true,false>(view,j/2,n-1,j%2,task.query,task.out,work[tid].scratch.data());
                     else kv::attention_detail::run<7,true,false>(view,j/2,n-1,j%2,task.query,task.out,work[tid].scratch.data());
                 }
@@ -114,6 +119,7 @@ struct Lab {
         }
         std::cout<<"{\"length\":"<<n<<",\"threads\":"<<threads<<",\"group\":"<<group
                  <<",\"hot\":"<<hot<<",\"mode\":"<<pressure<<",\"rep\":"<<rep
+                 <<",\"passes\":"<<(separate?7:1)
                  <<",\"loops\":"<<loops<<",\"ns\":"<<ns<<",\"kv_bytes\":"<<uint64_t(layers)*1024*n*loops
                  <<",\"load_bytes\":"<<load_b-load_a<<",\"checksum\":\""<<sum<<"\""
                  <<",\"cpu_khz\":"<<metric("/sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq")
@@ -132,6 +138,19 @@ int main(int argc,char** argv) {
     omp_set_dynamic(0);
     const std::string suite=argc>1?argv[1]:"probe";
     Lab lab;
+    if (suite=="reuse") {
+        for(int rep=0;rep<5;++rep) for(int k=0;k<3;++k) {
+            const int mode=(k+rep)%3;
+            lab.load.set(mode);
+            for(int n : {128,512,2048,8192,32768})
+                for(int j=0;j<4;++j) {
+                    int order=(rep+j)%4;
+                    lab.measure(n,2,7,order/2,mode,rep,order%2);
+                }
+            std::fprintf(stderr,"reuse rep=%d mode=%d\n",rep,mode);
+        }
+        return 0;
+    }
     if (suite=="probe") {
         for(int h : {0,1}) lab.measure(1024,2,7,h,0,0);
         return 0;

@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="680" viewBox="0 0 980 680">
+<rect width="980" height="680" fill="#fff"/>
+<g font-family="Arial,Microsoft YaHei,Noto Sans CJK SC,sans-serif">
+<text x="26" y="38" font-size="25" fill="#122c45" font-weight="700" text-anchor="start">长上下文下，每生成一个 token 要等多久？</text>
+<text x="26" y="68" font-size="16" fill="#48637b" font-weight="400" text-anchor="start">RK3576   /   Qwen2.5-0.5B   /   单请求 W8A8，FP32 分页 KV，双线程注意力，无后台读压测</text>
+<rect x="27" y="92" width="15" height="15" fill="#087769"/>
+<text x="50" y="105" font-size="15" fill="#122c45" font-weight="400" text-anchor="start">注意力计算与读取</text>
+<rect x="218" y="92" width="15" height="15" fill="#aaccdf"/>
+<text x="241" y="105" font-size="15" fill="#122c45" font-weight="400" text-anchor="start">其余时间</text>
+<text x="690" y="105" font-size="15" fill="#48637b" font-weight="400" text-anchor="end">注意力 ms</text>
+<text x="817" y="105" font-size="15" fill="#48637b" font-weight="400" text-anchor="end">总计 ms</text>
+<text x="941" y="105" font-size="15" fill="#48637b" font-weight="400" text-anchor="end">占比</text>
+<text x="92" y="140" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">128</text>
+<rect x="113" y="124" width="8.23397090461073" height="20" fill="#087769"/>
+<rect x="121.23397090461073" y="124" width="136.499782879429" height="20" fill="#aaccdf"/>
+<text x="690" y="140" font-size="17" fill="#087769" font-weight="600" text-anchor="end">3.33</text>
+<text x="817" y="140" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">58.45</text>
+<text x="941" y="140" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">5.7%</text>
+<text x="92" y="174" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">256</text>
+<rect x="113" y="158" width="12.885115620281722" height="20" fill="#087769"/>
+<rect x="125.88511562028172" y="158" width="136.2477667893202" height="20" fill="#aaccdf"/>
+<text x="690" y="174" font-size="17" fill="#087769" font-weight="600" text-anchor="end">5.20</text>
+<text x="817" y="174" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">60.23</text>
+<text x="941" y="174" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">8.6%</text>
+<text x="92" y="208" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">512</text>
+<rect x="113" y="192" width="22.355873055971205" height="20" fill="#087769"/>
+<rect x="135.35587305597122" y="192" width="137.84395618689217" height="20" fill="#aaccdf"/>
+<text x="690" y="208" font-size="17" fill="#087769" font-weight="600" text-anchor="end">9.03</text>
+<text x="817" y="208" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">64.69</text>
+<text x="941" y="208" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">14.0%</text>
+<text x="92" y="242" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">1,024</text>
+<rect x="113" y="226" width="40.48660996551529" height="20" fill="#087769"/>
+<rect x="153.4866099655153" y="226" width="141.13344291716402" height="20" fill="#aaccdf"/>
+<text x="690" y="242" font-size="17" fill="#087769" font-weight="600" text-anchor="end">16.35</text>
+<text x="817" y="242" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">73.35</text>
+<text x="941" y="242" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">22.3%</text>
+<text x="92" y="276" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">2,048</text>
+<rect x="113" y="260" width="80.12371369233423" height="20" fill="#087769"/>
+<rect x="193.12371369233423" y="260" width="140.28596718914707" height="20" fill="#aaccdf"/>
+<text x="690" y="276" font-size="17" fill="#087769" font-weight="600" text-anchor="end">32.36</text>
+<text x="817" y="276" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">89.01</text>
+<text x="941" y="276" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">36.4%</text>
+<text x="92" y="310" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">4,096</text>
+<rect x="113" y="294" width="155.31185764745882" height="20" fill="#087769"/>
+<rect x="268.31185764745885" y="294" width="139.3363245829314" height="20" fill="#aaccdf"/>
+<text x="690" y="310" font-size="17" fill="#087769" font-weight="600" text-anchor="end">62.72</text>
+<text x="817" y="310" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">118.99</text>
+<text x="941" y="310" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">52.7%</text>
+<text x="92" y="344" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">6,144</text>
+<rect x="113" y="328" width="235.25413035318996" height="20" fill="#087769"/>
+<rect x="348.25413035318996" y="328" width="138.97599312923722" height="20" fill="#aaccdf"/>
+<text x="690" y="344" font-size="17" fill="#087769" font-weight="600" text-anchor="end">95.00</text>
+<text x="817" y="344" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">151.13</text>
+<text x="941" y="344" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">62.9%</text>
+<text x="92" y="378" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">8,192</text>
+<rect x="113" y="362" width="316.6932039111996" height="20" fill="#087769"/>
+<rect x="429.6932039111996" y="362" width="145.30679608880038" height="20" fill="#aaccdf"/>
+<text x="690" y="378" font-size="17" fill="#087769" font-weight="600" text-anchor="end">127.89</text>
+<text x="817" y="378" font-size="17" fill="#122c45" font-weight="600" text-anchor="end">186.57</text>
+<text x="941" y="378" font-size="17" fill="#122c45" font-weight="400" text-anchor="end">68.5%</text>
+<rect x="26" y="404" width="926" height="1" fill="#aaccdf"/>
+<text x="26" y="439" font-size="22" fill="#122c45" font-weight="700" text-anchor="start">同样的七个查询头，重复读取 KV 的代价有多大？</text>
+<text x="26" y="467" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">独立内核实验   /   32,768 个历史位置，双线程。前两栏为耗时倍数，最后一栏为无干扰时的耗时。</text>
+<text x="26" y="501" font-size="16" fill="#122c45" font-weight="600" text-anchor="start">全量读 / 循环读热页</text>
+<text x="26" y="541" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">分读七次</text>
+<rect x="106" y="528" width="135.0" height="16" fill="#b15324"/>
+<text x="311" y="541" font-size="16" fill="#122c45" font-weight="600" text-anchor="end">2.41×</text>
+<text x="26" y="586" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">共享一次</text>
+<rect x="106" y="573" width="66.20875815845062" height="16" fill="#087769"/>
+<text x="311" y="586" font-size="16" fill="#122c45" font-weight="600" text-anchor="end">1.18×</text>
+<rect x="162.03628268819932" y="518" width="1" height="85" fill="#608097"/>
+<text x="346" y="501" font-size="16" fill="#122c45" font-weight="600" text-anchor="start">流式干扰 / 热缓存干扰</text>
+<text x="346" y="541" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">分读七次</text>
+<rect x="426" y="528" width="135.0" height="16" fill="#b15324"/>
+<text x="631" y="541" font-size="16" fill="#122c45" font-weight="600" text-anchor="end">1.17×</text>
+<text x="346" y="586" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">共享一次</text>
+<rect x="426" y="573" width="119.20205777995997" height="16" fill="#087769"/>
+<text x="631" y="586" font-size="16" fill="#122c45" font-weight="600" text-anchor="end">1.04×</text>
+<rect x="541.1032404811097" y="518" width="1" height="85" fill="#608097"/>
+<text x="666" y="501" font-size="16" fill="#122c45" font-weight="600" text-anchor="start">全量读耗时（ms）</text>
+<text x="666" y="541" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">分读七次</text>
+<rect x="746" y="528" width="135.0" height="16" fill="#b15324"/>
+<text x="951" y="541" font-size="16" fill="#122c45" font-weight="600" text-anchor="end">216.77</text>
+<text x="666" y="586" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">共享一次</text>
+<rect x="746" y="573" width="47.98025675193381" height="16" fill="#087769"/>
+<text x="951" y="586" font-size="16" fill="#122c45" font-weight="600" text-anchor="end">77.04</text>
+<text x="26" y="648" font-size="15" fill="#48637b" font-weight="400" text-anchor="start">上图为全模型三轮中位数。下图为四层注意力内核五轮中位数，计算相同七个查询头。灰线为 1.00×。</text>
+</g></svg>

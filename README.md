@@ -11,6 +11,8 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**[长上下文与访存瓶颈](docs/long-context-memory.md)** 从 8K 完整模型到 32K 注意力内核，结合 A72 硬件事件、相同计算的冷热页对照和频率实验，分析 GQA 如何缓解重复读取。附[实测图](results/long-context/memory.svg)。
+
 **[RK3576 连续合批与调度实验](docs/serving-lab.md)** 对照 M1/M2/M4 解码、错峰请求、预填充分块、固定页池、写时复制和淘汰策略，附[错峰输出时间线](results/serving-lab/timeline.svg)。
 
 **[多请求分页 KV 与前缀共享实验](docs/paged-lab.md)** 在 RK3576 上对照四个请求的内存、首次响应、流式输出间隔和总吞吐，附[实测时间线](results/paged-lab/timeline.svg)。
