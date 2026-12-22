@@ -1,0 +1,2 @@
+length,mode,runs,output_count,distinct_outputs,init_ms,ttft_ms,start_first_ms,tpot_ms,tok_s,max_gap_ms,ready_last_ms,start_last_ms,peak_mib,min_avail_mib,pre_cpu,pre_rss_mib,pre_npu0,pre_npu1,dec_cpu,dec_rss_mib,dec_npu0,dec_npu1,dec_attn_ms,active_kv_mib,dec_moved_mib,ttft_ms_min,ttft_ms_max,tpot_ms_min,tpot_ms_max,start_first_ms_min,start_first_ms_max
+103,rk8,3,24,1,4573.9146,1038.276,5595.469,69.0338,14.4857,83.6532,2617.4007,7176.7928,1141.75,369.4961,0.8555,930.0156,2.6667,0,2.1208,932.418,33.4,0,,,,1015.1011,1095.8348,68.6576,71.5117,5589.0157,5689.4272

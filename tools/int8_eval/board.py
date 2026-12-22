@@ -48,6 +48,28 @@ def trial(name, case, ids, steps, hidden, native=False):
             cmd = ["taskset","-c","4-7"] + cmd
         if hidden: cmd.extend(["--dump-hidden",str(dest)])
     if hidden and dest.exists(): raise FileExistsError(dest)
+    launch, samples, out, rc = sample_process(cmd, env)
+    if rc:
+        raise RuntimeError(f"{name} {case} rc={rc}: {out[-1600:]}")
+    if name in MIXED:
+        assert "BACKBONE mixed v3" in out and "topk -> 256" in out, out[:1200]
+    if name in AFFINE:
+        expected = "BACKBONE W=%s A=%s" % tuple("affine" if v else "sym" for v in AFFINE[name])
+        assert expected in out and "topk -> 256" in out, out[:1200]
+    marks=[[tag,int(ns),float(cpu),int(rss)] for tag,ns,cpu,rss in
+           re.findall(r"EVAL (\S+) (\d+) ([\d.]+) (\d+)",out)]
+    tokens=[int(m[0][6:]) for m in marks if m[0].startswith("token_")]
+    if hidden:
+        assert dest.stat().st_size==896*4*len(ids)
+    else:
+        assert len(tokens)>=2 and marks[1][0]=="ready", out[-1200:]
+    return dict(name=name,case=case,n=len(ids),ids=tokens,argv=cmd,marks=marks,launch=launch,native=native,
+                samples=samples if not hidden else [],sha256=hashlib.sha256(dest.read_bytes()).hexdigest() if hidden else None,
+                log=[l for l in out.splitlines() if l and not l.startswith(("EVAL","[qwen_cpu] step","[qwen_cpu] prefill "))])
+
+
+def sample_process(cmd, env):
+    """Collect monotonic launch time, RSS/available KiB, two NPU loads and merged logs."""
     samples=[]
     with tempfile.TemporaryFile() as log:
         launch=time.monotonic_ns()
@@ -65,23 +87,7 @@ def trial(name, case, ids, steps, hidden, native=False):
                 time.sleep(.025)
         log.seek(0)
         out=log.read().decode("utf-8","replace").replace("\r","\n")
-    if p.returncode:
-        raise RuntimeError(f"{name} {case} rc={p.returncode}: {out[-1600:]}")
-    if name in MIXED:
-        assert "BACKBONE mixed v3" in out and "topk -> 256" in out, out[:1200]
-    if name in AFFINE:
-        expected = "BACKBONE W=%s A=%s" % tuple("affine" if v else "sym" for v in AFFINE[name])
-        assert expected in out and "topk -> 256" in out, out[:1200]
-    marks=[[tag,int(ns),float(cpu),int(rss)] for tag,ns,cpu,rss in
-           re.findall(r"EVAL (\S+) (\d+) ([\d.]+) (\d+)",out)]
-    tokens=[int(m[0][6:]) for m in marks if m[0].startswith("token_")]
-    if hidden:
-        assert dest.stat().st_size==896*4*len(ids)
-    else:
-        assert len(tokens)>=2 and marks[1][0]=="ready", out[-1200:]
-    return dict(name=name,case=case,n=len(ids),ids=tokens,argv=cmd,marks=marks,launch=launch,native=native,
-                samples=samples if not hidden else [],sha256=hashlib.sha256(dest.read_bytes()).hexdigest() if hidden else None,
-                log=[l for l in out.splitlines() if l and not l.startswith(("EVAL","[qwen_cpu] step","[qwen_cpu] prefill "))])
+    return launch, samples, out, p.returncode
 
 
 DUAL = ["--drop-pack-pages","--reuse-workers","--split-cores"]

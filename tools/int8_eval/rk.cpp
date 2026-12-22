@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <rkllm.h>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -13,7 +14,7 @@
 #include <vector>
 
 namespace {
-constexpr int width = 896, vocab = 151936, context = 512;
+constexpr int width = 896, vocab = 151936;
 
 void mark(const char *name) {
     const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -84,6 +85,9 @@ int main(int argc, char **argv) try {
     if (argc != 4 && argc != 5) throw std::invalid_argument("usage: rk MODEL IDS_CSV STEPS [HIDDEN_FILE]");
     const bool export_hidden = argc == 5;
     const int steps = integer(argv[3]);
+    const char *limit = std::getenv("EVAL_RK_CONTEXT");
+    const int context = limit ? integer(limit) : 512;
+    if (context <= 0) throw std::invalid_argument("invalid EVAL_RK_CONTEXT");
     std::vector<int32_t> ids;
     std::istringstream stream(argv[2]);
     for (std::string field; std::getline(stream, field, ',');) {
@@ -92,7 +96,7 @@ int main(int argc, char **argv) try {
         ids.push_back(id);
     }
     if (ids.empty() || std::string(argv[2]).back() == ',' || steps <= 0 ||
-        ids.size() + (export_hidden ? 0 : size_t(steps)) > context)
+        ids.size() + (export_hidden ? 0 : size_t(steps)) > size_t(context))
         throw std::invalid_argument("invalid ID list, step count or context length");
 
     Run run;

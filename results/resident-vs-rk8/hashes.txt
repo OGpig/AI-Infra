@@ -1,0 +1,9 @@
+2bb8738ec3c85b1c199ef3035fb07135726489511608e681443b2f1480d50817  rk
+ea5bd431d1d3afb032f082daad613966d4a07ea93244602bb40680b2e641f212  infer
+48d55d4ca4cce02dc91785c1aa2fd79ca2edecd7b6fa884d29ab8f64c52dcd43  ../int8-mixed/cases.json
+18d2aa2db74f2044278f91ea8b0e5a6b96ed2ee33c57ec71f43eb5cba73de346  ../int8-mixed/w60.pack
+8a6bcf7ee2465a14aeddab00cbd2da40be14bf6cba9032a95af3e4884d383ba2  ../../models/qwen2.5-0.5b_w8a8.rkllm
+3cef353105c3bfd31f99c4963fce8498d2fac633d845633c904f523b7c3bcd0a  /usr/lib/librkllmrt.so
+cf6ea624489225ddc9d334b370c64083b0fd9d6a5c9166eed47d999cc85a806b  /usr/lib/librknnrt.so
+fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe  VM:models/Qwen2.5-0.5B-Instruct/model.safetensors
+c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539  VM:models/Qwen2.5-0.5B-Instruct/tokenizer.json
