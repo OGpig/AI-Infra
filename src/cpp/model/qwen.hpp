@@ -8,6 +8,7 @@
 #include "../io/safetensors.hpp"
 #include "../io/tokenizer.hpp"
 #include "../npu/backend.hpp"
+#include "../npu/attention.hpp"
 #include "kv_attention.hpp"
 
 #include <algorithm>
@@ -83,6 +84,8 @@ class QwenCPU {
     std::vector<std::vector<float>> kcache_, vcache_;
     KVMode kv_mode_;
     std::unique_ptr<kv::Cache> cache_;
+    std::unique_ptr<attn_npu::Engine> attention_;
+    bool use_npu_attention_ = false;
     std::vector<float> rope_freq_;   // RoPE 频率表
     NpuBackend npu_;
     std::string mode_ = "cpu";       // cpu | npu-one | npu-all
@@ -97,6 +100,17 @@ class QwenCPU {
     Stats *stats_ = nullptr;
 
 public:
+    void set_npu_attention(bool on) {
+        if (on) {
+            require(bool(cache_), "NPU attention needs a non-legacy KV cache");
+            if (!attention_) attention_ = std::make_unique<attn_npu::Engine>();
+        }
+        use_npu_attention_ = on;
+    }
+    void reset_attention_metrics() { if (attention_) attention_->reset_metrics(); }
+    attn_npu::Metrics attention_metrics() const {
+        return attention_ ? attention_->metrics() : attn_npu::Metrics{};
+    }
     void set_topk(int k) { topk_ = std::max(8, k); }
     void set_par_gate_up(bool v) { par_gate_up_ = v; }
     void set_skip_layers(const std::unordered_set<int> &v) { skip_layers_ = v; }
@@ -377,7 +391,8 @@ public:
         } else if (active) active->prepare(pos0, m);
         const int group = kv_mode_.grouped ? kv_mul : 1;
         const size_t nscore = size_t(group) * (kv_mode_.online ? 32 : length);
-        std::vector<std::vector<float>> scores(size_t(na), std::vector<float>(nscore, 0.f));
+        std::vector<std::vector<float>> scores;
+        if (!use_npu_attention_) scores.assign(na, std::vector<float>(nscore, 0.f));
 
         // CPU 算子分项计时（只统计 prefill，即 m>1 时，避免污染 decode 读数）
         Stopwatch swt;
@@ -444,7 +459,17 @@ public:
             swt.reset();
             const float inv_sqrt_d = 1.f / std::sqrt(float(D));
             // 分组后每行只有两份独立任务。每份写不相交的输出，读取同一行的因果前缀。
-            if (active) {
+            if (use_npu_attention_) {
+                require(active != nullptr, "NPU attention needs a non-legacy KV cache");
+                if (batch) {
+                    // Different requests cannot use a common causal prefix.
+                    for (int r = 0; r < m; ++r)
+                        attention_->run(*table(r), l, position(r), 1, q.data() + size_t(r)*H,
+                                        att.data() + size_t(r)*H);
+                } else {
+                    attention_->run(*active, l, pos0, m, q.data(), att.data());
+                }
+            } else if (active) {
                 const int groups = heads / group;
                 parallel_ranges(m * groups, na, [&](int beg, int end, int tid) {
                     for (int i = beg; i < end; ++i) {

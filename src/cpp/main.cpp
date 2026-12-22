@@ -44,7 +44,8 @@ static void usage(const char *argv0) {
                  "  --drop-pack-pages : 预热上传后释放量化包的只读映射页\n"
                  "  --split-cores : gate/up 和词表分块分别绑定双 NPU 核\n"
                  "  --reuse-workers : gate/up 与词表分块复用 OpenMP 线程\n"
-                 "  --attention-threads N : 从 64 位置起的 attention 并行度（1..8）\n"
+                 "  --attention : cpu（默认）| npu（QK 和 PV）| npu-prefill（解码用 CPU）\n"
+                 "  --attention-threads N : 从 64 位置起的 CPU attention 并行度（1..8）\n"
                  "  --dump-hidden FILE : 导出各输入位置的最终 FP32 向量，不生成\n"
                  "  --head     : 词表头后端 npu（默认，需包内含 head.t*）或 cpu\n"
                  "  --head-threads : 词表头 tile 并行线程数（默认 4）\n"
@@ -109,6 +110,7 @@ int main(int argc, char **argv) {
         bool drop_pack = false, split = false, reuse = false, decode_m1 = false;
         bool affine_a = false;
         int attention_threads = 1;
+        std::string attention = "cpu";
         std::string hidden_path;
         std::string kv_mode = "legacy";
         bool plan = false, kv_set = false;
@@ -136,6 +138,7 @@ int main(int argc, char **argv) {
                 kv_mode = v;
             }
             else if (flag == "--attention-threads") attention_threads = std::stoi(v);
+            else if (flag == "--attention") attention = v;
             else if (flag == "--steps") steps = std::stoi(v);
             else if (flag == "--mode") mode = v;
             else if (flag == "--npu-layer") npu_layer = v;
@@ -168,11 +171,19 @@ int main(int argc, char **argv) {
         require(mode == "cpu" || mode == "npu-one" || mode == "npu-all",
                 "--mode must be cpu | npu-one | npu-all");
         require(!prompt.empty() || !override_ids.empty(), "need --prompt or --ids");
+        require(attention == "cpu" || attention == "npu" || attention == "npu-prefill",
+                "--attention must be cpu | npu | npu-prefill");
+        if (attention != "cpu") {
+            require(mode == "npu-all", "NPU attention requires --mode npu-all");
+            if (!kv_set) kv_mode = "gqa+neon+head+paged";
+        }
         std::vector<std::pair<std::string, KVMode>> requests;
         for (size_t p = 0;;) {
             const size_t end = plan ? kv_mode.find(',', p) : std::string::npos;
             const std::string name = kv_mode.substr(p, end - p);
             requests.emplace_back(name, KVMode::parse(name));
+            require(attention == "cpu" || !requests.back().second.legacy,
+                    "NPU attention needs a non-legacy --kv-mode, e.g. gqa+neon+head+paged");
             if (end == std::string::npos) break;
             p = end + 1;
         }
@@ -235,6 +246,7 @@ int main(int argc, char **argv) {
                        head_threads);
         model.set_topk(topk);
         model.set_scheduling(split, reuse, decode_m1);
+        model.set_npu_attention(attention != "cpu");
         model.set_affine_activations(affine_a);
         model.set_par_gate_up(par_gate_up);
         if (!skip_layers.empty()) {
@@ -296,6 +308,8 @@ int main(int argc, char **argv) {
         }
 
         auto run_request = [&](size_t request) {
+            model.set_npu_attention(attention != "cpu");
+            model.reset_attention_metrics();
             const double warm_attn = stats.cpu_attn_ms;
             const double warm_rope = stats.cpu_rope_ms;
             std::fprintf(stderr, "KV_MODE %s\n", requests[request].first.c_str());
@@ -321,6 +335,7 @@ int main(int argc, char **argv) {
                     std::fprintf(stderr, "[qwen_cpu] prefill %zu/%zu\r", done, ids.size());
             }
             stats.prefill_ms = phase.elapsed_ms();
+            if (attention == "npu-prefill") model.set_npu_attention(false);
             if (!hidden_path.empty()) {
                 std::ofstream file(plan ? hidden_path + "." + std::to_string(request) : hidden_path,
                                    std::ios::binary);
@@ -370,7 +385,7 @@ int main(int argc, char **argv) {
                              nm = stats.cpu_norm_ms - d_norm0, rp = stats.cpu_rope_ms - d_rope0,
                              at = stats.cpu_attn_ms - d_attn0, si = stats.cpu_silu_ms - d_silu0,
                              re = stats.cpu_res_ms - d_res0, gr = stats.greedy_ms - d_greedy0;
-                const double cpu_ops = nm + rp + at + si + re;
+                const double cpu_ops = nm + rp + si + re;
                 const double xfer = a + rd + up;
                 // greedy 里含 head 的 NPU run 与精排，单独看
                 auto pc = [&](double v) { return tot > 0 ? 100.0 * v / tot : 0.0; };
@@ -378,13 +393,15 @@ int main(int argc, char **argv) {
                     "\n[decode 时间轴] 总 %.1f ms / %d token = %.1f ms/token\n"
                     "    NPU 执行(run)      : %7.1f ms (%5.1f%%)  ← 期间 CPU 阻塞等待\n"
                     "    CPU 搬运(A写+C读)  : %7.1f ms (%5.1f%%)\n"
-                    "    CPU 算子(norm/rope/attn/silu) : %7.1f ms (%5.1f%%)\n"
+                    "    CPU 算子(norm/rope/silu/res) : %7.1f ms (%5.1f%%)\n"
+                    "    Attention 墙钟(%s) : %7.1f ms (%5.1f%%)\n"
                     "    greedy 合计(含 head run+精排) : %7.1f ms (%5.1f%%)\n"
                     "    其余(embedding/拆分/bias 等)  : %7.1f ms (%5.1f%%)\n",
                     tot, int(generated.size()), tot / generated.size(),
-                    rn, pc(rn), xfer, pc(xfer), cpu_ops, pc(cpu_ops), gr, pc(gr),
-                    std::max(0.0, tot - rn - xfer - cpu_ops - gr),
-                    pc(std::max(0.0, tot - rn - xfer - cpu_ops - gr)));
+                    rn, pc(rn), xfer, pc(xfer), cpu_ops, pc(cpu_ops),
+                    attention == "npu" ? "NPU+CPU" : "CPU", at, pc(at), gr, pc(gr),
+                    std::max(0.0, tot - rn - xfer - cpu_ops - at - gr),
+                    pc(std::max(0.0, tot - rn - xfer - cpu_ops - at - gr)));
                 if (rn > tot * 0.95)
                     std::fprintf(stderr,
                         "    注：gate/up 并行提交时，各线程分别累加 run 时间，故上面 NPU 一项"
@@ -407,6 +424,13 @@ int main(int argc, char **argv) {
                 wall.reset();
             }
             run_request(i);
+            if (attention != "cpu") {
+                auto a = model.attention_metrics();
+                std::fprintf(stderr,
+                    "ATTN_NPU qk=%llu pv=%llu pack_ms=%.6f run_ms=%.6f softmax_ms=%.6f\n",
+                    (unsigned long long)a.qk, (unsigned long long)a.pv,
+                    a.pack_ms, a.run_ms, a.softmax_ms);
+            }
         }
         return 0;
     } catch (const std::exception &e) {
