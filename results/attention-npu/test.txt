@@ -1,0 +1,10 @@
+f32 pos=0 m=1 max_abs=0.00012031198
+f32 pos=0 m=64 max_abs=0.00015566201
+f32 pos=64 m=39 max_abs=0.00012148246
+f32 pos=128 m=1 max_abs=0.00012124643
+f32 pos=510 m=6 max_abs=0.00012146622
+f32 pos=4090 m=10 max_abs=0.00012340364
+f32 pos=8192 m=1 max_abs=8.7064775e-05
+f16 pos=510 m=6 max_abs=0.00012146622
+i8 pos=510 m=6 max_abs=1.18957e-05
+PASS 9 attention cases max_abs=0.00015566201
