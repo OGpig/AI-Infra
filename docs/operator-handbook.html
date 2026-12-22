@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>端侧大模型推理 · AI Infra 算子实战手册</title>
+<style>*{box-sizing:border-box}html{scroll-padding-top:82px}body{margin:0;background:#f8f8f4;color:#192e30;font:16px/1.87 'Segoe UI','Microsoft YaHei','PingFang SC',sans-serif;--ink:#142f32;--green:#006e5f;--muted:#516865;--rule:#d6e0db;--mono:Consolas,monospace;font-variant-numeric:tabular-nums}button,select,input{font:inherit;color:inherit}button,select,summary,input[type=checkbox]{cursor:pointer}a{color:var(--green);text-decoration-thickness:1px;text-underline-offset:4px;overflow-wrap:anywhere}a:hover{color:#aa471d}button,select{background:white;border:1px solid #c6d4cd;border-radius:7px;padding:5px 10px;font-size:14px}button:hover,select:hover{border-color:var(--green)}:focus-visible{outline:3px solid #eb934c;outline-offset:3px}
+.layout{max-width:1450px;margin:auto;display:grid;grid-template-columns:270px minmax(0,1fr);align-items:start}nav{position:sticky;top:0;height:100vh;overflow:auto;padding:31px 20px 18px 26px;border-right:1px solid var(--rule);background:#f1f4ed;z-index:4}.brand{display:flex;align-items:center;gap:12px;color:var(--ink);font-weight:800;text-decoration:none;line-height:1.35;letter-spacing:.6px}.brand svg{width:39px;flex-shrink:0}.brand small{display:block;font:11px/1.6 var(--mono);letter-spacing:1.2px;color:var(--muted)}.pr{margin:30px 2px 20px;font-size:13px;color:var(--muted)}#progress{display:flex;justify-content:space-between}progress{display:block;width:100%;height:6px;border:none;margin:10px 0;accent-color:var(--green)}progress::-webkit-progress-bar{border-radius:5px;background:#dbe4dc}progress::-webkit-progress-value{background:var(--green);border-radius:5px}
+.toc{display:grid;gap:4px}.toc a{display:flex;gap:11px;align-items:center;padding:9px 10px;border-radius:7px;color:#294446;text-decoration:none;font-size:14px;font-weight:550;line-height:1.45}.toc i{font:13px var(--mono);color:#617a76}.toc a:hover{background:#e1ebe2}.toc a[aria-current]{background:var(--ink);color:#fff}.toc a[aria-current] i{color:#a7e4ce}.toc a.finished:after{content:'✓';margin-left:auto}.group{font-size:11px;letter-spacing:2px;color:#52706a;margin:13px 0 3px 10px;font-weight:700}.navend{margin:23px 5px 0;border-top:1px solid var(--rule);padding:12px 0;display:flex;gap:5px;flex-wrap:wrap}.navend button{font-size:12px}.navend small{font-size:11px;color:var(--muted);line-height:1.55;padding-top:6px}
+main{min-width:0;padding:0 clamp(22px,4.4vw,86px) 90px;max-width:1140px}header{height:68px;display:flex;gap:8px;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:3;background:#f8f8f4f5;backdrop-filter:blur(10px);border-bottom:1px solid var(--rule);margin-bottom:28px}header span{font:12px var(--mono);color:#47625f;letter-spacing:1px}header label{position:relative;flex:1;max-width:330px}#search{border-radius:7px;border:1px solid #cad7cf;background:white;padding:7px 13px;width:100%;font-size:14px}#hits{position:absolute;top:53px;right:0;width:min(470px,90vw);max-height:60vh;overflow:auto;background:white;border:1px solid var(--rule);padding:12px 20px;box-shadow:0 14px 45px #152e3322;border-radius:10px}#hits a{display:block;padding:8px 5px;text-decoration:none;border-bottom:1px solid var(--rule);font-size:14px}#hits small{display:block;color:var(--muted);line-height:1.65}#menu,#shade{display:none}
+.cover{background:#112f33;color:#eef8f2;padding:clamp(22px,3.2vw,48px);position:relative;border-radius:17px;overflow:hidden}.eyebrow,.secno{font:600 12px var(--mono);letter-spacing:1.6px;color:#94e1cb}.cover h1{font-size:clamp(34px,3.5vw,57px);line-height:1.22;letter-spacing:-1px;margin:23px 0 18px;font-weight:750}.cover h1 em{font-style:normal;color:#c4eb8c}.cover p{font-size:15px;line-height:1.8;max-width:66%;margin:0;color:#cee2e1}.cover svg{position:absolute;width:30%;right:3%;top:13%;height:66%}.cover footer{margin-top:28px;padding-top:15px;border-top:1px solid #416366;display:flex;gap:12px 23px;flex-wrap:wrap;font-size:13px;color:#cfdfdc}.cover footer b{color:white}.start{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:18px 0 24px}.start a{padding:17px 15px;border-radius:9px;background:#fff;border:1px solid var(--rule);text-decoration:none;line-height:1.6}.start a:hover{border-color:#74958d}.start b{font-size:15px;display:flex;justify-content:space-between}.start small{display:block;color:var(--muted);margin-top:4px;font-size:13px}.lead{font-size:14px;line-height:1.8;color:var(--muted)}
+section{margin-top:58px;scroll-margin-top:8px}section .secno{color:var(--green);border-top:2px solid var(--ink);padding:22px 0 4px;display:flex;justify-content:space-between;align-items:center}.secno small{letter-spacing:.5px;font:13px var(--mono)}h2{font-size:clamp(26px,2.55vw,37px);line-height:1.4;letter-spacing:-.4px;margin:10px 0 8px}section>p{margin:5px 0 23px;color:var(--muted)}article{margin:18px 0 28px;padding:clamp(17px,2.5vw,34px);background:#fff;border:1px solid var(--rule);border-radius:13px;overflow-wrap:anywhere}h3{font-size:22px;line-height:1.5;margin:0 0 18px;display:flex;gap:12px;align-items:baseline}h3 span{font:600 14px var(--mono);color:#08736b;flex-shrink:0}h4{font-size:17px;color:var(--ink);margin:26px 0 10px}p{margin:13px 0}strong{color:#103f3d;font-weight:700}ul,ol{padding-left:1.45em}li{margin:8px 0}li::marker{color:#187967;font-weight:600}.refs{line-height:2;font-size:14px;color:#67837a}aside{border-left:4px solid #c9803c;background:#fff6e7;padding:13px 18px;margin:18px 0;color:#644023;font-size:15px;border-radius:0 6px 6px 0}aside strong{color:inherit}code,pre{font:14px/1.8 var(--mono),'Microsoft YaHei'}code{padding:2px 5px;border-radius:4px;background:#edf3ed;color:#064f4d}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#e0f6ee;background:#183638;padding:18px;border-radius:8px;margin:19px 0}pre code{color:inherit;background:transparent;padding:0}.wrap{overflow:auto;margin:16px 0;border:1px solid var(--rule);border-radius:8px}table{border-collapse:collapse;font-size:14px;line-height:1.7;width:100%;text-align:left}th,td{padding:10px 12px;vertical-align:top;min-width:84px}th{background:#e5efea;color:#1a4844;font-size:13px}td{border-top:1px solid #e1e9e3}tr:nth-child(even) td{background:#f7f9f6}td:first-child{font-weight:600;color:#254a48}tr:hover td{background:#f3f7e9}table code{font-size:13px}
+.tasks{list-style:none;padding:16px 0 0;margin-top:24px;border-top:1px dashed #bfd2c6;font-size:15px}.tasks:before{content:'掌握检查';font-size:13px;letter-spacing:1px;font-weight:700;color:var(--green)}.tasks label{cursor:pointer;display:flex;align-items:start;gap:10px}.tasks input{flex-shrink:0;width:17px;height:17px;margin:6px 0 0;accent-color:var(--green)}.tasks label:has(:checked){color:#657c78;text-decoration:line-through}details{margin:14px 0 0;padding:12px 16px;background:#eef5f0;border-radius:7px;font-size:15px}summary{color:#115e54;font-weight:600}details p{margin:10px 0 2px}
+.flow{display:flex;gap:5px;align-items:stretch;margin:20px 0}.flow b{flex:1;background:#e5f0e9;color:#21534d;border-radius:6px;padding:13px 8px;font-size:14px;text-align:center;line-height:1.6}.flow b:nth-child(even){background:#e5eff4;color:#214659}.flow small{display:block;font-weight:400;margin-top:3px}.lab,.spark{padding:18px 20px;background:#f5f8f5;border:1px solid #cddfd6;border-radius:10px;margin:20px 0}.labcap,.controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px}.labcap b{font-size:16px}.controls{justify-content:start;gap:16px;margin:12px 0}#chunkBar{display:flex;gap:3px;height:32px;margin:17px 0}#chunkBar span{min-width:2px;border-radius:4px;background:#227669;color:white;text-align:center;font:13px/32px var(--mono)}#chunkBar span:last-child{background:#426684}#shapeResult{font-size:14px;line-height:1.8}.bar{height:16px;border-radius:3px;overflow:hidden;background:#dee6e2;display:flex}.bar i:first-child{background:#178474}.bar i:last-child{background:#7f98af}.brow{display:flex;justify-content:space-between;flex-wrap:wrap;gap:3px;font-size:14px;margin:12px 0 4px}#benchBars p,.labcap span,.spark small{font-size:13px;color:#4d6663}.columns{display:flex;height:145px;align-items:end;gap:5px;margin:4px 0 8px}.columns div{flex:1;background:#739c91;text-align:center;border-radius:3px 3px 0 0;font:12px/1.6 var(--mono);color:#102c2e;min-width:0}.columns span{position:relative;top:-22px}.columns div:nth-child(2){background:#d57439;font-weight:bold}
+@media(max-width:1000px){.layout{grid-template-columns:222px minmax(0,1fr)}nav{padding:23px 12px}.toc a{padding:8px;font-size:13px}main{padding-inline:23px}header span{display:none}.cover p{max-width:82%}.cover svg{width:23%;right:2%;top:5%}.start{gap:7px}.start a{padding:12px}}
+@media(max-width:760px){body{font-size:15px}.layout{display:block}nav{display:none;position:fixed;left:0;width:270px;padding:20px;z-index:7;height:100dvh}body.open nav{display:block}body.open #shade{display:block;background:#122f3360;position:fixed;inset:0;z-index:6}#menu{display:block}main{padding:0 13px 48px}header{height:58px;margin-bottom:14px;gap:6px}header button{white-space:nowrap;font-size:13px;padding:6px 9px}header label{max-width:none}.start{grid-template-columns:1fr}.start a{display:flex;gap:10px;align-items:center;padding:12px}.start small{margin:0}.start b{flex-shrink:0;gap:6px}.cover h1{font-size:31px}.cover p{max-width:100%;font-size:14px}.cover svg{width:24%;top:5%;height:39%}.cover footer{gap:5px 10px;font-size:12px;margin-top:20px}.eyebrow{font-size:10px}.flow{flex-wrap:wrap}.flow b{min-width:98px}section{margin-top:32px}h3{font-size:19px;gap:7px}h3 span{font-size:12px}.lab,.spark{padding:14px 10px}th,td{padding:8px 10px;font-size:13px}table{min-width:510px}.columns{gap:2px}.columns span{font-size:10px}.secno{letter-spacing:0}article{padding:15px}pre,code{font-size:12px}.controls{gap:7px}}
+@page{size:A4;margin:16mm 15mm 17mm}
+@media print{body{background:white;font-size:10.5pt;line-height:1.65;-webkit-print-color-adjust:exact;print-color-adjust:exact}nav,header,#shade,.navend{display:none!important}main,.layout{display:block;max-width:none;margin:0;padding:0}article{padding:0;border:0;margin:22px 0}section{break-before:page;margin-top:0}.wrap{overflow:visible;border:none}table{font-size:9pt;min-width:0}th,td{padding:5px 6px;min-width:0}code,pre,table code,th,td,.tasks,details,aside{font-size:9pt}tr,pre,aside,.lab,.spark,details,.tasks,.flow,.start{break-inside:avoid}h2,h3,h4,summary,thead{break-after:avoid}h2{font-size:21pt}h3{font-size:14pt}h4{font-size:12pt}p{widows:2;orphans:2}a{text-decoration:none}pre{background:#f1f4f1;color:#173739}.cover{margin-top:10mm}.pr{display:none}}.priority{font-size:14px;line-height:1.7;background:#eef3ee;padding:8px 18px;border-radius:9px}.priority h4{margin:8px 0}.priority a{font-weight:600;text-decoration:none}.priority li{margin:5px 0}
+@media print{.priority,.lead,.start small{font-size:9.5pt}.start a{padding:10px}.cover{margin-top:0}.cover svg{width:26%}.secno small{display:none}.columns div span{font-size:9pt}article{overflow:visible}.secno{break-after:avoid}.wrap{border:0}.tasks label:has(:checked){text-decoration:none}section>p{margin-bottom:10px}}
+@media print{body{font-size:10pt;line-height:1.56}.tasks{padding-top:9px;margin:12px 0}.tasks li,li{margin:5px 0}.wrap,pre,aside{margin:10px 0}pre,aside,details{padding:8px 12px}article{margin:15px 0}th,td{padding:4px 6px;line-height:1.55}p{margin:9px 0}h3{margin-bottom:9px}h4{margin:14px 0 6px}h2{font-size:20pt;margin:6px 0}.secno{padding-top:10px}#npu,#memory{font-size:11pt;line-height:1.8}#npu .wrap,#memory .wrap{break-inside:avoid}#res .lab,#res .spark{margin:10px 0;padding:10px 14px}.refs{font-size:9pt}}
+@media print{#intro,#res{font-size:9.6pt;line-height:1.47}#intro .lab,#res .spark{padding:8px 12px;margin:8px 0}#intro-2 td,#intro-2 th{line-height:1.4;padding-block:3px}#intro #chunkBar{margin:9px 0}#intro #shapeResult,#res #benchBars{font-size:9pt;line-height:1.5}#intro .controls{margin:5px 0}#res .columns{height:102px}#res .brow{margin:5px 0 2px;font-size:9pt}#res .bar{height:11px}#res .labcap b,#intro .labcap b{font-size:10pt}#res p,#intro p{margin:7px 0}#npu .wrap{break-before:page}#kernel-2{break-before:page}#serving-3{break-before:page}}
+@media print{#res-2 h4{break-before:page}#res-2{font-size:10.5pt;line-height:1.72}#res-2 .columns{height:155px}#res-2 .spark{padding:14px}#res-2 .wrap{margin:19px 0}}
+</style></head>
+<body id="top"><div class="layout"><div id="shade"></div>
+<nav id="nav" aria-label="手册目录">
+<a class="brand" href="#top"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" fill="#163d3f"/><path fill="#c4eb8c" d="M8 8h7v7H8zM17 17h7v7h-7zM26 26h7v7h-7z"/><path fill="#62bfa9" d="M8 17h7v7H8zM8 26h7v7H8zM17 26h7v7h-7z"/></svg><div>AI Infra · 算子实战<small>RK3576 / FIELD GUIDE</small></div></a>
+<div class="pr"><div id="progress">学习进度 <b id="done">0 / 46</b></div><progress aria-label="掌握进度" max="46" value="0"></progress></div>
+<div class="toc"><div class="group">01　打好基础</div><a href="#intro"><i>01</i>一次请求怎样跑完</a>
+<a href="#measure"><i>02</i>怎样做公平对照</a>
+<div class="group">02　主干与精度</div><a href="#kernel"><i>03</i>矩阵乘与双核调度</a>
+<a href="#quant"><i>04</i>量化与输出质量</a>
+<div class="group">03　注意力与内存</div><a href="#kv"><i>05</i>GQA 与 CPU 访存</a>
+<a href="#npu"><i>06</i>Attention 迁移</a>
+<a href="#res"><i>07</i>原生 KV 常驻</a>
+<a href="#memory"><i>08</i>访存瓶颈的证据</a>
+<div class="group">04　服务与复盘</div><a href="#serving"><i>09</i>分页与多请求调度</a>
+<a href="#practice"><i>10</i>复现与面试复盘</a></div><div class="navend"><button id="resume">下一项未掌握</button><button id="reset">重置进度</button><small id="store">勾选记录保存在本机当前浏览器中。</small></div>
+</nav><main><header><button id="menu" aria-controls="nav" aria-expanded="false">目录</button><span>QWEN2.5　/　0.5B　/　C++17</span>
+<label><input type="search" id="search" aria-label="检索手册" placeholder="搜索算子、实验或数字　/"><div id="hits" hidden></div></label><button id="print">打印 / PDF</button></header>
+<div class="cover"><svg viewBox="0 0 226 220" aria-hidden="true"><rect x="11" y="8" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="34" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="57" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="80" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="103" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="126" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="149" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="172" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="8" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="31" width="18" height="18" rx="3" fill="#489080"/><rect x="34" y="31" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="57" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="80" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="103" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="126" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="149" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="172" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="31" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="54" width="18" height="18" rx="3" fill="#347268"/><rect x="34" y="54" width="18" height="18" rx="3" fill="#347268"/><rect x="57" y="54" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="80" y="54" width="18" height="18" rx="3" fill="#224348"/><rect x="103" y="54" width="18" height="18" rx="3" fill="#224348"/><rect x="126" y="54" width="18" height="18" rx="3" fill="#224348"/><rect x="149" y="54" width="18" height="18" rx="3" fill="#224348"/><rect x="172" y="54" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="54" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="77" width="18" height="18" rx="3" fill="#347268"/><rect x="34" y="77" width="18" height="18" rx="3" fill="#489080"/><rect x="57" y="77" width="18" height="18" rx="3" fill="#347268"/><rect x="80" y="77" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="103" y="77" width="18" height="18" rx="3" fill="#224348"/><rect x="126" y="77" width="18" height="18" rx="3" fill="#224348"/><rect x="149" y="77" width="18" height="18" rx="3" fill="#224348"/><rect x="172" y="77" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="77" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="100" width="18" height="18" rx="3" fill="#489080"/><rect x="34" y="100" width="18" height="18" rx="3" fill="#347268"/><rect x="57" y="100" width="18" height="18" rx="3" fill="#347268"/><rect x="80" y="100" width="18" height="18" rx="3" fill="#489080"/><rect x="103" y="100" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="126" y="100" width="18" height="18" rx="3" fill="#224348"/><rect x="149" y="100" width="18" height="18" rx="3" fill="#224348"/><rect x="172" y="100" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="100" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="123" width="18" height="18" rx="3" fill="#347268"/><rect x="34" y="123" width="18" height="18" rx="3" fill="#347268"/><rect x="57" y="123" width="18" height="18" rx="3" fill="#489080"/><rect x="80" y="123" width="18" height="18" rx="3" fill="#347268"/><rect x="103" y="123" width="18" height="18" rx="3" fill="#347268"/><rect x="126" y="123" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="149" y="123" width="18" height="18" rx="3" fill="#224348"/><rect x="172" y="123" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="123" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="146" width="18" height="18" rx="3" fill="#347268"/><rect x="34" y="146" width="18" height="18" rx="3" fill="#489080"/><rect x="57" y="146" width="18" height="18" rx="3" fill="#347268"/><rect x="80" y="146" width="18" height="18" rx="3" fill="#347268"/><rect x="103" y="146" width="18" height="18" rx="3" fill="#489080"/><rect x="126" y="146" width="18" height="18" rx="3" fill="#347268"/><rect x="149" y="146" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="172" y="146" width="18" height="18" rx="3" fill="#224348"/><rect x="195" y="146" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="169" width="18" height="18" rx="3" fill="#489080"/><rect x="34" y="169" width="18" height="18" rx="3" fill="#347268"/><rect x="57" y="169" width="18" height="18" rx="3" fill="#347268"/><rect x="80" y="169" width="18" height="18" rx="3" fill="#489080"/><rect x="103" y="169" width="18" height="18" rx="3" fill="#347268"/><rect x="126" y="169" width="18" height="18" rx="3" fill="#347268"/><rect x="149" y="169" width="18" height="18" rx="3" fill="#489080"/><rect x="172" y="169" width="18" height="18" rx="3" fill="#c6e98c"/><rect x="195" y="169" width="18" height="18" rx="3" fill="#224348"/><rect x="11" y="192" width="18" height="18" rx="3" fill="#347268"/><rect x="34" y="192" width="18" height="18" rx="3" fill="#347268"/><rect x="57" y="192" width="18" height="18" rx="3" fill="#489080"/><rect x="80" y="192" width="18" height="18" rx="3" fill="#347268"/><rect x="103" y="192" width="18" height="18" rx="3" fill="#347268"/><rect x="126" y="192" width="18" height="18" rx="3" fill="#489080"/><rect x="149" y="192" width="18" height="18" rx="3" fill="#347268"/><rect x="172" y="192" width="18" height="18" rx="3" fill="#347268"/><rect x="195" y="192" width="18" height="18" rx="3" fill="#c6e98c"/></svg><div class="eyebrow">AI INFRA　 /　 RK3576　 /　 2 GB</div><h1>端侧大模型推理<br><em>算子实战手册</em></h1><p>从一枚 token 出发，看懂矩阵怎样切块、数据怎样搬运，以及如何在 CPU 与 NPU 之间分配工作。用实测结果检验每一次选择。</p>
+<footer><span><b>10</b> 章</span><span><b>22</b> 道自测</span><span><b>46</b> 项掌握检查</span><span><b>21</b> 张对照表</span></footer></div>
+<div class="start"><a href="#intro"><b>从头学习 <span>↘</span></b><small>一次请求与张量形状</small></a><a href="#res"><b>看最新优化 <span>↘</span></b><small>原生 KV 与解码延迟</small></a><a href="#practice"><b>复现和面试 <span>↘</span></b><small>排查清单与口述练习</small></a></div>
+<p class="lead">先读 01–04，建立推理、测量和量化基础。重点精读 05–08，追踪同一个注意力瓶颈在不同阶段的变化。最后用 09–10 练习从单条请求推到多用户场景。每节先试着回答自测，再勾选能独立讲清的项目。</p>
+<p class="lead">基于 AI-Infra 仓库截至 <a href="https://github.com/OGpig/AI-Infra/tree/bc7a3e8492631e5c7087d6a4846123de161380f8">bc7a3e8</a> 的源码和已存板测。每张表独立阅读，不跨实验拼接加速比。正文与交互离线可用，源码和记录请从仓库 docs 目录打开。</p>
+<div class="priority"><h4>按对项目的影响，先掌握这五件事</h4>
+<ol><li><a href="#intro">01、02　建立可信基准</a>　会追踪一行数据和一条时间线，避免拿不同口径的数字比较。</li>
+<li><a href="#kernel">03、04　读懂矩阵乘</a>　先消除重复装载，再选分块方式与量化精度。主干和词表都依赖它。</li>
+<li><a href="#kv">05、06、07　解决长前缀解码</a>　先让七个头复用数据，再转移计算，最后消除重复打包。</li>
+<li><a href="#memory">08　验证瓶颈</a>　用相同数学运算、不同访存地址的对照，检验下一步是否值得做。</li>
+<li><a href="#serving">09、10　扩展到多请求</a>　分清用户等待、整批吞吐、页池容量和输出质量之间的关系。</li></ol></div>
+<section id="intro"><div class="secno"><span>01　/　一次请求怎样跑完</span><small></small></div><h2>从一枚 token 到下一枚</h2><p>先弄清一行数据从哪来、经过哪些算子、最后怎样变成另一个 ID。</p>
+<article id="intro-1"><h3><span>01.1</span> 从“你好”到一行 896 维数字</h3>
+<p>先认两个阶段。<strong>Prefill（预填充）</strong>把用户给出的整段上下文处理完，选出第一个输出。<strong>Decode（解码）</strong>每轮只输入刚生成的一项，继续预测。这里把模型词表中的一项叫 token，它可能是字、词的一部分、标点或特殊标记。</p>
+<p>先分清三件事。<strong>权重</strong>是模型训练好后保存的数字，回答不同问题时反复使用。<strong>激活</strong>是本次输入经过某一步得到的中间结果。<strong>KV Cache</strong> 是保留下来的两类激活，下一步还会用。理解它们各自活多久，就知道哪些工作能提前做、哪些必须每步做。</p>
+<div class="wrap"><table><thead><tr><th>拿到什么</th><th>在本项目里怎么用</th><th>换模型要检查什么</th></tr></thead><tbody><tr><td>config.json</td><td>读 24 层、14 个 Q 头、2 个 KV 头、归一化参数和位置编码底数</td><td>main.cpp 对维数有显式校验，不能只换文件夹</td></tr><tr><td>tokenizer.json</td><td>对话模板加系统和角色标记，字节级 BPE 把文本编成整数 ID</td><td>模板、特殊 ID、合并规则和停止符</td></tr><tr><td>model.safetensors</td><td>mmap 映射 BF16 权重，按张量名、形状与数据偏移找行</td><td>名称、是否共享词表、偏置、头维度与转置方向</td></tr><tr><td>w60.pack</td><td>自研离线量化包，保存分段权重、尺度和补偿信息</td><td>目标芯片的布局、版本和量化策略，仍需 HF 的部分张量</td></tr></tbody></table></div>
+<p>以仓库的 37 个 ID 短题为例，开头有系统模板，编号从 0 算，第 24 个下标处是“你好”对应的 <strong>108386</strong>。它只表示词表的行号。嵌入表形状为 [151936,896]，因此从表内字节偏移 <code>108386 × 896 × 2 = 194227712</code> 取出 896 个 BF16 数，转成 FP32。这里的 2 是每个 BF16 的字节数。单独输入“你好”套用早期模板曾得到 30 个 ID，大部分来自模板。</p>
+<p>用一个缩小的例子理解查表。若三行表为 [1,2]、[4,0]、[0,3]，输入 ID 为 [2,0]，就按这个顺序取 [0,3] 和 [1,2]。查表没有做点积，真正的线性变换从后面的投影开始。</p>
+<aside>项目有两条路径。官方对照把已经转换的 .rkllm 交给 RKLLM。自研路径由 C++ 读取 HF 和自定义包、管理网络和缓存，矩阵乘通过 Rockchip 的 rknn_matmul 接口提交。它仍依赖厂商运行时和驱动。没有还原官方转换器或证明两种模型文件逐字节等价。</aside>
+<p class="refs"><a href="../results/int8-dec14/cases.json">真实输入 ID</a> · <a href="../src/cpp/io/tokenizer.hpp">Tokenizer</a> · <a href="../src/cpp/io/safetensors.hpp">张量读取</a> · <a href="../src/cpp/quantize.cpp">离线转换</a> · <a href="../tools/int8_eval/rk.cpp">官方对照</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-1"><span>说清每份文件的职责，指出输入 ID 何时变成向量。</span></label></li><li><label><input type="checkbox" id="task-2"><span>能区分哪些数据跨请求、跨 token、只在本层存活。</span></label></li></ul>
+<details><summary>如果把“你好”的 ID 直接乘第一层的 W，哪里错了？</summary><p>W 的归约维要求 896 个特征。一个整数仅能索引一行词向量，而且还要先对这一行做 RMSNorm。</p></details></article>
+<article id="intro-2"><h3><span>01.2</span> 跟着一个位置走完 24 层</h3>
+<p>把每个 token 想成表格里的一行。m 是这次一起送进主干的有效行数，T 是计算时能看到的历史长度。下表用 m=39 的尾块举例，前面已经处理 64 行。每层使用不同的参数，形状大体相同。</p>
+<div class="wrap"><table><thead><tr><th>运算</th><th>本次张量</th><th>这一站做了什么</th></tr></thead><tbody><tr><td>输入与 RMSNorm</td><td>[39,896] → 同形状</td><td>逐行除以 √(均方值+ε)，再逐维乘学习到的系数。保留原输入给残差</td></tr><tr><td>融合 QKV</td><td>[39,896] × [896,1152]</td><td>每行拆为 Q 896、K 128、V 128，各加 bias。Q 提问题，K 用于匹配，V 提供待汇总的内容</td></tr><tr><td>RoPE 与缓存</td><td>Q [39,14,64]，K/V [39,2,64]</td><td>按绝对位置 64…102 旋转 Q 和 K 的成对维度，再缓存旋转后的 K 和原 V。相对旋转让匹配分数带上距离信息</td></tr><tr><td>注意力</td><td>每个 Q 头输出 64 维</td><td>缩放点积，遮住未来，Softmax 得到各历史位置的权重，按权重混合 V。14 个头拼回 896</td></tr><tr><td>O 投影与残差</td><td>[39,896] → [39,896]</td><td>混合各头的结果后加回这一层的输入。输出作为下一次残差的起点</td></tr><tr><td>FFN 前半段</td><td>再次 RMSNorm，两路各 [39,4864]</td><td>gate 和 up 读取同一输入。SiLU(x)=x×sigmoid(x)，再用 SiLU(gate) 逐元素乘 up</td></tr><tr><td>down 与残差</td><td>[39,4864] → [39,896]</td><td>降维并加回第二条残差。保持 896 维，下一层可直接接收</td></tr><tr><td>第 24 层之后</td><td>取末行 [1,896]</td><td>最终 RMSNorm，再与共享词表做打分，贪心选 ID。导出困惑度评测时保留所有有效行</td></tr></tbody></table></div>
+<h4>先手算一个只有两个历史位置的头</h4>
+<p>假设两个缩放后的点积分数为 [0, ln 3]，两个 V 分别是 [2,0] 和 [0,4]。指数得到 [1,3]，归一化后得到 [¼,¾]，所以输出是 <strong>[0.5,3]</strong>。如果当前查询属于第一行，第二行还是未来，即使它分数更高也不能参与，结果为 [2,0]。实际每头 64 维，点积除以 √64=8，缓和维数增大引起的分数波动。</p>
+<p>答案的第一个 ID 由输入的最后一行给出。之后每次将刚选出来的 ID 查表，走完一次 24 层，给出下一个 ID。这叫自回归。已经算过的 K 和 V 可以继续读，Q 通常用完即丢。<a href="../src/cpp/model/qwen.hpp">在 step_batch 里按注释 1 至 7 走一遍</a>。</p>
+<div class="lab" id="shapeLab">
+<div class="labcap"><b>动手算 · 一条请求</b><span>公式推导，不预测耗时</span></div>
+<div class="controls"><label>输入 <select id="promptN"><option >37</option><option >64</option><option selected>103</option><option >999</option><option >1023</option><option >4071</option><option >4096</option><option >8192</option><option >16384</option></select></label><label>输出 <select id="outN"><option>1</option><option>12</option><option selected>24</option></select></label><label>主干批量上限 <select id="capN"><option>16</option><option>32</option><option selected>64</option></select></label></div>
+<div id="chunkBar"></div><div id="shapeResult" aria-live="polite"></div></div>
+<ul class="tasks"><li><label><input type="checkbox" id="task-3"><span>不看代码，从 [39,896] 推出 Q、K、V 以及两次残差的宽度。</span></label></li><li><label><input type="checkbox" id="task-4"><span>独立解释 103 入 24 出为何只写 126 个位置，末块第一行可见多少个位置。</span></label></li></ul>
+<details><summary>尾块一次写了 39 行 KV，怎样避免第 65 个 token 读到第 103 个？</summary><p>把行号 r 从 0 开始计数。可见范围只有 0 到 64+r，r=0 时共 65 个。CPU 限制循环上界，NPU 路径在计算加权和前把未来位置的权重置零。</p></details></article>
+</section>
+<section id="measure"><div class="secno"><span>02　/　怎样做公平对照</span><small></small></div><h2>对齐时钟，再谈加速</h2><p>先读懂一次请求的时间线，区分整机延迟、算子耗时、资源占用和输出质量。</p>
+<article id="measure-1"><h3><span>02.1</span> 你在等模型启动，还是在等它计算？</h3>
+<p>模型常驻时通常关注输入到首字，命令行一次性运行还要算启动。先把回答拆成一排时间点。画面里是事件顺序，不按时长缩放。</p><div class="flow"><b>启动<small>读文件、初始化</small></b><b>ready<small>接收请求</small></b><b>首 ID<small>预填充加选词</small></b><b>末 ID<small>23 个间隔</small></b></div>
+<ul><li><strong>TTFT</strong> 取首 ID 时刻减 ready 时刻。自研在 ready 前做了权重上传、预热和词表预读。官方对照在 init 后、首次 run 前打点。要评价一次性运行，还要看启动到首 ID。</li><li><strong>TPOT</strong> 是后续生成的平均间隔。假设第 1 个 ID 在 0.9 秒，第 24 个在 2.51 秒，TPOT=(2.51−0.9)÷23=70 ms。单请求稳态速率约 1000÷70=14.29 token/s。只有一个输出时没有间隔。</li><li><strong>吞吐和尾延迟</strong> 适合多请求。所有人总共拿到几个 ID 除以总时间得到吞吐。平均间隔可以掩盖卡顿，还要看最大停顿及足够样本下的 P95、P99。</li></ul>
+<h4>历史同轮对照 · 103 输入，24 输出，3 轮中位数</h4>
+<div class="wrap"><table><thead><tr><th>方案</th><th>启动到首 ID / s</th><th>就绪 TTFT / ms</th><th>TPOT / ms</th><th>峰值 RSS / MiB</th><th>解码 CPU 核当量</th></tr></thead><tbody><tr><td>自研 M16 基线</td><td>9.37</td><td>1560</td><td>79.95</td><td>1616</td><td>0.57</td></tr><tr><td>自研 M64/M1</td><td>8.55</td><td>866</td><td>67.94</td><td>1098</td><td>0.71</td></tr><tr><td>RKLLM W8A8</td><td>5.82</td><td>1214</td><td>71.10</td><td>1141</td><td>2.02</td></tr><tr><td>RKLLM FP16</td><td>8.48</td><td>1331</td><td>114.45</td><td>1609</td><td>1.41</td></tr></tbody></table></div>
+<p>从基线到 M64/M1，TTFT 降 44.5%，TPOT 降 15.0%，峰值 RSS 少 518 MiB。这里同时改了分配、映射和调度，整组收益不能归给一个开关。用同一组 ID 比官方 W8A8，自研就绪后首 ID 早 348 ms，进程启动到首 ID 却多等 2.73 s。解码相差约 3 ms，轮数少、绑核不同，不能据此断言长期领先。</p>
+<aside>这是早期 W8A8 与官方运行时的对照。后面的 w60、分页和常驻版本换了条件，未在这里同步重跑 RKLLM。没有同轮数据支持把 4K 的新 TPOT 与本表的官方成绩比较。</aside>
+<div class="wrap"><table><thead><tr><th>同一份 FP32 词表头</th><th>英文 PPL</th><th>中文 PPL</th><th>合并 PPL ↓</th><th>下一词命中</th></tr></thead><tbody><tr><td>HF 原始权重</td><td>38.030</td><td>46.882</td><td>40.755</td><td>34.12%</td></tr><tr><td>RKLLM FP16</td><td>38.034</td><td>46.868</td><td>40.754</td><td>34.12%</td></tr><tr><td>自研 W8A8</td><td>40.021</td><td>49.271</td><td>42.870</td><td>33.33%</td></tr><tr><td>RKLLM W8A8</td><td>41.956</td><td>47.492</td><td>43.711</td><td>32.81%</td></tr></tbody></table></div>
+<p>困惑度 PPL 可以理解为模型对正确答案的犹豫程度。这里只有 255 个英文和 126 个中文预测位置。官方接口能导出最后层隐藏状态，本轮统一用 HF 词表重新打分。这是主干质量的代理指标，不含部署时的粗筛误差。中文子集上官方 W8A8 更好。后面十段语料有 1868 个目标，绝对值不能跨语料比较。</p>
+<p class="refs"><a href="int8-eval-dec14.md">完整实验与环境差异</a> · <a href="../results/int8-dec14/comparison.jsonl">各轮时间戳</a> · <a href="../results/int8-dec14/score.json">评分</a> · <a href="../results/int8-dec14/timeline.png">CPU、NPU 与 RSS 时间线</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-5"><span>分别计算启动等待和就绪等待，解释部署场景怎样改变结论。</span></label></li><li><label><input type="checkbox" id="task-6"><span>能说清哪张表使用 381 个目标，为什么全词表评分不能验证粗筛召回。</span></label></li></ul>
+<details><summary>一个请求生成 24 个 ID，能否用总时间除 24 得到 TPOT？</summary><p>这样会把加载、首段或首个选词摊给每个 token。应该读取第一个和最后一个 ID 的单调时钟时间戳，差值除以 23。</p></details></article>
+<article id="measure-2"><h3><span>02.2</span> 把一次慢请求拆成能验证的假设</h3>
+<p>消融的做法是固定模型、输入和其他设置，每次只增减一个因素。若同时改了四项，只能报告四项合计的效果。先验证题目相同，再问速度相差多少。</p>
+<div class="wrap"><table><thead><tr><th>问题</th><th>在板上看什么</th><th>怎样排除误判</th></tr></thead><tbody><tr><td>CPU 是在算还是在等</td><td>EVAL 中的 user+system 增量 ÷ 墙钟增量</td><td>0.71 个核是时间等价量。进程阻塞等待设备时 CPU 时间少，不能据此断言没开线程</td></tr><tr><td>内存够不够</td><td>/proc/PID/status 的 VmRSS 与 getrusage 的 ru_maxrss</td><td>采样当前值与历史峰值分开。设备缓冲区另算，文件映射也会进入 RSS</td></tr><tr><td>存储 I/O 是否拖慢</td><td>重点区间前后读 ru_majflt 和 ru_minflt</td><td>主缺页可能等 I/O。结合关闭预读、锁页成功与否和词表精排计时做对照</td></tr><tr><td>NPU 是否在工作</td><td>成功提交次数、run 周期、/sys/kernel/debug/rknpu/load 两核读数</td><td>驱动滑窗有延迟。短阶段显示 0 不代表没执行，两核百分数也不能相加当总占用</td></tr><tr><td>函数在哪里慢</td><td>KV_STATS、NATIVE_KV、ATTN_NPU 分项</td><td>墙钟覆盖整个区间。并行线程 A 等 8 ms、B 等 7 ms，累计 15 ms，重叠时实际可能只过了约 8 ms</td></tr></tbody></table></div>
+<p>例如上表 103 输入的解码阶段，自研分档版两核 NPU 采样为 25.9% / 14.6%，官方 W8A8 为 31.4% / 0%。首段分别为 1.5% / 0.6% 和 2.9% / 0%。采样器约每 25 ms 读一次整机驱动数据，不能还原官方每个算子的调度。</p><p class="refs"><a href="../tools/int8_eval/board.py">Linux 采样实现</a> · <a href="../src/cpp/main.cpp">mark 与 run_request</a> · <a href="../src/cpp/base/profiling.hpp">计时器</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-7"><span>设计一个固定 prompt、长度、位宽和线程数的 A/B 实验。</span></label></li><li><label><input type="checkbox" id="task-8"><span>能选两个相互独立的证据，验证 CPU 等待或 NPU 执行。</span></label></li></ul>
+<details><summary>某个优化把 NPU 利用率从 40% 降到 25%，要撤掉吗？</summary><p>先看相同输出下 TTFT 和 TPOT。减少无效补齐会同时降低 NPU 忙时和延迟。若延迟升高，再看提交间隙、绑核、数据转换和同步。</p></details></article>
+</section>
+<section id="kernel"><div class="secno"><span>03　/　矩阵乘与双核调度</span><small></small></div><h2>把主干投影送上 NPU</h2><p>从一行点积开始，沿着内存布局、权重生命周期、核间依赖和词表访存找到真正省时的步骤。</p>
+<article id="kernel-1"><h3><span>03.1</span> 先让 CPU 和 NPU 算同一道题</h3>
+<p>拿到一个词向量，线性层要回答的第一个问题是“它和每一行权重分别有多匹配”。在 <a href="../src/cpp/model/qwen.hpp#L219">matmul_rows</a> 里，CPU 每次取一行 BF16 权重，转成 FP32，与输入逐元素相乘并累加。把这个循环展开，就得到了验证 NPU 的参考答案。</p>
+<pre>手算一行，先忽略偏置
+输入 x = [2, 1, 3]
+权重 W 的第 0 行 [1, 0, 2]   →   2×1 + 1×0 + 3×2 = 8
+权重 W 的第 1 行 [0, 4, 1]   →   2×0 + 1×4 + 3×1 = 7
+输出 y = [8, 7]</pre>
+<p>单行乘矩阵称为 GEMV。把 M 个位置的输入叠起来共用一份权重，就能做矩阵乘 GEMM。HF 文件中的 W 是 <code>[N,K]</code>，所以公式写作 <code>X[M,K] × Wᵀ[K,N] → Y[M,N]</code>。M 数输入位置，K 数每次点积的乘法项，N 数每行要得到几个结果。</p>
+<ol>
+<li>用 <code>--mode npu-one --npu-layer L0.q</code> 在未融合的基准路径只替换第一层 Q 投影，其他层保持 CPU 计算。针对相同输入再跑一份 CPU 结果。</li>
+<li>在 <a href="../src/cpp/npu/backend.hpp#L142">gemm_once</a> 检查 A 激活、B 权重、C 累加值。INT8 路径在 CPU 写 A 和首次写 B 后向设备同步，调用阻塞式 <code>rknn_matmul_run</code>，再向 CPU 同步 C，最后按尺度和零点还原浮点结果。</li>
+<li>先把两边相同的整数输入做点积，排除布局和同步错误。再拿还原结果对比浮点参考，衡量量化误差。可以用只有一维为 1 的输入定位权重列。上例输入改成 <code>[0,1,0]</code> 应取出 <code>[0,4]</code>。</li>
+</ol>
+<aside>早期 FP16 路径曾生成了与 CPU 相同的首 ID，进一步对拍发现 Q 投影全零，最大绝对误差达 16.05。残差保留了原信息，最终取最大值也可能掩盖中间错误。后来成功运行的 FP16 Attention 用了另一套矩阵布局和验证流程。<a href="exp-20261208-cpu-to-npu-journey.md">回看历史排查第 8、9 阶段</a></aside>
+<ul class="tasks"><li><label><input type="checkbox" id="task-9"><span>能解释 HF 权重为什么按输出行存放，并用单点输入检查转置方向。</span></label></li><li><label><input type="checkbox" id="task-10"><span>能区分整数累加错误、反量化误差和最终选词差异。</span></label></li></ul>
+<details><summary>若 C 全零，应当先调量化算法吗？</summary><p>先检查 A、B 样本及非零数、数据类型、维度顺序、缓冲区字节数和同步方向。确认相同整数输入的参考点积也接近零后，再检查尺度是否过大。</p></details></article>
+<article id="kernel-2"><h3><span>03.2</span> 把 32×32、4096+768、64+39 放回各自的位置</h3>
+<p><a href="../src/cpp/npu/backend.hpp#L431">gemm</a> 负责把大问题拆成多个可以独立提交的小问题。<a href="../src/cpp/base/quant.hpp#L24">to_quant_native</a> 则决定每个小问题的权重在内存中如何排列。读代码时先找切的是哪一维，再找结果如何拼回去。</p>
+<div class="wrap"><table><thead><tr><th>切分目标</th><th>本项目实例</th><th>正确的合并动作</th></tr></thead><tbody>
+<tr><td>M，输入位置</td><td>103 行按上限 64 拆成 64 和 39</td><td>保留前块 KV，后块位置从 64 开始。最后一行是位置 102。</td></tr>
+<tr><td>N，输出通道</td><td>gate 和 up 各自把 896 维扩到 4864 维</td><td>同一行输入得到 4096 个和 768 个不同答案，逐行拼成 4864 列。</td></tr>
+<tr><td>K，求和长度</td><td>down 把 4864 维压回 896 维</td><td>把激活和权重同步切成 4096 与 768 两段。两份结果都是 [M,896]，分别反量化后逐元素相加。</td></tr>
+</tbody></table></div>
+<p>前面的手算中，若沿 K 在第 2 项后切开，第 0 个输出由 2 和 6 相加得到 8。如果两段整数累加值是 20 和 30，合成尺度分别为 0.1 和 0.2，就要算 <code>20×0.1 + 30×0.2 = 8</code>。直接把整数相加再乘 0.1 只得到 5。4096 是这条实现采用的分段界限，不能推广成所有硬件、所有数据类型的统一上限。</p>
+<h4>为什么权重要排成小方块？</h4>
+<p>RK3576 的 <a href="../third_party/rknn/include/rknn_matmul_api.h#L397">INT8 原生 B 布局</a>要求按 <code>[N/32,K/32,32,32]</code> 存储。每组 32 个输出行内，先取每行的前 32 个输入维度，再取下一个 32 维。这样设备一次要的局部数据在地址上连续。块内共 1024 个 INT8 元素，占 1 KiB。换成这里用的 FP16 Attention，原生 B 块就变成 16×32。</p>
+<p>用一段对齐的 INT8 权重 <code>[64,96]</code> 练习，行、列都从 0 开始。第 33 行第 34 列在第 1 个行块、第 1 个列块，块内坐标为 (1,2)。每个行块有 3 个列块，因此从本段数据起点量起的偏移为 <code>(1×3+1)×1024 + 1×32 + 2 = 4130</code> 字节。原始行优先排列则为 <code>33×96+34 = 3202</code> 字节。数值没有变，地址变了。</p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-11"><span>能手画 gate 的两块输出并按行拼列，能解释 down 的两块为何需要各自还原。</span></label></li><li><label><input type="checkbox" id="task-12"><span>能从段内的行列号算出 INT8 原生布局字节偏移。</span></label></li></ul>
+<details><summary>为什么不能直接把两份 gate 输出连续复制到总缓冲区？</summary><p>M 大于 1 时，第一块的第 1 行会抢占第 0 行尾部。应当把每块第 r 行写到目标的 r×4864 加本块列偏移处。</p></details></article>
+<article id="kernel-3"><h3><span>03.3</span> 先消掉重复装载，再把首词和逐词的形状分开</h3>
+<p>想象每次回到第 0 层都要重做同一份权重量化。用时再短，重复上千次也会盖过真正的矩阵乘。早期 30 入、4 出的<a href="exp-20261208-cpu-to-npu-journey.md">权重常驻对照</a>里，两组均调用 8160 次，拆开计时才看清差别。</p>
+<div class="wrap"><table><thead><tr><th>旧版完整周期，秒</th><th>量化与排布</th><th>上传 B</th><th>阻塞运行</th><th>整周期</th></tr></thead><tbody>
+<tr><td>同形状轮换权重</td><td>138.3</td><td>5.0</td><td>2.10</td><td>153.7</td></tr>
+<tr><td>按层和分段常驻</td><td>5.8</td><td>0.3</td><td>1.76</td><td>14.5</td></tr>
+</tbody></table></div>
+<ol>
+<li><strong>运行时复用。</strong>给每个块取唯一名字，如 <code>L0.gate.nseg0</code>。首次分配并上传，后续保留 B 和量化参数，只替换激活。代价是增加设备缓冲区和文件描述符，入口需要检查 <code>RLIMIT_NOFILE</code>。</li>
+<li><strong>跨启动复用。</strong><a href="../src/cpp/quantize.cpp#L258">离线打包</a>把重排好的字节、尺度及必要补偿写入 QWPK。启动时仍要把 B 放到设备缓冲区。HF 原表继续用于查词和精排，不能单独拿一个 pack 执行完整模型。</li>
+<li><strong>解除形状绑定。</strong>同一份 B 不随 M 变化。预热时建立大批和单行两套上下文，各有 A、C。<a href="../src/cpp/npu/backend.hpp#L83">校验 B 的类型、尺寸和布局</a>后共享它，销毁时让借用方先退出。启用 <code>--kbatch 64 --decode-m1</code>，39 行尾块仍按 64 行档提交，只取有效结果。单行生成直接选 M1。</li>
+</ol>
+<p>为什么要多建一套上下文？旧逻辑只填第一行，硬件仍按配置好的整批运算。以下是早期 W8A8 调度探索，103 入、24 出，每档两轮。相同 M32 下，分档主要改善每个后续 ID 的等待。M64/M1 继续减少首段提交次数，但解码采样 RSS 比 M16/M1 高约 76 MiB。<a href="../results/int8-dec14/affinity.jsonl">固定档原始数据</a> · <a href="../results/int8-dec14/split.jsonl">分档原始数据</a></p>
+<div class="wrap"><table><thead><tr><th>配置</th><th>就绪首 ID / ms</th><th>后续每 ID / ms</th><th>解码 RSS / MiB</th></tr></thead><tbody>
+<tr><td>固定 M32</td><td>1027</td><td>84.00</td><td>830</td></tr>
+<tr><td>M32/M1</td><td>1034</td><td>67.60</td><td>839</td></tr>
+<tr><td>M16/M1</td><td>1261</td><td>68.44</td><td>814</td></tr>
+<tr><td>M64/M1</td><td>861</td><td>67.40</td><td>890</td></tr>
+</tbody></table></div>
+<ul class="tasks"><li><label><input type="checkbox" id="task-13"><span>能指出离线打包、设备常驻和共享 B 分别减少了哪一次工作。</span></label></li><li><label><input type="checkbox" id="task-14"><span>能根据延迟和常驻空间给出两种不同的 M 档位选择。</span></label></li></ul>
+<details><summary>输入 103 个 ID，M16 与 M64 各要分几块？生成 24 个 ID 再做几次单行前向？</summary><p>分别为 7 块与 2 块。Prefill 已给出首个 ID 所需的隐藏向量，因此后续需要 23 次单行前向。</p></details></article>
+<article id="kernel-4"><h3><span>03.4</span> 沿依赖关系决定融合、并行和等待</h3>
+<p>看一层中两处相似的分叉。Q、K、V 都读取相同的归一化输入。gate 和 up 也共享前馈层输入。前者合并为一次较大的矩阵乘，后者在单行解码时保留两条并行分支。判断标准是合并后实际还要提交几次、能否少搬数据，以及并行后要等多久。</p>
+<div class="wrap"><table><thead><tr><th>尝试</th><th>局部实测</th><th>保留的选择</th></tr></thead><tbody>
+<tr><td>融合 QKV</td><td>一次 1152 列用 0.117 ms，三路线程分开算用 0.208 ms</td><td>按列拆回 896、128、128 后分别加偏置。早期整周期差距约 0.5%，局部收益未等量传到整机。</td></tr>
+<tr><td>融合 gate、up</td><td>拼成 9728 列后仍需 4096、4096、1536 三块。早期 Prefill 约从 3.20 增到 3.93 秒</td><td>w60 维持两路独立投影。</td></tr>
+<tr><td>两路并行提交</td><td>四个分块串行 1.123 ms，双线程 0.806 ms，输出差值为 0</td><td>两路各写自己的输出，完成后再做 SiLU(gate) × up。</td></tr>
+</tbody></table></div>
+<p><a href="../src/cpp/model/qwen.hpp#L542">当前分支判断</a>里，单请求 Decode 配合 <code>--reuse-workers --split-cores</code>，用 OpenMP 复用 CPU 工作线程，gate 绑定 NPU 核 0，up 绑定核 1。常规多行 Prefill 仍依次提交两路。每次 run 会阻塞提交线程。只有依赖已满足的工作可以由另一线程提前开始，down 必须等门控乘法算完。<a href="worklog-20261209.md">微基准记录</a>和<a href="../results/exp-20261209-fuse-qkv.json">融合对照</a>支持这些取舍，不能单靠耗时反推出 DMA 与计算重叠的比例。</p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-15"><span>能画出前馈层两条分支及必须等待的位置。</span></label></li><li><label><input type="checkbox" id="task-16"><span>能举出调用数下降、实际时间却增加的例子。</span></label></li></ul>
+<details><summary>能否把 gate、up 各自的运行时间相加当成解码的延迟？</summary><p>不能。两个线程可以在同一段时间内等待设备。比较并行前后要从分叉前计到两路都完成，看墙钟经过的时间。</p></details></article>
+<article id="kernel-5"><h3><span>03.5</span> 最后一个 ID 为什么会等在 Linux 缺页上</h3>
+<p>选词时，最后一个位置得到 896 个数，词表有 151936 个候选。每个候选要和这 896 个数做一次点积。原表用 BF16 存储，一次全扫约 259.7 MiB。早期一次 16 步测试中，仅选词就占了解码 6045 ms 中的 4914 ms。先优化这一段更值得。</p>
+<ol>
+<li><a href="../src/cpp/npu/backend.hpp#L299">NPU 粗筛</a>把词表分为 37 个 4096 行块和一个 384 行尾块。38 块共用一次量化并同步的单行输入，按奇偶绑核。CPU 工作线程各保留局部候选再合并，避免保存完整分数表。</li>
+<li><a href="../src/cpp/model/qwen.hpp#L666">CPU 精排</a>取入围 ID 对应的原始 BF16 行重新点积。直接用 INT8 第一名曾在第 3 个词就分叉。旧<a href="../results/exp-20261209-head-topk-sweep.json">五题测试</a>中，保留 64、128 个候选的结果与保留 256 个一致，降到 32 个时有 4 题不同。漏掉的正确答案无法通过精排找回。</li>
+<li><strong>只算 64 行还慢，改查页面。</strong>每行 1792 字节，看似只要读 112 KiB，候选 ID 却很分散。文件通过 mmap 映射后，访问的页未必驻留内存。在精排前后取 <code>getrusage</code> 的 <code>ru_majflt</code> 差值，统计需要 I/O 的主缺页。</li>
+</ol>
+<div class="wrap"><table><thead><tr><th>历史 16 步，64 个候选</th><th>主缺页</th><th>精排或处理代价</th></tr></thead><tbody>
+<tr><td>初次定位</td><td>451 次</td><td>精排 361.3 ms</td></tr>
+<tr><td>仅建议预读，或在预热前逐页触碰</td><td>各 451 次</td><td>后者预读花了 1845 ms，后续分配仍可能挤出页面</td></tr>
+<tr><td>预热后锁页</td><td>0 次</td><td>精排 2.4 ms，初始化多付约 1912 ms 锁页</td></tr>
+</tbody></table></div>
+<p>由<a href="../results/exp-20261209-head-rerank-pagefault.json">缺页对照</a>可见，数据放在哪里改变了同一组点积的等待。<a href="../src/cpp/main.cpp#L278">入口程序</a>会在开启相关选项时放弃已上传 pack 的映射驻留页，却对还要反复访问的 BF16 词表调用 mlock。锁页成功时把候选提高到 256，失败则用 64。上线时要同时看锁页日志、启动成本和系统可用内存。</p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-17"><span>能解释粗筛为何可能漏答案，并说出如何测召回。</span></label></li><li><label><input type="checkbox" id="task-18"><span>能说明哪一类页适合释放，哪一类页值得锁住。</span></label></li></ul>
+<details><summary>怎样测量量化粗筛是否漏掉最佳 ID？</summary><p>固定相同的隐藏向量，用原始 BF16 全词表做参考，统计其最佳 ID 出现在粗筛候选集中的比例。逐个改变候选数，同时记录精排时间、主缺页和命中率，避免不同生成前缀混淆结论。</p></details></article>
+</section>
+<section id="quant"><div class="secno"><span>04　/　量化与输出质量</span><small></small></div><h2>让整数点积保留模型的判断</h2><p>先手算一次有零点的量化，再看逐层校准、中文困惑度和部署开销怎样共同决定方案。</p>
+<article id="quant-1"><h3><span>04.1</span> 把一次浮点乘法变成整数点积</h3>
+<p>拿一层的 Q 投影举例。输入激活 A 有 m 行，每行是一个 token 在这一层的 896 个特征。训练好的权重 W 有 896 行，每行决定一个输出特征。取 A 的第 r 行和 W 的第 i 行做点积，就得到输出的一个数。每次请求会改变 A，W 可以一直复用。这个区别决定了<strong>权重在虚拟机离线量化，激活在板端逐行动态量化</strong>。</p>
+<p>W8A8 表示两者各用 8 位整数表示。每段点积在 NPU 上累加成 INT32。CPU 恢复浮点结果，再做偏置、归一化或残差等计算。KV 存储、Attention 的两次矩阵乘、词表精排可以各自选数据类型。知道主干是 W8A8，还得逐个确认这些部分的精度。</p>
+<h4>把 896 维缩成 3 维，算出同一个输出</h4>
+<p>设 A = [1, 0, 1]，W = [−1, 0, 7]。原始输出为 −1 + 0 + 7 = 6。量化相当于在数轴上画等距刻度，步长 s 代表两个相邻整数之间的距离，零点 z 是实数 0 对应的整数。编码取 <code>q = clip(round(x / s) + z)</code>，解码取 <code>x̂ = s × (q − z)</code>。clip 把超界的数限制在编码范围内。</p>
+<ol>
+<li><strong>激活用对称量化。</strong>项目取 sA = max|A| / 127，zA = 0，整数范围 [−127, 127]。这行的步长为 1/127，编码为 [127, 0, 127]。遇到全零行则设 s = 1、z = 0，避免除零。</li>
+<li><strong>权重改用非对称量化。</strong>对称时步长为 7/127 ≈ 0.0551，负半边只用到 −1。让区间贴近数据且包含 0，取最低值 lo = −1，最高值 hi = 7。用满 [−128, 127] 后，sW = (hi − lo) / 255 ≈ 0.0314，zW = round(−lo / sW) − 128 = −96，编码为 [−128, −96, 127]。刻度更细了，但实数 0 现在写成 −96。</li>
+<li><strong>NPU 做整数点积。</strong>返回 C = 127 × (−128) + 0 × (−96) + 127 × 127 = −127。若直接乘两个步长，会得到 −0.0314，连符号都错了。</li>
+<li><strong>CPU 补回零点。</strong>每个权重编码都偏移了 −96，导致总和多出 −96 × ΣqA。于是 C′ = −127 − (−96) × 254 = 24257。恢复浮点得到 24257 × (1/127) × (8/255) ≈ <strong>5.9922</strong>。和 6 之间仍有舍入误差。</li>
+</ol>
+<h4>把算例对到 C++</h4>
+<pre><code>C′ = Σ(qA × qW) − zW × ΣqA − zA × Σ(qW − zW)
+Y[r,i] ≈ C′ × sA[r] × sW[i]</code></pre>
+<p>把 <code>Σ((qA − zA) × (qW − zW))</code> 展开就得到上式。最后一项的括号已经包含两个零点相乘的部分。<a href="../src/cpp/base/quant.hpp#L24">to_quant_native</a> 每个权重段按输出行算 sW、zW 和中心化行和，<a href="../src/cpp/quantize.cpp#L324">写入量化包</a>。<a href="../src/cpp/npu/backend.hpp#L211">板端代码</a>只在权重非对称时求激活行和，只在激活非对称时计算 zA，最后做<a href="../src/cpp/npu/backend.hpp#L271">整数补偿</a>。额外扫描和元数据读写都会花时间。</p>
+<p><strong>为什么一行激活要单独量化？</strong>假设同一批有两行峰值分别为 127 和 0.1。共用步长 1 时，第二行每个数都舍入成 0。给它独立步长 0.1/127 后，它也能用满整数范围。<a href="../results/exp-20261209-per-token-scale-and-warmup.json">一次历史回归测试</a>中，切换为逐 token 步长后，批量 1、4、16、33 在同一示例的 16 个生成 ID 上与 CPU 基线一致。这个检查能捕获合批引起的分叉，不能证明任意提示词都一致。</p>
+<aside><strong>存储分块与量化分组要分开看。</strong>整数权重按 32 × 32 搬运，896 列分成 28 块，当前整行仍共用一个步长。若每 128 列各有一个步长，896 列就有 7 个不同权重系数。当前接口一次只给一个整数和，无法从中拆回七个部分和。可以沿 K 拆成七次计算再分别还原，但要多付提交和读回成本。<a href="../src/cpp/npu/backend.hpp#L452">down 投影</a>已经用类似思路处理超长 K，4864 列拆成 4096 与 768，各自恢复浮点后相加。</aside>
+<h4>为什么没直接换成 W4A8</h4>
+<p>W4 每字节放两个权重，偶列占低四位，奇列占高四位。相同峰值下，对称步长由峰值除以 127 变为除以 7，离群值更容易压缩普通权重的可用刻度。<a href="../results/exp-20261208-w4a8-vs-w8a8.json">早期 8 token 板测</a>中，W8 换成 W4 后，NPU run 从 1668 降到 1257 ms，但包含在线转换的整周期从 14.77 增至 17.10 秒。那轮自由生成的两份文本不同，不能把它们各自的分数当作同一份文本上的模型困惑度。</p>
+<p><a href="../results/exp-20261209-awq-gptq-perrow.json">另一轮固定 WikiText 片段的离线模拟</a>里，W8 直接舍入、AWQ 缩放与裁剪、GPTQ 利用校准输入补偿舍入误差的 PPL 依次为 41.30、40.57、39.37。W4 从直接舍入的 118.72 降到 GPTQ 的 103.51，仍远高于浮点的 38.03。W4 的 AWQ 搜索超时，没有可比结果。模拟的层替换范围和部署不同，这些数字只用于筛选下一步候选算法。</p>
+<p><strong>另一种试法是重分配范围。</strong>若某个激活通道特别大，SmoothQuant 把它除以一个正数，同时把对应权重列乘回这个数，浮点点积保持不变，量化后的舍入位置却变了。<a href="../results/exp-20261207-p5-smoothquant.json">早期独立的 W4A8 路线</a>中，12 个提示里有 11 个的生成文本在 HF 参考模型下得分改善，但解码从约 17.4–18.4 降到 14.6–15.0 token/s。每层多出逐通道乘法和缩放向量读取。那轮评分随生成文本改变，不能和下表的固定目标 PPL 横向比较。</p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-19"><span>手算上述点积，解释为什么 INT32 输出是负数，补偿后却接近 6。</span></label></li><li><label><input type="checkbox" id="task-20"><span>在离线量化器中找到 zW 和中心化行和，再在板端找到它们的使用位置。</span></label></li><li><label><input type="checkbox" id="task-21"><span>说明 32 × 32 的内存布局为什么不能推出每 32 列独立量化。</span></label></li></ul>
+<details><summary>自测 · 如果只让激活非对称，哪些补偿还要做？</summary><p>此时 zW = 0，可以省掉在线计算 ΣqA。还需从整数点积中减去 zA × ΣqW。权重固定，ΣqW 可提前存进包中。</p></details></article>
+<article id="quant-2"><h3><span>04.2</span> 从一个预测错误追到 w60 的选择</h3>
+<p>模型把正确答案排第二时，给它 40% 概率和 0.01% 概率都算 Top-1 失误。困惑度 PPL 能区分这两种情况。固定真实前缀，让模型给下一个真实 token 打分，逐个记录 <code>−ln p</code>，先对全部位置取平均再取指数。若两个目标的概率分别为 1/2 和 1/8，PPL 就是 <code>1 / √(1/2 × 1/8) = 4</code>。数值越低，模型给真实目标的几何平均概率越高。</p>
+<h4>按三步定位精度损失</h4>
+<ol>
+<li><strong>排除打包错误。</strong><a href="../tools/int8_eval/verify_affine.py">独立验包脚本</a>从原始权重重算编码、步长、零点和行和。若整数补偿不对，先修程序。确认一致后，才讨论舍入方式的优劣。</li>
+<li><strong>把输出头固定。</strong>板上导出各位置隐藏状态，统一接 HF 全词表 FP32 投影。每段清空 KV，共 593 个中文和 1275 个英文目标。这个代理 PPL 衡量主干，无法评估原生候选粗筛是否漏掉好词。合并 PPL 受英文位置数影响更大。</li>
+<li><strong>逐位置找差距，再独立改 W 与 A。</strong><a href="int8-affine.md">“重复”之后预测“请求”</a>时，全对称给真实目标的概率为 0.09232%，仅改 W 后升到 0.3570%，该位置的损失减少约 1.35。它提示权重精度值得查，单个位置还无法锁定出错层。</li>
+</ol>
+<h4>用有限预算把补偿留给更需要的投影</h4>
+<p>每层将融合 QKV、O、gate、up、down 视作五组，24 层共有 120 组。<a href="../tools/int8_eval/mixed_calibrate.py#L43">校准脚本</a>用另选四段各 64 token 的文本取浮点输入，固定输入后切换四种策略。每组算 <code>NMSE = Σ(量化输出 − 浮点输出)² / Σ浮点输出²</code>。w60 固定激活对称，把仅改 W 所带来的 NMSE 降幅从大到小排，选前 60 组。它混合的是零点策略，位宽一直是 W8A8。</p>
+<p><a href="../results/int8-mixed/w60.tsv#L17">策略表</a>中 L3.o 用 wa，L3.gate 用 sym。总计 8 组 QKV、19 组 O、16 组 up、17 组 down 改动权重，gate 全保留对称。离线传 <code>--mix-policy w60.tsv</code> 生成 v3 包，运行时从包读每段策略，不再传全局 <code>--affine-a</code>。</p>
+<h4>同一轮性能对照与固定语料评分</h4>
+<p>每项性能用 103 个输入 ID，生成 24 个 ID，轮换跑三次取中位数。首词从就绪起算，TPOT 取后续 23 个间隔的平均。统一策略的质量列复用相同 ID、相同参考头的上一轮评分。这里是<a href="../results/int8-mixed/summary.json">混合量化实验</a>阶段，后续切换 KV 和 Attention 内核时需要重新建立基线。</p>
+<div class="wrap"><table><thead><tr><th>策略</th><th>中文 PPL</th><th>合并 PPL</th><th>首词 ms</th><th>TPOT ms</th></tr></thead>
+<tbody>
+<tr><td>全对称</td><td>44.493</td><td>28.745</td><td>907.3</td><td>70.15</td></tr>
+<tr><td>仅 W 非对称</td><td><strong>42.673</strong></td><td>28.281</td><td>1023.3</td><td>69.99</td></tr>
+<tr><td>仅 A 非对称</td><td>43.933</td><td>28.422</td><td>1019.9</td><td>70.03</td></tr>
+<tr><td>W、A 都非对称</td><td>43.488</td><td><strong>28.217</strong></td><td>1023.7</td><td>69.34</td></tr>
+<tr><td>30 组双非对称</td><td>44.199</td><td>28.726</td><td>918.2</td><td>69.47</td></tr>
+<tr><td><strong>w60</strong></td><td>44.035</td><td>28.557</td><td>916.3</td><td>68.73</td></tr>
+<tr><td>120 项动态规划</td><td>44.577</td><td>28.544</td><td>942.8</td><td>69.60</td></tr>
+<tr><td>RKLLM W8A8</td><td>44.316</td><td>30.068</td><td>1203.1</td><td>69.90</td></tr>
+</tbody></table></div>
+<p><strong>怎么选？</strong>本组追求中文 PPL 最低可选仅 W 非对称。首词预算接近全对称时，w60 多花约 9 ms，中文 PPL 降低约 0.46。自研各配置解码 RSS 约 892 MiB，TPOT 的三轮范围有重叠，不能凭这几次认定某个配置稳定领先。小样本结果也不能代替通用问答能力评测。</p>
+<aside><strong>一次很有用的失败。</strong>每启用一个非对称操作数记一项，动态规划在 120 项预算内最小化局部 NMSE 之和。它在三个混合方案中局部误差最小，中文 PPL 却比全对称还高。校准时各层接收的是原始浮点输入，部署时上一层误差会改变下一层输入。局部误差更低不保证真实词的概率更高。完整决策见<a href="int8-mixed.md">混合策略消融</a>。</aside>
+<ul class="tasks"><li><label><input type="checkbox" id="task-22"><span>用两个目标的概率算出 PPL，并解释它与 Top-1 命中率的区别。</span></label></li><li><label><input type="checkbox" id="task-23"><span>在策略表中数出 60 个 wa，按投影类别解释它们如何分布。</span></label></li><li><label><input type="checkbox" id="task-24"><span>分别按中文 PPL、合并 PPL 和首词预算选择策略，给出实际数字与限制。</span></label></li></ul>
+<details><summary>自测 · 两套配置的 PPL 可以直接取平均来合并语料吗？</summary><p>每套配置要分别评分。对于同一套配置的两段语料，应先将各段 PPL 取自然对数，按有效目标数加权平均，再取指数。这里中文与英文的权重分别是 593/1868 和 1275/1868。</p></details></article>
+</section>
+<section id="kv"><div class="secno"><span>05　/　GQA 与 CPU 访存</span><small></small></div><h2>把读七遍的历史改成读一遍</h2><p>理解 CPU 上的数据复用，才能为 NPU 选一个足够强的对照组。</p>
+<article id="kv-1"><h3><span>05.1</span> 一次取出 K，让七个查询头一起用</h3>
+<p>每层共有 14 个查询头，只有 2 个 KV 头。对于第 h 个查询头，读第 ⌊h/7⌋ 个 KV 头。这个关系是模型架构本来就有的 GQA。旧版虽然存了两份 KV，循环却让七个头分别从头扫一遍。优化改变了<strong>读数据的顺序</strong>。</p>
+<pre>旧循环    对每个查询头 h
+              对 t 从 0 到当前位置，读 K[t]，与 Q[h] 点积
+              沿 t 归一化，再遍历 t 读 V[t] 并累加
+
+新循环    对每个 KV 头 g
+              对每个 t 读一次 K[t]，分别和 7 条 Q 点积
+              对 [T,7] 的每一列单独做 Softmax
+              对每个 t 读一次 V[t]，更新 7 条输出</pre>
+<p>同一头相邻位置在 [T,2,64] 的布局下相距 2×64×4=512 字节，换成 [2,T,64] 后相距 256 字节，连续加载更简单。NEON 是 Arm 的向量指令集，能用一条 128 位指令同时处理 4 个 FP32 元素。内核分两路累加，把部分乘加的依赖拆开。运算次序变化会改变浮点末位，后续贪心选词也可能分叉。</p>
+<h4>单项和组合都要测 · 103 输入，24 输出，单线程解码，三轮中位数</h4>
+<div class="wrap"><table><thead><tr><th>方式</th><th>处理变化</th><th>Prefill 注意力 / ms</th><th>解码注意力 / ms</th><th>TPOT / ms</th></tr></thead><tbody><tr><td>plain</td><td>通用缓存，同样逐头</td><td>182.83</td><td>8.52</td><td>71.04</td></tr><tr><td>gqa</td><td>一次复用七头</td><td>103.54</td><td>4.70</td><td>66.63</td></tr><tr><td>neon</td><td>只改点积与加权累加</td><td>141.73</td><td>5.85</td><td>67.59</td></tr><tr><td>head</td><td>只让同头连续</td><td>159.97</td><td>7.38</td><td>69.55</td></tr><tr><td>gqa + neon</td><td>分组和向量化</td><td>80.42</td><td>3.51</td><td>64.86</td></tr><tr><td>再加 head</td><td>同头连续</td><td>74.14</td><td>3.10</td><td>64.82</td></tr><tr><td>改加 online</td><td>32 个位置一块</td><td>85.20</td><td>3.62</td><td>64.92</td></tr><tr><td>改加 paged</td><td>16 个位置一页</td><td>85.04</td><td>3.56</td><td>64.21</td></tr></tbody></table></div>
+<p>最后三行都和 gqa + neon 比。head 让内核快了 0.41 ms，整步只快 0.04 ms，已经接近噪声。paged 整步略快但内核更慢，在另一长度也未复现优势。分页的稳定价值在于可按需分配和共享。</p>
+<p>换成 999 输入，单线程原始 legacy 解码注意力为 89.03 ms，组合为 25.37 ms。整步由 152.98 降到 89.23 ms，减少的约 64 ms 基本可以由注意力解释。组合再换两个解码线程，另一组实测约 78.15 ms。每行只有两个独立的 KV 组，线程数再加大也不会自动多出任务。</p>
+<p class="refs"><a href="../src/cpp/model/kv_attention.hpp">dots 与 accumulate</a> · <a href="../results/kv-ablate/summary.csv">各开关逐项数据</a> · <a href="kv-ablation.md">KV 消融与质量</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-25"><span>能画出 14 对 2 的头映射，解释为什么每列要各算自己的分母。</span></label></li><li><label><input type="checkbox" id="task-26"><span>能区分复用数据、向量化、线程并行三种优化。</span></label></li></ul>
+<details><summary>七头共用一次读取，整个注意力能快七倍吗？</summary><p>七条查询的点积、指数和加权累加还要分别计算。旧循环也可能命中缓存。减少七次逻辑遍历不等于外部总线流量恰好减少七倍。</p></details></article>
+<article id="kv-2"><h3><span>05.2</span> 降低 KV 位宽，为什么省内存却变慢？</h3>
+<p>一行 FP32 KV 横跨 24 层，占 <code>24 × 2份 × 2头 × 64维 × 4字节 = 24 KiB</code>。旧的全长 32768 位置预分配需要 768 MiB。103 入 24 出只需 126 个位置，即约 2.95 MiB。分页按 16 对齐到 128 个位置，实际约 3 MiB。</p>
+<div class="wrap"><table><thead><tr><th>999 入，24 出，双线程组合</th><th>实分配 KV</th><th>解码注意力 / ms</th><th>TPOT / ms</th></tr></thead><tbody><tr><td>FP32</td><td>23.95 MiB</td><td>14.85</td><td>77.62</td></tr><tr><td>FP16</td><td>11.98 MiB</td><td>16.61</td><td>79.41</td></tr><tr><td>INT8 加尺度</td><td>6.36 MiB</td><td>17.07</td><td>79.32</td></tr></tbody></table></div>
+<p>这组独立三轮对照固定 gqa+neon+head。FP32 可以直接拿指针。FP16 读出来要展开，INT8 还要按每个 64 维向量的尺度反量化，额外指令抵消了节省读取的收益。一个 INT8 向量由 64 字节数据加 4 字节尺度组成，所以并非严格四分之一。压缩表示对内存紧张有意义，对这组追求低延迟的单请求则没有优势。</p>
+<aside>分清两个开关。<code>--kv-mode …+f16</code> 改变分页缓存本身的存储。<code>--attention npu-resident</code> 保留原缓存，再生成一份 NPU 能直接用的 FP16 矩阵。前者省容量，后者用额外容量换时间。</aside><p class="refs"><a href="../src/cpp/model/kv_cache.hpp">Cache::store、read 和 bytes</a> · <a href="../results/kv-ablate/summary.csv">compact 组</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-27"><span>算出 1、1024、8192 个位置的 FP32 KV 容量。</span></label></li><li><label><input type="checkbox" id="task-28"><span>说清 scale 为什么也占内存，量化后的读侧要多做什么。</span></label></li></ul>
+<details><summary>每步只有一行新输入，为什么上下文越长，延迟还在涨？</summary><p>新增写入量近似固定，但新的 Q 必须和以前所有可见的 K 匹配，再汇总对应的 V。缓存免去了重新推导旧 K、V 的投影，依然要读它们。</p></details></article>
+</section>
+<section id="npu"><div class="secno"><span>06　/　Attention 迁移</span><small></small></div><h2>让两颗 NPU 核各算一组头</h2><p>比较 Prefill 与 Decode 的形状，解释同一项迁移为何出现相反的速度变化。</p>
+<article id="npu-1"><h3><span>06.1</span> 把两次动态矩阵乘交给 NPU</h3>
+<p>投影的 B 是训练好的固定权重，可以离线打包。注意力的 B 分别来自本次请求的 K 和 V，每增加一个位置都会变化。只说“矩阵乘都适合 NPU”解释不了为什么第一版解码变慢。</p>
+<div class="flow"><b>CPU<small>RoPE、写入 KV</small></b><b>NPU 0 / 1<small>Q × Kᵀ</small></b><b>CPU<small>遮罩、指数</small></b><b>NPU 0 / 1<small>权重 × V</small></b><b>CPU<small>归一化、拼头</small></b></div>
+<p>每个 NPU 核负责一个 KV 头。把 m 行的 7 个查询头摊平成 7m 行。103 输入的第二块 m=39，每个核要处理 273 行。当前历史 103 个位置，宽度 W 补到 128。第一步 <code>[273,64] × [64,128] → [273,128]</code>，第二步 <code>[273,128] × [128,64] → [273,64]</code>。实际 KV 只需 103 行，补齐部分权重为 0。新生成一步每核只剩 7 条查询，原来搬运的同样一份 KV 只能给 7 行用。</p>
+<h4>跨 4096 个位置后，怎样保证概率仍然正确？</h4>
+<p>每次只保留一块分数。记历史最大分数为 a，未归一化分子为 U，分母为 D。下一块把最大值抬高到 b 时，先把 U、D 都乘 exp(a−b)，再加新块的贡献。最后才算 U/D。这样避免直接对很大的数求指数。</p>
+<p>用第一章的两个位置做一次分块。第一块只有分数 0，U=[2,0]，D=1。第二块分数 ln 3 更高，旧的 U 和 D 都要乘 ⅓。加入 [0,4] 后，U=[⅔,4]，D=4/3，相除仍为 [0.5,3]。若两块各做一次完整 Softmax 再等权平均会得到 [1,2]，已经改变模型。</p>
+<p>实现使用 FP16 输入和 FP32 输出。第二次矩阵乘吃的是未除分母的指数权重，最后由 CPU 归一化。思路与 FlashAttention 的分块和在线归一化有关。这里分数仍会回到 CPU，还有同步和布局转换，不能宣称完成了片上融合的 FlashAttention。</p>
+<div class="wrap"><table><thead><tr><th>999 入，12 出，三轮中位数</th><th>就绪 TTFT / ms</th><th>Prefill 注意力 / ms</th><th>每步注意力 / ms</th><th>TPOT / ms</th></tr></thead><tbody><tr><td>CPU 分组 + NEON</td><td>11894.80</td><td>5475.99</td><td>16.64</td><td>79.15</td></tr><tr><td>NPU 全程，标量指数</td><td>9720.17</td><td>3048.10</td><td>24.73</td><td>87.44</td></tr><tr><td>NPU 全程，NEON 指数</td><td>8498.15</td><td>1826.07</td><td>23.59</td><td>84.08</td></tr><tr><td>仅 Prefill NPU，NEON 指数</td><td>8515.34</td><td>1829.08</td><td>16.49</td><td>80.82</td></tr></tbody></table></div>
+<p>查看 <code>ATTN_NPU</code>，仅 Prefill 下放时，Softmax 相关累计线程时间约从 3816 降到 1686 ms。实现以四个浮点数为组，将 x 写成 k·ln2+r，再用小范围多项式近似 exp(r)。版本间还调整了形状缓存，单独归因要谨慎。新版本把该阶段的注意力墙钟缩短约三分之二，整段首 ID 等待只缩短 28.4%，其他投影仍需原样执行。</p>
+<p>十段语料的 CPU / NPU 向量版总体 PPL 为 28.7227 / 28.6163，中文为 44.2424 / 44.7154，Top-1 一致率 90.20%。整体略降同时中文略升。短提示的 12 个 ID 相同不能替代覆盖更多位置的质量检查。</p>
+<p class="refs"><a href="../src/cpp/npu/attention.hpp">Engine::attend 与 exp_neg</a> · <a href="../results/attention-npu/summary.csv">速度</a> · <a href="../results/attention-npu/quality_neon.json">十段评分</a> · <a href="attention-npu.md">板端实现与测法</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-29"><span>写出 64、39、1 个输入行对应的单核 Q 行数。</span></label></li><li><label><input type="checkbox" id="task-30"><span>推导跨块 Softmax 的两项重标定，并区分主干和注意力的精度。</span></label></li></ul>
+<details><summary>103 输入、12 输出，全程 NPU 时 QKᵀ、PV 各提交多少次？</summary><p>每个阶段块未超过 4096，24 层 × 2 个 KV 头 ×（2 次预填充 + 11 次解码）= 各 624 次。仅 Prefill 下放则各 96 次，均排除预热。</p></details></article>
+</section>
+<section id="res"><div class="secno"><span>07　/　原生 KV 常驻</span><small></small></div><h2>只为新增的 K 和 V 付转换成本</h2><p>本轮重点。把异常延迟追到历史矩阵重排，验证复用后的收益、额外内存和扩容代价。</p>
+<article id="res-1"><h3><span>07.1</span> 追加 1 行，为什么曾经要重排 4094 行？</h3>
+<p>4071 个输入，生成 24 个 ID。在最后一次前向时，已经写了 4071+23=4094 个位置。旧版每次为每层的两个头重新打包全部 K 和 V，因此这一轮要处理 4094×48=196512 对。只有最后 48 对是新内容。<strong>可以保留旧矩阵的字节，只更新变化的部分。</strong></p>
+<ol><li><strong>找对缓冲区。</strong>按请求跟踪对象、层、KV 头、4096 位置的历史块定位。每块用 RKNN 的无上下文分配接口保存 FP16 数据，矩阵形状改变后重新绑定 B，避免和某次 M 的算子实例一起被销毁。常驻指 NPU 可访问的内存，不能保证常住片上 SRAM。</li>
+<li><strong>找出需要改写的后缀。</strong>写分页 KV 时原子记录这一层最早修改的位置。并行写入结束后，取它与现有有效长度的较小者。若已有 999 个位置，新行索引为 999，只更新 [999,1000)。若位置 15 被改写，从 15 开始重建，宁可多做一些，也避免错用旧结果。</li>
+<li><strong>按地址写 K 和 V。</strong>逻辑 Kᵀ 为 [64,W]，原生布局 [W/16,2,16,32]。每个位置的 64 维分成两个 32 维块。V 是 [W,64]，原生布局 [4,W/32,16,32]，追加一行需把每个通道写到各自的时间槽。四行对齐时一起转置，零散行单独写，防止覆盖邻居。</li>
+<li><strong>同步并计算。</strong>已封满且没有修改的历史块跳过显式 B 同步，尾块仍整体同步。每步仍要读历史、算全部相关分数。每行追加的转换量近似固定，完整解码注意力依然随历史增长。</li>
+<li><strong>处理变化。</strong>W 从 64 按二倍增长到 4096。扩容时直接复制原生 K，V 的四组按新跨度分别搬运。回退时把失效区清零，防止被遮罩的旧溢出值通过 0×∞ 形成 NaN。分叉请求拥有各自的原生副本。</li></ol>
+<pre>示意伪代码 · 一层中的一个 KV 头
+keep = min(已打包的连续长度, 本轮最早修改位置, 当前有效长度)
+如果宽度变化      搬迁旧的原生字节，调整 V 的组间距
+如果有效长度缩短  清零失效尾部
+仅转换 [keep, 当前有效长度) 的新 K 和 V
+绑定这一层的 B → 同步脏块 → 执行 QKᵀ、Softmax、PV
+两个头都成功后才能推进有效长度</pre>
+<p>检查地址也可以手算。取块内时间 t=33，通道 d=17，W=128。V 的 FP16 元素下标为 <code>⌊d/16⌋×W×16 + ⌊t/32⌋×512 + (d%16)×32 + t%32 = 2593</code>。W 翻倍时这一组的起点也改变，所以不能把原 V 按旧字节顺序一次搬完。</p>
+<p class="refs"><a href="../src/cpp/model/kv_cache.hpp">Changes::mark</a> · <a href="../src/cpp/npu/attention.hpp">Tile、append_rows、Engine::run</a> · <a href="../tools/int8_eval/resident_test.cpp">改写与回退测试</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-31"><span>算出一层一个头的 V 字节偏移，并解释 K 和 V 迁移的区别。</span></label></li><li><label><input type="checkbox" id="task-32"><span>能说明改写、回退、页池地址复用三种情况下怎样避免旧数据污染。</span></label></li></ul>
+<details><summary>常驻后历史 KV 的开销已经变为常数了吗？</summary><p>只有正常追加时重新转换的行数固定为 48 对。读历史、算注意力、同步尾块仍有成本，跨块与扩容还会产生额外工作。</p></details></article>
+<article id="res-2"><h3><span>07.2</span> 从变少的打包行数，追到每个 token 节约的毫秒</h3>
+<p>以下使用同一版 w60 主干、FP32 分页 KV 和 4–7 号 CPU 核。选输入长度查看同一组的对比。绿色段是注意力，灰蓝段是用 TPOT 减注意力所得的近似余量。各列单取中位数，余量不能当成独立测量的分项。</p>
+<div id="benchLab" class="lab"><div class="labcap"><b>解码时间分解 · ms / token</b><select id="benchN" aria-label="选择实测的输入长度"><option>103</option><option selected>999</option><option>1023</option><option>4071</option></select></div><div id="benchBars" aria-live="polite"></div></div>
+<div class="wrap"><table><thead><tr><th>输入 / 轮数</th><th>原全量 → 常驻 TPOT / ms</th><th>其中注意力 / ms</th><th>常驻新增活跃 KV</th><th>输出 ID 数</th></tr></thead><tbody><tr><td>103 / 3</td><td>70.88 → 68.65</td><td>8.80 → 7.89</td><td>1.5 MiB</td><td>12</td></tr><tr><td>999 / 3</td><td>85.15 → 72.81</td><td>23.54 → 12.75</td><td>12 MiB</td><td>12</td></tr><tr><td>1023 / 1</td><td>90.99 → 81.89</td><td>30.76 → 22.34</td><td>24 MiB</td><td>12</td></tr><tr><td>4071 / 1</td><td>122.68 → 87.38</td><td>63.91 → 27.12</td><td>48 MiB</td><td>24</td></tr></tbody></table></div>
+<p><strong>用 999 输入复核。</strong>生成 12 个 ID 只走 11 步。原重排共 (1000+…+1010)×48=530640 对，新增量路径 11×48=528 对。TPOT 降 14.5%，TTFT 却从 8284 变成 8301 ms。即使完全消掉原来 23.54 ms 的注意力，其他工作也占约 61.61 ms。瓶颈占比决定了端到端的优化上限，这就是 Amdahl 定律的用法。</p>
+<p><strong>把代价也列出来。</strong>103 输入时 CPU 解码 Attention 为 65.70 ms/步，比常驻更快。999 时 CPU 为 80.13 ms/步，常驻更快。4071 的常驻 TPOT 降低 28.8%，只做过一轮；原生缓存活跃 48 MiB，含形状缓存引用的 B 分配约 49.75 MiB，峰值 RSS 约从 1099.65 到 1136.18 MiB。不同口径的内存不能简单相加。</p>
+<h4>为什么要保留每个 ID 的时间戳</h4>
+<p>1023 输入后，第一次回填使长度到 1024，下一次到 1025，宽度翻倍，搬运了 12 MiB 的旧矩阵。常驻版相邻三步为 81.03、<strong>146.41</strong>、74.03 ms。一次尖峰同时含分配、搬运和新形状初始化，不能把 146 ms 全算作内存复制。</p>
+<div class="spark" id="spike"><b>扩容请求的 11 个生成间隔</b><div class="columns"></div><small>第 2 步跨过 1024 个位置 · 单次观测</small></div>
+<p>再查同步量。999 的对照中两条 NPU 路径都向驱动请求同步 138412032 字节的 B 缓冲区。怎么来的？每步 1024 个补齐位置 × 24 层 × 2 个头 × K、V 两份 × 64 维 × 2 字节，即 12 MiB。11 步共 132 MiB。重排量虽然大降，显式同步的区间仍然一样大。是否能用更小的同步粒度，取决于驱动接口和实测成本。</p><p><strong>数值验收。</strong>100 组对照中 827008 个 FP32 输出与原 NPU 重排版逐位一致。四档已测生成 ID 相同，十段隐藏状态哈希也和上一版相同。可沿用相同词表评分下的 PPL 28.6163，这里没有另算一次。与 CPU Attention 的 90.20% Top-1 一致率属于另一组比较。</p>
+<p class="refs"><a href="../results/resident-kv/summary.csv">完整模型各组汇总</a> · <a href="../results/resident-kv/boundary.jsonl">扩容事件</a> · <a href="resident-kv.md">常驻实现报告</a> · <a href="../results/resident-kv/test.txt">差分测试</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-33"><span>根据前缀和输出数计算两种实现的打包量，区分转换行数与同步字节。</span></label></li><li><label><input type="checkbox" id="task-34"><span>能根据输入长度与延迟目标给出调度建议，并说出尚未测的场景。</span></label></li></ul>
+<details><summary>怎样继续减少扩容停顿？</summary><p>可对照尝试预留下一档容量、提前创建形状或固定宽度分页。分别记录首 ID、单步尾延迟、总内存和复制量。预留会吃掉内存，太小的固定页可能增加提交次数。这些仍是待验证假设。</p></details></article>
+</section>
+<section id="memory"><div class="secno"><span>08　/　访存瓶颈的证据</span><small></small></div><h2>怎样证明慢在等数据</h2><p>用可控的地址变化和硬件计数器，区分计算量增长、缓存压力和外部带宽上限。</p>
+<article id="memory-1"><h3><span>08.1</span> 把“感觉缺带宽”改成一个能反驳的实验</h3>
+<p><strong>第一步，找出随长度增长的那一项。</strong>在 w60 双线程 CPU 分组注意力、FP32 分页 KV 的整模型实验里，128 到 8192 个位置，每步耗时由 58.45 增至 186.57 ms。注意力从 3.33 增至 127.89 ms，解释了约 97% 的增量。4K 是第一个注意力占比过半的采样点。点积、指数、读写都随长度增长，单靠此表无法断言 DDR 已满。</p>
+<p><strong>第二步，推算每读一字节能做多少事。</strong>一次单头点积约有 64 次乘和 64 次加，读取一行 FP32 K 需要 256 字节。粗略算是 0.5 FLOP/B。七头共享 K 时，同一行可以支撑约 3.5 FLOP/B。这叫算术强度。这里忽略了 Q、分数、中间结果与缓存命中，仅说明复用方向。Roofline 用 min(计算峰值，持续带宽×算术强度) 给出理想上界。没有实测持续带宽时，不用这个公式编造芯片的利用率。</p>
+<p><strong>第三步，固定计算量，只改访问地址。</strong>令合成数据每 16 个位置的值完全相同。普通版顺序扫所有页，热页版把读取位置映射为 t%16。这样长度、点积次数、指数次数和结果不变，工作集从 128 MiB 缩成 64 KiB。真实文本的各位置不同，不能这样偷省工作。</p>
+<div class="wrap"><table><thead><tr><th>32K · 4 层 CPU 内核，5 轮</th><th>墙钟 ms</th><th>退休指令 / 百万</th><th>L2 数据回填 / 百万</th><th>IPC</th></tr></thead><tbody><tr><td>七次分读，完整</td><td>216.77</td><td>442.24</td><td>18.044</td><td>0.612</td></tr><tr><td>七次分读，热页</td><td>89.98</td><td>442.24</td><td>0.027</td><td>1.470</td></tr><tr><td>一次复用，完整</td><td>77.04</td><td>314.05</td><td>2.893</td><td>1.220</td></tr><tr><td>一次复用，热页</td><td>65.20</td><td>314.05</td><td>0.346</td><td>1.443</td></tr></tbody></table></div>
+<p><strong>第四步，用硬件事件交叉验证。</strong>Linux 的 perf_event_open 按线程读 A72 性能计数器。退休指令是实际完成的指令数，IPC 是每个周期完成多少条指令，L2 回填表示数据需要补入二级缓存。同一内核改用热页，分读版耗时少 58.5%，复用版少 15.4%。观察同一实现的两行才能排除大部分计算量差异。</p>
+<p><strong>第五步，找反例。</strong>小核背景从反复访问 4 KiB 热数据换成流式访问后，32K 分读版慢 17.3%，复用版只慢 3.6%。把大核上限从 1608 降到 816 MHz，复用版反而慢到 1.80 倍。现有证据支持旧版对访存很敏感、复用后 CPU 执行仍很重要。缓存、TLB 和预取都受影响。还缺 DDR 控制器字节数、可持续带宽标定和受控 DDR 频率实验，无法断言整机 DDR 饱和。</p>
+<h4>再看最新常驻版，换回 24 层单行 Attention</h4>
+<div class="wrap"><table><thead><tr><th>截至长度</th><th>CPU / ms</th><th>全量重排 / ms</th><th>常驻 / ms</th><th>相对重排</th><th>原 KV 加原生副本</th></tr></thead><tbody><tr><td>128</td><td>2.08</td><td>4.31</td><td>3.15</td><td>1.37×</td><td>3 + 1.5 MiB</td></tr><tr><td>1024</td><td>14.87</td><td>18.80</td><td>9.27</td><td>2.03×</td><td>24 + 12 MiB</td></tr><tr><td>4096</td><td>59.26</td><td>63.49</td><td>26.49</td><td>2.40×</td><td>96 + 48 MiB</td></tr><tr><td>8192</td><td>117.47</td><td>130.00</td><td>45.84</td><td>2.84×</td><td>192 + 96 MiB</td></tr><tr><td>16384</td><td>234.69</td><td>258.28</td><td>87.74</td><td>2.94×</td><td>384 + 192 MiB</td></tr></tbody></table></div>
+<p>各长度预热后取截至该长度的连续三次追加中位数，避开扩容。16K 末步打包量从 786432 对降到 48 对，数学上的注意力仍完整。这个独立测试不含词表、投影、完整 Prefill，也不能用来保证 2 GB 板上运行 16K 整模型。</p><p class="refs"><a href="long-context-memory.md">访存实验</a> · <a href="../tools/int8_eval/long_pmu.hpp">PMU 采集</a> · <a href="../results/long-context/reuse.csv">冷热页</a> · <a href="../results/resident-kv/long_summary.csv">常驻内核汇总</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-35"><span>能口述固定算量的冷热页对照，并说明为什么要验证输出相同。</span></label></li><li><label><input type="checkbox" id="task-36"><span>能区分 4K 整模型生成、8K 固定前缀解码、16K 单步算子和 32K 四层测试。</span></label></li></ul>
+<details><summary>把 KV 逻辑字节除以墙钟，得到的就是 DRAM 带宽吗？</summary><p>缓存命中会减少实际读取，预取、写回、其他核心和设备会增加总线流量。逻辑吞吐只能说明程序以多快的速度处理有效数据。</p></details></article>
+</section>
+<section id="serving"><div class="secno"><span>09　/　分页与多请求调度</span><small></small></div><h2>四个人同时提问时</h2><p>同一张板卡上，复用前缀、合并矩阵和分配时间片分别解决三个问题。</p>
+<article id="serving-1"><h3><span>09.1</span> 四个人问相似的问题，哪些 KV 能共用？</h3>
+<p>假设四位用户都先发了同一段系统指令，之后才提出各自的问题。它们开头的 64 个 token ID 完全一样。因果注意力只看当前位置和过去，后面不同的问题不会改写前 64 个位置的计算结果。固定模型、位置编码、量化与缓存格式，就可以先算一次，让四个请求一起读。</p>
+<p>这一节使用 RK3576 上的 w60 量化主干、CPU 分组注意力和 FP32 KV。所有对照都在各自的实验组内比较。</p>
+<p>这里借用了 vLLM 的 <strong>PagedAttention</strong> 思想。将历史切成固定长度的块，每个请求用自己的页表找到真实数据。页长 16 时，位置 35 位于逻辑第 2 页，页内偏移为 3，编号均从 0 开始。两张页表可以指向同一块内存。这里的页由推理程序管理，与 Linux 的虚拟内存页分开计量。</p>
+<ol>
+<li><strong>确定页大小。</strong>每个位置需要 24 层 × 2 份 K/V × 2 个 KV 头 × 64 维 × 4 字节，共 24 KiB。16 个位置的一页占 384 KiB。</li>
+<li><strong>发布与查找。</strong>等首个请求的前 64 个位置跑完全部层，保留四个只读页。后来的请求从起点逐个比较 ID，一旦不同就停止。即使后面重新出现相同的词，模型看到的上文也已经变了。</li>
+<li><strong>续算与回收。</strong>命中 64 个位置，就从绝对位置 64 开始做 RoPE。新 Q 依然要读共享的 K、V。请求结束时释放页表引用，最后一个引用消失后才能回收物理页。</li>
+</ol>
+<p>第一组固定四请求同时到达，每条输入 103、输出 8，按块轮转。首 ID 由预填充末行产生，所以每条只写入 103 + 7 = 110 个位置，共 7 页。以下为三轮中位数。</p>
+<div class="wrap"><table><thead><tr><th>分配方式</th><th>KV 峰值 MiB</th><th>实算预填充行</th><th>平均首响应 ms</th><th>整批 ms</th></tr></thead><tbody>
+<tr><td>连续预留 128 个输出</td><td>21.563</td><td>412</td><td>2633</td><td>4995</td></tr>
+<tr><td>连续精确预留 8 个输出</td><td>10.313</td><td>412</td><td>2634</td><td>4986</td></tr>
+<tr><td>按需分页</td><td>10.500</td><td>412</td><td>2647</td><td>5008</td></tr>
+<tr><td>分页并共享前缀</td><td>6.000</td><td>220</td><td>1333</td><td>3668</td></tr>
+</tbody></table></div>
+<p>单独分页避免了过量预留，但尾页仍有空位。加入共享后，28 个物理页变成 4 个共享页加 4 × 3 个私有页。后三人各少算 64 行，整批缩短 26.8%。这里同时省了存储和重复前向，不能把全部时间收益归给页表。<a href="../results/paged-lab/summary.csv">分页消融数据</a>只统计去重后的 KV 容量，整机还要容纳权重和其他缓冲区。</p>
+<h4>如果第 64 个词就不同，会不会互相覆盖？</h4>
+<p>63 个相同位置只填满 3 页，第四页还差 1 个位置。<a href="../src/cpp/model/kv_cache.hpp#L119">fork_prefix</a> 先共享这四页。新请求第一次写入时，<a href="../src/cpp/model/kv_cache.hpp#L163">prepare</a> 在并行写入前检查尾页引用，若仍有其他使用者就复制这一页，再写自己的第 64 个位置。这就是写时复制（COW）。</p>
+<p>另一次<a href="../results/serving-lab/cow64.jsonl">四请求、各输出 12 个 ID 的实验</a>中，整页共享只命中 48 个位置，实算 268 行。COW 命中 63 个，实算 223 行，整批从 4021 降到 3836 ms。若把前缀涉及的全部页复制一遍，同样只算 223 行，耗时 3832 ms。COW 的明确优势是 KV 从 12 降到 8.625 MiB，4 ms 的差距不足以判断谁更快。</p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-37"><span>能用 16 页算出共享后的 6 MiB，并解释最后一枚输出为什么不回填。</span></label></li><li><label><input type="checkbox" id="task-38"><span>能画出两个请求写入第 64 个位置之前和之后的尾页指向。</span></label></li></ul>
+<details><summary>自测 · 页越小就一定越快吗？</summary><p>看<a href="../results/serving-lab/summary.csv">页长实验 page64 与 aligned64</a>。共同前缀长 63 时，页长 8 可复用 56 个位置，页长 64 一个也用不上。共同前缀改成 64 后，各档都能命中 64，整批耗时相差约 1%。前一组的差距还受命中数和前向次数影响。</p></details></article>
+<article id="serving-2"><h3><span>09.2</span> 把两位用户合成一次矩阵乘，为什么不会串话？</h3>
+<p>轮转是让用户轮流算。连续合批会在每轮重新挑出已经生成首 ID、还未结束的用户，把他们各自的下一步放进同一次主干前向。<strong>共享的是模型权重，历史由每一行自己的页表决定。</strong></p>
+<ol>
+<li><a href="../tools/int8_eval/serving_lab.cpp#L137">调度器</a>取出 A、B 上次生成的 ID，查表得到 <code>[2,896]</code>。一次融合 QKV 投影得到 <code>[2,1152]</code>，每行拆成 896、128、128。</li>
+<li>若 A 已有 103 个位置，B 已有 91 个，<a href="../src/cpp/model/qwen.hpp#L350">step_batch</a> 读取每行随附的位置和页表。RoPE 分别用 103、91，写入后各自只能看到 104、92 个位置。</li>
+<li>输出投影和前馈层继续合并执行，最后的两行隐藏向量分别送入词表头。结束的用户退出，新来的用户预填充完成后才能加入下一轮解码。</li>
+</ol>
+<p>四条请求各输出 12 个 ID，共有 4 × 11 = 44 行解码。每批主干每层提交 QKV、O 各 1 次，Gate、Up、Down 各 2 次，合计 24 × 8 = 192 次。下表取<a href="../results/serving-lab/batch64.jsonl">同到达组</a>三轮中位数。吞吐按全部 48 个输出除以整批耗时计算，含预填充。</p>
+<div class="wrap"><table><thead><tr><th>实际解码批次</th><th>主干提交次数</th><th>主干墙钟 ms</th><th>平均 TPOT ms</th><th>输出 tok/s</th></tr></thead><tbody>
+<tr><td>44 × M1</td><td>8448</td><td>2402</td><td>302.1</td><td>10.07</td></tr>
+<tr><td>22 × M2</td><td>4224</td><td>1326</td><td>209.3</td><td>13.05</td></tr>
+<tr><td>11 × M4</td><td>2112</td><td>1389</td><td>217.5</td><td>12.82</td></tr>
+</tbody></table></div>
+<p>M2 让提交次数减半，吞吐提高 29.5%。M4 又将提交次数减半，主干却多花了 63 ms。一次提交处理的行更多，词表头也仍要执行 48 × 38 = 1824 次。<a href="../src/cpp/npu/backend.hpp#L246">后端计数器</a>记录成功的调用次数，不能用它推算 DDR 流量。</p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-39"><span>能区分同一请求的连续两行预填充和两个请求各一行解码。</span></label></li><li><label><input type="checkbox" id="task-40"><span>能从 44 行推导三种调用次数，并说出仍未合批的算子。</span></label></li></ul>
+<details><summary>自测 · 只有三位用户就绪时，要等第四个人吗？</summary><p>在 M4 上限下，后端将第 4 行补零，按 M4 提交，只发布前三行的结果。这样省去等待和新形状的管理成本，代价是多算一行。</p></details></article>
+<article id="serving-3"><h3><span>09.3</span> 新请求到达时，先服务谁？</h3>
+<p>用户 A 正在看逐字输出，B 刚提交了长提示。让 B 一次算完，A 会看到长时间停顿。一直优先 A，B 又迟迟收不到首字。这里的调度只在迭代边界换人，已经提交的 NPU 运算会执行完毕。可对照<a href="../results/serving-lab/summary.csv">调度汇总</a>中的 priority64 和 chunk 各组。</p>
+<p>固定四请求、解码上限 M4、预填充块长 64。<a href="../tools/int8_eval/serving_lab.cpp#L173">每轮先完成就绪解码</a>，再改变允许插入的预填充工作量。最长停顿取批内任一用户相邻输出间隔的最大值。</p>
+<div class="wrap"><table><thead><tr><th>本轮允许的预填充</th><th>平均首响应 ms</th><th>最长停顿 ms</th><th>整批 ms</th></tr></thead><tbody>
+<tr><td>sweep · 每人一块</td><td>1374</td><td>1250</td><td>3882</td></tr>
+<tr><td>fair · 轮流给一人一块</td><td>1495</td><td>533</td><td>3855</td></tr>
+<tr><td>strict · 有解码就暂停预填充</td><td>2477</td><td>69</td><td>4862</td></tr>
+</tbody></table></div>
+<p>strict 下新用户难以加入，实际退回 44 次 M1。fair 以约 121 ms 的平均首响应代价换来更短停顿。另测 fair 的块长 64、32、16，最长停顿为 528、329、326 ms，平均首响应为 1482、2251、2871 ms。16 比 32 只再改善 3 ms 停顿。这组同时改变了时间片和硬件 M 档位。</p>
+<h4>六人错峰时还有效吗？</h4>
+<p>按<a href="../results/serving-lab/timeline.svg">六请求时间线</a>从 0 到 2400 ms 依次注入。固定输出组有 13 个 ID 位于结束符之后。改为<a href="../results/serving-lab/eos32.jsonl">遇到结束符就退出</a>，共输出 51 个 ID。固定 32 行块和 fair，单行改成最多四行合批，吞吐从 9.37 升至 11.54 tok/s。首响应从各自到达开始计，包含准入等待。</p>
+<p><strong>内存不够时先限流。</strong>固定输出组按先来先服务预留页额度，真正写入时才分配。预算不足就等待，不抢占正在运行的请求。<a href="../results/serving-lab/pool32.jsonl">页池从 16 增至 24 页</a>，最长准入等待由 1358 降至 332 ms，整批却从 4797 增至 4910 ms。只追求整批最短会遗漏用户排队成本。释放请求时归还额度，物理页由最后一个持有者归还。即使峰值只有 18 页，也要给已承诺但尚未写入的后续 token 留出空间。</p>
+<aside>这些是单引擎、构造到达轨迹、CPU 分页注意力的板测。借鉴了 vLLM 的块表、共享和迭代级合批，尚未验证跨租户隔离、网络排队、请求抢占恢复或线上 P99。最新的 NPU 原生 KV 副本按请求独立分配，上述页共享节省不能直接套用到副本上。详见<a href="serving-lab.md">实验边界</a>。</aside>
+<ul class="tasks"><li><label><input type="checkbox" id="task-41"><span>能按首响应、最长停顿和吞吐三项指标解释一次调度取舍。</span></label></li><li><label><input type="checkbox" id="task-42"><span>能解释为什么淘汰缓存条目和抢占活跃请求是两个动作。</span></label></li></ul>
+<details><summary>自测 · 两个前缀缓存名额应该留给最近访问的，还是访问次数最多的？</summary><p><a href="../results/serving-lab/eviction.csv">两条十次访问轨迹</a>给出相反结果。AAABCADEAF 中，按频率保留的 LFU 命中 4 次，按最近使用保留的 LRU 命中 2 次。AAABCBCBCB 中，热点转到 B 和 C，LFU 仍保留 A，只命中 2 次，LRU 命中 7 次。两组都只测试前缀条目淘汰。</p></details></article>
+</section>
+<section id="practice"><div class="secno"><span>10　/　复现与面试复盘</span><small></small></div><h2>把一条结论讲到能复查</h2><p>从日志和命令入手，最后用自己的话讲清一次判断、一次失败和一次取舍。</p>
+<article id="practice-1"><h3><span>10.1</span> 从一次复现开始，练到能独立排查</h3>
+<p>Windows 管源码和 Git，Linux 虚拟机负责编译、离线转换与全词表评分，RK3576 板端执行和采样。下面适用于本项目已经部署的目录。照着读时先看命令变了哪一项，再看指标。</p>
+<h4>开发板 · 固定同一条短提示，观察一次执行</h4>
+<pre>cd /userdata/ai-infra/research/resident-kv
+INT8_EVAL=1 taskset -c 4-7 ./infer ../../models/Qwen2.5-0.5B-Instruct \
+  --prompt '用一句话解释 KV Cache。' --steps 12 \
+  --mode npu-all --bits 8 --pack ../int8-mixed/w60.pack \
+  --kbatch 64 --decode-m1 --threads 4 --head-threads 4 \
+  --split-cores --reuse-workers --drop-pack-pages \
+  --kv-mode gqa+neon+head+paged --attention-threads 2 \
+  --attention npu-resident</pre>
+<p>这条提示仅用于熟悉日志。要复现 999 的对照，用已经保存的相同 ID。以下脚本会创建新文件，如需再跑请换输出名。每种模式都含 NPU 主干。npu-prefill 把解码注意力交给 CPU，npu 做全量重排，npu-resident 用增量缓存。</p>
+<pre>python3 attention_bench.py study-999.jsonl --lengths 999 \
+  --rounds 3 --steps 12 --modes npu npu-resident npu-prefill</pre>
+<div class="wrap"><table><thead><tr><th>遇到什么</th><th>从哪里开始</th><th>判断标准</th></tr></thead><tbody><tr><td>首 ID 不同</td><td>先比模板 ID，再导出单层 Q 和最后层向量</td><td>首层就错查 B 转置、尺度、补偿和同步。隐藏相同而 ID 不同查词表候选</td></tr><tr><td>越到后面偏差越大</td><td>固定相同历史做教师强制，检查首个不同位置</td><td>核对 pos、RoPE 旋转配对和遮罩。比较 KV 最早改写位置</td></tr><tr><td>首 ID 慢</td><td>对齐 ready、EVAL token、KV_STATS</td><td>预热移到前面只会改变计时边界。对照 M 档、提交次数和实算行数</td></tr><tr><td>每个 ID 慢</td><td>比较 dec_attn_ms、dec_rows、dec_sync</td><td>转换量下降但同步仍多，就检查尾块同步和重新绑定</td></tr><tr><td>间歇卡顿</td><td>保留每个 ID 的时间戳和主缺页增量</td><td>观察是否恰逢扩容、尾页分离、线程唤醒或词表缺页</td></tr><tr><td>多请求吞吐低</td><td>画到达、准入、首 ID 和结束四个时间点</td><td>数实际批量和空槽，核对前缀是否真命中，区分排队与计算</td></tr><tr><td>内存突然增加</td><td>分别看逻辑 KV、原生 B、词表映射和 RSS</td><td>检查尾页、双份 KV、形状缓存引用，保留系统余量</td></tr></tbody></table></div>
+<p class="refs"><a href="environment.md">三端路径</a> · <a href="resident-kv-commands.md">完整复现命令</a> · <a href="../tools/int8_eval/attention_bench.py">测试脚本</a> · <a href="../tools/int8_eval/resident_report.py">复算中位数</a> · <a href="operator-handbook-commands.md">手册制作记录</a></p>
+<ul class="tasks"><li><label><input type="checkbox" id="task-43"><span>能从日志算出一条请求的首 ID、后续间隔和打包量。</span></label></li><li><label><input type="checkbox" id="task-44"><span>给一次回归写下固定条件、单个变化、预期现象、反例和撤销方案。</span></label></li></ul>
+<details><summary>如果只有一次测试机会，优先保存什么？</summary><p>保存版本、命令、模型与输入 ID、每个输出 ID 和单调时间戳、阶段计时、线程与频率以及内存日志。只有平均值就无法复查晚到的尖峰。</p></details></article>
+<article id="practice-2"><h3><span>10.2</span> 最后合上手册，试着讲三分钟</h3>
+<p><strong>开头讲目标。</strong>在 RK3576 的 2 GB 内存约束下，项目从 HF 权重构建 Qwen 的 C++ 推理路径。线性层使用厂商矩阵乘 API，代码自行组织分块、量化、缓存和调度。模型没有重新训练。可以按实际分工说明自己验证的环节与 AI 辅助的部分。</p>
+<p><strong>第一分钟讲正确性。</strong>画出一行 896 维输入经过投影、GQA、残差和 FFN 的路径。手算一例零点补偿。解释为什么首先逐层对拍，再检查隐藏状态、困惑度和真实生成。碰到换模型的问题，指出配置、模板、权重名称、RoPE、头数与张量布局的适配边界。</p>
+<p><strong>第二分钟讲一次失败。</strong>把矩阵乘移到 NPU 后，Prefill 有收益，Decode 却变慢。每核只有 7 条查询可分摊转换，历史越长，重排越重。给出能验证这一解释的计数器及一组同轮前后数据。</p>
+<p><strong>第三分钟讲代价。</strong>举 999 输入的例子，重排 530640 对变成 528 对，平均生成间隔从 85.15 变到 72.81 ms，额外活跃缓存 12 MiB。再说一个反例，103 输入仍适合 CPU 解码。说明扩容尖峰、多请求内存预算和整体 DDR 饱和都要分别验证。</p>
+<h4>继续读源码和论文</h4>
+<ul><li><a href="qwen-cpp-scheduling.html">项目 C++ 调度逐段讲解</a> · <a href="deepinfer-code-reading.html">DeepInfer 源码阅读</a> · <a href="ai-infra-interview.html">AI Infra 面试题库</a>。外部项目的设计启发和本仓库已测功能要分开介绍。</li>
+<li><a href="https://arxiv.org/abs/2305.13245">GQA</a> 关注查询头与 KV 头分组。<a href="https://arxiv.org/abs/2205.14135">FlashAttention</a> 对照分块、数据搬运和在线归一化。<a href="https://arxiv.org/abs/2309.06180">PagedAttention</a> 对照物理页、共享和调度。</li>
+<li><a href="https://arxiv.org/abs/2210.17323">GPTQ</a> 读误差补偿，<a href="https://arxiv.org/abs/2306.00978">AWQ</a> 读激活感知权重缩放，<a href="https://arxiv.org/abs/2211.10438">SmoothQuant</a> 读如何在激活与权重间迁移量化难度。</li></ul>
+<ul class="tasks"><li><label><input type="checkbox" id="task-45"><span>能说清一项没有成功的尝试和当时的证据，不把推测讲成实测。</span></label></li><li><label><input type="checkbox" id="task-46"><span>能同时说明一项收益、一个代价和一个适用边界。</span></label></li></ul>
+<details><summary>为什么不直接把所有优化的加速比相乘？</summary><p>它们分别作用于不同阶段、输入长度和基线，且常常重复消除同一成本。最终只能回到同一组输入、模型、质量约束和计时边界做端到端比较。</p></details></article>
+</section>
+<p class="lead"><a href="#top">回到手册首页 ↑</a>　·　<a href="../README.md">项目总览</a></p></main></div>
+<script>const one=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const tasks=all('.tasks input'),chapters=all('main section'),nav=all('.toc a');
+const saveKey='rk3576-operator-handbook-v1';
+function update(){
+ let done=tasks.filter(x=>x.checked).length;
+ one('progress').value=done;
+ one('#done').textContent=done+' / '+tasks.length;
+ chapters.forEach((c,i)=>{
+  let list=[...c.querySelectorAll('.tasks input')],n=list.filter(t=>t.checked).length;
+  c.querySelector('.secno small').textContent=n+' / '+list.length+' 已掌握';
+  nav[i].classList.toggle('finished',n===list.length);
+ });
+ try{localStorage.setItem(saveKey,JSON.stringify(tasks.filter(t=>t.checked).map(t=>t.id)))}catch(e){one('#store').textContent='浏览器限制存储，勾选只在本次阅读有效。'}
+}
+let doneList=[];try{doneList=JSON.parse(localStorage.getItem(saveKey)||'[]')}catch(e){}
+tasks.forEach(t=>{t.checked=doneList.includes(t.id);t.addEventListener('change',update)});update();
+one('#reset').onclick=()=>{if(confirm('清空本手册在当前浏览器的全部勾选记录？')){tasks.forEach(t=>t.checked=false);update()}};
+one('#resume').onclick=()=>{const t=tasks.find(t=>!t.checked);if(t)t.closest('article').scrollIntoView();else one('#practice').scrollIntoView();closeNav()};
+const closeNav=()=>{document.body.classList.remove('open');one('#menu').setAttribute('aria-expanded','false')};
+one('#menu').onclick=()=>{document.body.classList.add('open');one('#menu').setAttribute('aria-expanded','true')};
+one('#shade').onclick=closeNav;one('nav').onclick=e=>{if(e.target.closest('a'))closeNav()};
+function scrollMark(){let i=chapters.reduce((v,c,j)=>c.getBoundingClientRect().top<150?j:v,-1);nav.forEach((n,j)=>{if(i===j)n.setAttribute('aria-current','location');else n.removeAttribute('aria-current')})}
+window.addEventListener('scroll',scrollMark,{passive:true});scrollMark();
+const query=one('#search'),hits=one('#hits');
+let index=all('article').map(x=>({id:x.id,title:x.querySelector('h3').textContent,body:(x.parentElement.querySelector('h2').textContent+' '+x.textContent).replace(/\s+/g,' ')}));
+function search(){
+ hits.replaceChildren();
+ let q=query.value.trim().toLowerCase();hits.hidden=!q;if(!q)return;
+ let matched=index.filter(x=>x.body.toLowerCase().includes(q));
+ if(!matched.length)hits.textContent='没有找到，试试 KV、零点、吞吐或 4096。';
+ for(let x of matched){let a=document.createElement('a'),s=document.createElement('small'),i=x.body.toLowerCase().indexOf(q);
+  a.href='#'+x.id;a.textContent=x.title;s.textContent=x.body.slice(Math.max(i-19,0),i+40)+'…';a.append(s);hits.append(a)}
+}
+query.oninput=search;query.onfocus=search;
+query.onkeydown=e=>{if(e.key==='Enter'&&hits.firstElementChild)hits.firstElementChild.click()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){hits.hidden=true;query.blur();closeNav()}if(e.key==='/'&&!['INPUT','SELECT'].includes(e.target.tagName)){e.preventDefault();query.focus()}});
+document.addEventListener('click',e=>{if(e.target!==query)hits.hidden=true});
+let printed=[];window.onbeforeprint=()=>{printed=all('details:not([open])');printed.forEach(d=>d.open=true)};
+window.onafterprint=()=>printed.forEach(d=>d.open=false);one('#print').onclick=()=>window.print();
+function shape(){
+ let n=+one('#promptN').value,g=+one('#outN').value,c=+one('#capN').value,k=Math.ceil(n/c),last=n-(k-1)*c,T=n+g-1,pages=Math.ceil(T/16);
+ let piece=(v,s)=>'<span style="flex:'+v+'">'+s+'</span>';
+ let a=k>1?piece((k-1)*c,k-1===1?c:(k-1)+' × '+c):'';
+ one('#chunkBar').innerHTML=a+piece(last,last/n>.12?last:'');
+ let full=Math.floor(T/4096),tail=T%4096,aligned=full*4096+(tail?2**Math.max(6,Math.ceil(Math.log2(tail))):0);
+ one('#shapeResult').innerHTML='<b>Prefill 分 '+k+' 块</b>，尾块 '+last+' 行，从位置 '+(n-last)+' 开始，末行位置 '+(n-1)+'。<br>生成 '+g+' 个 ID，另需 '+(g-1)+' 次单行前向。假设没有提早遇到结束符，最终 KV 有 '+T+' 个有效位置。<br>FP32 单请求按 16 个位置一页需 '+pages+' 页，合计 <b>'+(pages*16*24/1024).toFixed(2)+' MiB</b>。若用原生常驻，另需约 <b>'+(aligned*12/1024).toFixed(2)+' MiB</b> 活跃 B，按每个历史块补齐后估算。';
+}
+all('#shapeLab select').forEach(s=>s.onchange=shape);shape();
+const raw=[[103,"npu",3,70.884,8.797,57552],[103,"npu-resident",3,68.651,7.888,528],[103,"npu-prefill",3,65.697,3.29,0],[999,"npu",3,85.145,23.538,530640],[999,"npu-resident",3,72.81,12.753,528],[999,"npu-prefill",3,80.128,16.39,0],[1023,"npu",1,90.989,30.757,543312],[1023,"npu-resident",1,81.886,22.335,528],[4071,"npu",1,122.683,63.907,4507632],[4071,"npu-resident",1,87.38,27.122,1104]];
+function bench(){
+ let subset=raw.filter(x=>x[0]===+one('#benchN').value),max=Math.max(...subset.map(x=>x[3]));
+ let names={'npu':'全量重排','npu-resident':'原生常驻','npu-prefill':'CPU 解码注意力'};
+ one('#benchBars').innerHTML=subset.map(([n,m,r,t,a])=>'<div class="brow"><b>'+names[m]+'</b><span>注意力 '+a.toFixed(2)+' / 整步 '+t.toFixed(2)+' ms</span></div><div class="bar"><i style="width:'+a/max*100+'%"></i><i style="width:'+(t-a)/max*100+'%"></i></div>').join('')+'<p>'+subset[0][2]+' 轮 · 常驻相对全量重排的 TPOT 降低 '+(100*(1-subset[1][3]/subset[0][3])).toFixed(1)+'%。整个生成阶段打包的 KV 由 '+subset[0][5]+' 对减少到 '+subset[1][5]+' 对。</p>';
+}
+one('#benchN').onchange=bench;bench();
+one('#spike .columns').innerHTML=[81.03,146.41,74.03,74.99,78.1,77.33,75.73,76.74,76.69,68.86,70.84].map((v,i)=>'<div title="第 '+(i+1)+' 步，'+v+' ms" style="height:'+v/1.88+'%"><span>'+v.toFixed(0)+'</span></div>').join('');</script></body></html>

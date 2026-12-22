@@ -11,6 +11,8 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**[端侧大模型推理 · 算子实战手册（PDF）](output/pdf/operator-handbook.pdf)** · [交互版 HTML](docs/operator-handbook.html) · [制作与检查记录](docs/operator-handbook-commands.md)。用一条请求串起张量形状、量化、双核调度、KV 常驻和多请求消融。下载后用浏览器打开 HTML，即可检索 10 章讲解、勾选 46 项检查并练习 22 道自测。
+
 **[RK3576 原生 KV 常驻与增量更新](docs/resident-kv.md)** 让 NPU 复用打包好的 K 和 V。999 token 输入下，生成间隔从 85.15 降至 72.81 ms，另测 4K 完整模型、16K 算子和扩容延迟。
 
 **[把 QKᵀ 和 PV 交给 RK3576 双核 NPU](docs/attention-npu.md)** 对照 CPU、全程 NPU 矩阵乘与分阶段调度。999 token 输入下，Prefill 的 Attention 耗时从 5.48 秒降至 1.83 秒。附[实测数据](results/attention-npu/summary.csv)。
