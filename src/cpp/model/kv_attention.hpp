@@ -64,8 +64,10 @@ inline void accumulate(const float* weight, const float* value, float* out) {
     }
 }
 
-template<int G, bool Neon, bool Online>
-inline void run(const Cache& cache, int layer, int last_pos, int kv_head,
+// Allow a read-only KV view in the memory locality benchmark. Normal dispatch
+// continues to instantiate this kernel directly with kv::Cache.
+template<int G, bool Neon, bool Online, class KVSource>
+inline void run(const KVSource& cache, int layer, int last_pos, int kv_head,
                 const float* query, float* out, float* scratch) {
     const int length = last_pos + 1;  // 因果边界，不能读入同一批中未来位置的 KV
     const int tile = Online ? 32 : length;
