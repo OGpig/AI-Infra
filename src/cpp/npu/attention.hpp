@@ -50,7 +50,7 @@ struct Native {
 };
 struct Tile {
     std::shared_ptr<Native> k,v;
-    int width=0;
+    int width=0, written=0;
     // Width changes move packed bytes without decoding the source KV again.
     // K has a width-independent stride. V has four width-dependent groups.
     void resize(int w,int keep,Metrics& stats) {
@@ -67,6 +67,20 @@ struct Tile {
         k=std::move(keys);
         v=std::move(values);
         width=w;
+        written=keep?std::min(written,w):0;
+    }
+    // A shorter replay can leave nonzero or even overflowing FP16 values
+    // behind the new causal end. Masking P alone cannot suppress 0 * Inf.
+    void truncate(int used) {
+        for(int t=used;t<written;++t) {
+            auto* key=k->data()+(t/16)*1024+(t%16)*32;
+            std::fill_n(key,32,float16_t(0));
+            std::fill_n(key+512,32,float16_t(0));
+            auto* base=v->data()+(t/32)*512+t%32;
+            for(int d=0;d<64;++d)
+                base[(d/16)*width*16+(d%16)*32]=float16_t(0);
+        }
+        written=used;
     }
 };
 struct History {
@@ -265,27 +279,28 @@ class Engine {
             if(history) {
                 auto& tile=history->tiles[head][offset/4096];
                 const int keep=std::clamp(history->valid-offset,0,used);
-                dirty=tile.width!=width || keep<used;
+                dirty=tile.width!=width || keep<used || used<tile.written;
                 tile.resize(width,keep,metrics);
+                tile.truncate(used);
                 append_rows(tile,cache,layer,head,offset,keep,used);
                 pair.qk.bind(tile.k);
                 pair.pv.bind(tile.v);
                 metrics.packed_rows+=used-keep;
             } else {
-            float zero[64]{},tmp[4][64];
-            for(int t=0;t<width;t+=4) {
-                const float* v[4];
-                for(int j=0;j<4;++j) {
-                    float* scratch=tmp[j];
-                    int s=t+j;
-                    const float* k=s<used?cache.read(layer,offset+s,head,false,scratch):zero;
-                    float16_t* b=pair.qk.B()+(s/16)*1024+(s%16)*32;
-                    half32(b,k); half32(b+512,k+32);
-                    v[j]=s<used?cache.read(layer,offset+s,head,true,scratch):zero;
+                float zero[64]{},tmp[4][64];
+                for(int t=0;t<width;t+=4) {
+                    const float* v[4];
+                    for(int j=0;j<4;++j) {
+                        float* scratch=tmp[j];
+                        int s=t+j;
+                        const float* k=s<used?cache.read(layer,offset+s,head,false,scratch):zero;
+                        float16_t* b=pair.qk.B()+(s/16)*1024+(s%16)*32;
+                        half32(b,k); half32(b+512,k+32);
+                        v[j]=s<used?cache.read(layer,offset+s,head,true,scratch):zero;
+                    }
+                    pack_v(pair.pv.B(),v,width,t);
                 }
-                pack_v(pair.pv.B(),v,width,t);
-            }
-            metrics.packed_rows+=used;
+                metrics.packed_rows+=used;
             }
             if(dirty) metrics.synced_bytes+=width*256;
             metrics.pack_ms+=sw.reset();

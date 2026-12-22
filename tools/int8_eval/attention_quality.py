@@ -34,7 +34,7 @@ def collect(root, key, ids, index, attention):
     qk, pv = map(int, counters[-1]) if counters else (0, 0)
     # The quality prompts fit in a single history tile for each M64 chunk.
     # Every layer executes one pair of matmuls for each of two KV heads.
-    expected = 24 * 2 * ((len(ids) + 63) // 64) if attention == "npu" else 0
+    expected = 24 * 2 * ((len(ids) + 63) // 64) if attention != "cpu" else 0
     if (qk, pv) != (expected, expected):
         raise RuntimeError(f"{attention}/{key} got QK={qk} PV={pv}, expected {expected} each\n"
                            f"{err[-1000:]}")
@@ -42,7 +42,7 @@ def collect(root, key, ids, index, attention):
     if len(raw) != len(ids) * 896 * 4:
         raise ValueError(f"Wrong hidden-state size for {file}: {len(raw)} bytes")
     append(root / "manifest.jsonl",
-           dict(mode="legacy" if attention == "cpu" else "npu", case=key, ids=ids,
+           dict(mode="legacy" if attention == "cpu" else attention, case=key, ids=ids,
                 file=file.name, sha256=hashlib.sha256(raw).hexdigest(), qk=qk, pv=pv))
     print(key, attention, len(ids), qk, pv, flush=True)
 
@@ -50,13 +50,17 @@ def collect(root, key, ids, index, attention):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", nargs="?", type=Path, default=Path("quality"))
-    root = parser.parse_args().output
+    parser.add_argument("--resident-only", action="store_true",
+                        help="Export resident states to check against archived NPU hashes")
+    args = parser.parse_args()
+    root = args.output
+    modes = ("npu-resident",) if args.resident_only else ("cpu", "npu")
     cases = json.loads(CASES.read_bytes())
     root.mkdir()
     for prefix in ("zh", "wiki"):
         for suffix in ("", "2", "3", "4", "5"):
             key = prefix + suffix
-            for i, attention in enumerate(("cpu", "npu")):
+            for i, attention in enumerate(modes):
                 collect(root, key, cases[key], i, attention)
 
 

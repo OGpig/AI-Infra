@@ -1,0 +1,1 @@
+PASS cases=100 append_checks=49 bitwise_values=827008

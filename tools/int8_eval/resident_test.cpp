@@ -107,6 +107,21 @@ struct Lab {
         if (pool.live() != 0 || pool.allocated() != 5)
             throw std::runtime_error("unexpected KV pool retention or recycling");
     }
+
+    void rewind_padding() {
+        kv::Cache table(1,128,kv::Type::F32,true,true);
+        write(table,0,0,128,18);
+        float k[128]{},v[128]{};
+        v[0]=v[64]=100000.f; // finite FP32, overflows FP16
+        table.write(0,55,k,v);
+        std::vector<float> q(H,0),out(H);
+        resident.run(table,0,127,1,q.data(),out.data());
+        compare(table,0,31,1);  // shrink W=128 to 64
+        resident.run(table,0,63,1,q.data(),out.data());
+        compare(table,0,31,1);  // shrink with unchanged W
+        write(table,0,32,1,7);
+        compare(table,0,32,1,true);
+    }
 };
 } // namespace
 
@@ -114,6 +129,7 @@ int main() try {
     Lab lab;
     for (auto type : {kv::Type::F32, kv::Type::F16, kv::Type::I8}) lab.growth(type);
     lab.forks();
+    lab.rewind_padding();
     std::printf("PASS cases=%d append_checks=%d bitwise_values=%zu\n",
                 lab.cases, lab.appends, lab.values);
     return 0;
