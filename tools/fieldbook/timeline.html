@@ -1,0 +1,221 @@
+<div id="timeline" role="group" aria-label="RK3576 单次请求资源时间线">
+<style>
+#timeline{container-type:inline-size;box-sizing:border-box;border:1px solid var(--line,#cdddda);border-radius:14px;color:var(--ink,#173937);background:var(--paper,#fff);padding:clamp(10px,2.8%,22px);margin:24px 0;line-height:1.55;font-size:14px;font-variant-numeric:tabular-nums;break-inside:avoid}
+#timeline *{box-sizing:border-box}
+#timeline .tl-title{font-size:1.18em;font-weight:700;line-height:1.45}
+#timeline .tl-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px 16px}
+#timeline .tl-note{font-size:13px;line-height:1.6;color:var(--muted,#486864)}
+#timeline .tl-controls{margin:12px 0}
+#timeline .tl-options{display:flex;gap:5px;flex-wrap:wrap}
+#timeline button{font:inherit;font-size:13px;line-height:1.5;padding:5px 10px;color:var(--teal,#00665b);background:var(--paper,#fff);border:1px solid var(--line,#cdddda);border-radius:7px;cursor:pointer;margin:0}
+#timeline button:hover{background:var(--soft,#eef6f4)}
+#timeline button[aria-pressed=true]{color:#fff;background:var(--teal,#00665b);border-color:var(--teal,#00665b)}
+#timeline :focus-visible{outline:2px solid var(--orange,#a65118);outline-offset:3px}
+#timeline .tl-phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;margin:14px 0 8px}
+#timeline .tl-phase{padding:8px 12px;background:var(--soft,#eef6f4);font-size:13px;color:var(--muted,#486864);border-top:3px solid var(--muted,#486864)}
+#timeline .tl-phase:nth-child(2){border-top-color:var(--orange,#ab5119)}
+#timeline .tl-phase:nth-child(3){border-top-color:var(--teal,#00665b)}
+#timeline .tl-phase b{font-size:1.3em;color:var(--ink,#173937);display:block;white-space:nowrap}
+#timeline #tl-plot{display:block;width:100%;height:336px;margin:12px 0 5px;touch-action:pan-y;cursor:crosshair;overflow:visible;user-select:none}
+#timeline #tl-plot text{font-family:inherit;font-variant-numeric:tabular-nums}
+#timeline #tl-read{border-top:1px solid var(--line,#cdddda);padding:10px 0 7px}
+#timeline .tl-value{font-weight:700;color:var(--teal,#00665b)}
+#timeline .tl-probe{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}
+#timeline .tl-means{font-size:13px;line-height:1.6;margin-top:8px}
+@container (max-width:440px){
+  #timeline .tl-row{gap:7px}
+  #timeline button{font-size:12px;padding:6px 7px}
+  #timeline .tl-phase{font-size:12px;padding:7px 3px;text-align:center}
+  #timeline .tl-phase b{font-size:1.08em}
+  #timeline .tl-note,#timeline .tl-means{font-size:12px}
+}
+</style>
+<div class="tl-row">
+  <div class="tl-title">一次请求里，谁在忙？</div>
+  <div class="tl-note">RK3576 · 103 个输入 ID · 24 个输出 ID</div>
+</div>
+<div class="tl-row tl-controls">
+  <div class="tl-options" role="group" aria-label="实测记录">
+    <button type="button" data-run="pass1">自研第 1 次</button>
+    <button type="button" data-run="pass2">自研第 2 次</button>
+    <button type="button" data-run="rk8">RKLLM W8A8</button>
+  </div>
+  <div class="tl-options" role="group" aria-label="横轴范围">
+    <button type="button" data-view="full">全程</button>
+    <button type="button" data-view="decode">放大 Decode</button>
+  </div>
+</div>
+<div class="tl-phases">
+  <div class="tl-phase">1 启动 → 就绪<b></b></div>
+  <div class="tl-phase">2 就绪 → 首 ID<b></b></div>
+  <div class="tl-phase">3 首 ID → 末 ID<b></b></div>
+</div>
+<div id="tl-summary" class="tl-means" aria-live="polite"></div>
+<svg id="tl-plot" role="slider" tabindex="0" aria-label="查看采样点，按左右方向键移动" aria-valuemin="1" aria-orientation="horizontal"></svg>
+<div id="tl-read">
+  <div class="tl-probe"><span id="tl-at" class="tl-value"></span><span id="tl-count"></span></div>
+  <div id="tl-delta" class="tl-note"></div>
+</div>
+<div class="tl-note">移动光标、轻触或按左右键查看。短竖线标出每个输出 ID。四条纵轴从 0 起，上限依次为 3 核、1200 MiB、100% 和 100%。CPU 按同阶段相邻两次采样的 ticks 差计算，首点留空。NPU 读数来自驱动，约 50 ms 采一次，显示 0% 也可能漏过短任务。</div>
+<script>
+(() => {
+  'use strict';
+  const captures = __FIELD_DATA__;
+  const root = document.getElementById('timeline');
+  const get = s => root.querySelector(s);
+  const svg = get('#tl-plot');
+  const ink = 'var(--ink,#173937)', muted = 'var(--muted,#486864)';
+  const teal = 'var(--teal,#00665b)', orange = 'var(--orange,#ab5119)';
+  const line = 'var(--line,#cdddda)', paper = 'var(--paper,#fff)';
+  const phaseNames = ['初始化', 'Prefill', 'Decode'];
+  const colors = [muted, orange, teal];
+  const lanes = [
+    ['CPU 核当量', 3, teal, v => v.toFixed(2)],
+    ['RSS · MiB', 1200, ink, v => v.toFixed(1)],
+    ['NPU 0', 100, orange, v => v + '%'],
+    ['NPU 1', 100, teal, v => v + '%']
+  ];
+  let run = 'pass1', view = 'full', current, samples, output, edge, at;
+  let left, right, width, toX;
+  const limit = (x,a,b) => Math.max(a,Math.min(x,b));
+  const toY = (j,v) => 85 + 61*j - v/lanes[j][1]*48;
+  const ms = ns => (ns / 1e6).toFixed(1);
+  const seconds = ns => (ns / 1e9).toFixed(2);
+
+  function choose() {
+    current = captures[run];
+    output = current.marks.slice(2);
+    edge = [current.launch, current.marks[1][1], output[0][1], output[output.length-1][1]];
+    const phase = ns => ns < edge[1] ? 0 : ns < edge[2] ? 1 : 2;
+    // Restrict to the same half-open intervals as analyze.py. No teardown samples.
+    const begin = view === 'full' ? edge[0] : edge[2];
+    samples = current.samples.filter(s => begin <= s.ns && s.ns < edge[3]).map((s,i,a) => {
+      const prev = i && phase(a[i-1].ns) === phase(s.ns) ? a[i-1] : null;
+      const span = prev ? s.ns - prev.ns : 0;
+      const ticks = prev ? s.ticks - prev.ticks : 0;
+      const cpu = span ? ticks*1e9/current.clk_tck/span : null;
+      return {ns:s.ns, phase:phase(s.ns), span, ticks,
+              faults:prev ? s.majflt-prev.majflt : null,
+              values:[cpu,s.rss_kib/1024,...(s.npu || [null,null])]};
+    });
+    const dec = samples.filter(s => s.phase === 2);
+    const average = i => {
+      const values = dec.map(p => p.values[i]).filter(Number.isFinite);
+      return values.length ? (values.reduce((a,b) => a+b,0)/values.length).toFixed(1)+'%' : '无读数';
+    };
+    const per = ((edge[3]-edge[2])/1e6/(output.length-1)).toFixed(2);
+    const cpu = ((output[output.length-1][2]-output[0][2])*1e6/(edge[3]-edge[2])).toFixed(2);
+    root.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed',
+      String(b.dataset.run === run || b.dataset.view === view)));
+    root.querySelectorAll('.tl-phase b').forEach((b,i) => b.textContent = ms(edge[i+1]-edge[i])+' ms');
+    get('#tl-summary').textContent = `Decode 平均每步 ${per} ms · 进程 CPU ${cpu} 核当量 · NPU 0 / 1 采样均值 ${average(2)} / ${average(3)}`;
+    at = samples.indexOf(dec[Math.floor(dec.length / 2)]);
+    svg.setAttribute('aria-valuemax', samples.length);
+    draw();
+  }
+
+  function draw() {
+    width = svg.clientWidth;
+    if (!width) return;
+    left = width < 430 ? 78 : 102;
+    right = width-7;
+    const begin = view === 'full' ? edge[0] : edge[2];
+    const duration = edge[3]-begin;
+    toX = ns => left + (right-left)*(ns-begin)/duration;
+    svg.setAttribute('viewBox',`0 0 ${width} 336`);
+    let html = '';
+    const label = (x,y,t,color=muted,size=12,anchor='start',weight=400,id='') =>
+      `<text x="${x}" y="${y}" fill="${color}" font-size="${size}" text-anchor="${anchor}" font-weight="${weight}" ${id?'id="'+id+'"':''}>${t}</text>`;
+    const segment = (x,y,x2,y2,c,w=1,opacity=1) =>
+      `<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${w}" opacity="${opacity}"/>`;
+    html += label(0,17,'阶段',muted);
+    for (let j=view==='full'?0:2;j<3;j++) {
+      const x=toX(edge[j]), w=toX(edge[j+1])-x;
+      const name=w>=50 ? phaseNames[j] : String(j+1);
+      html += `<rect x="${x}" y="0" width="${w}" height="303" fill="${colors[j]}" opacity=".04"/>
+        <rect x="${x}" y="0" width="${w}" height="24" fill="${colors[j]}" opacity=".11"/>`;
+      if (w>=13) html += label(x+w/2,17,name,ink,12,'middle',600);
+      if (x>left) html += segment(x,0,x,303,colors[j],1,.52);
+    }
+    const intervals = limit(Math.floor((right-left)/78),2,9);
+    for (let i=0;i<=intervals;i++) {
+      const x=left+(right-left)*i/intervals;
+      html += segment(x,29,x,303,line);
+      html += label(x,325,seconds(duration*i/intervals)+' s',muted,11,
+                    i===0?'start':i===intervals?'end':'middle');
+    }
+    html += label(0,325,view==='full'?'自启动':'自首 ID',muted);
+    lanes.forEach(([name,max,color],j) => {
+      const y=toY(j,0);
+      html += label(0,y-30,name,muted,12);
+      html += label(0,y-7,'',color,16,'start',700,'tl-val'+j);
+      html += segment(left,y,right,y,line);
+      html += segment(left,y-48,right,y-48,line,1,.7);
+      let path='', dots='', connected=false;
+      for (const sample of samples) {
+        const value=sample.values[j];
+        if (value===null) { connected=false; continue; }
+        const x=toX(sample.ns).toFixed(2), py=toY(j,value).toFixed(2);
+        path+=(connected?'L':'M')+x+' '+py;
+        if (view==='decode') dots+=`<circle cx="${x}" cy="${py}" r="1.9" fill="${color}"/>`;
+        connected=true;
+      }
+      html+=`<path d="${path}" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" fill="none"/>${dots}`;
+    });
+    html+=label(0,296,'输出 ID',muted);
+    output.forEach((item,i)=>{
+      const x=toX(item[1]);
+      html+=segment(x,281,x,300,teal,(i===0 || i===output.length-1)?2.2:1.1);
+    });
+    html+='<g id="tl-cursor" pointer-events="none"></g>';
+    svg.innerHTML=html;
+    inspect(at);
+  }
+
+  function inspect(i) {
+    at=limit(i,0,samples.length-1);
+    const s=samples[at], x=toX(s.ns);
+    const n=output.filter(m=>m[1]<=s.ns).length;
+    let markup=`<line x1="${x}" x2="${x}" y1="26" y2="303" stroke="${ink}" stroke-width="1.1" stroke-dasharray="3 3"/>`;
+    const accessible = lanes.map(([name,max,color,format],j)=>{
+      const v=s.values[j];
+      const value=v===null?'—':format(v);
+      get('#tl-val'+j).textContent=value;
+      if (v!==null) markup+=`<circle cx="${x}" cy="${toY(j,v)}" r="3.8" fill="${color}" stroke="${paper}" stroke-width="1.5"/>`;
+      return name+' '+value;
+    });
+    get('#tl-cursor').innerHTML=markup;
+    const stamp=ms(s.ns-edge[view==='full'?0:2])+' ms';
+    get('#tl-at').textContent=phaseNames[s.phase]+' · '+stamp+' · '+(at+1)+' / '+samples.length+' 点';
+    get('#tl-count').textContent=n?`已输出 ${n} 个，最近 ID ${output[n-1][0].slice(6)}`:'尚未输出 ID';
+    get('#tl-delta').textContent = s.span ?
+      `间隔 ${ms(s.span)} ms · CPU 增加 ${s.ticks} ticks · 新增主缺页 ${s.faults} 次` :
+      '本阶段第一个采样点，尚无同阶段差分。';
+    svg.setAttribute('aria-valuenow',at+1);
+    svg.setAttribute('aria-valuetext',[phaseNames[s.phase],stamp,...accessible].join('，'));
+  }
+  function point(event) {
+    const box=svg.getBoundingClientRect();
+    const x=(event.clientX-box.left)*width/box.width;
+    const distance=i=>Math.abs(toX(samples[i].ns)-x);
+    let closest=0;
+    for (let i=1;i<samples.length;i++) if (distance(i)<distance(closest)) closest=i;
+    inspect(closest);
+  }
+  svg.addEventListener('pointerdown',point);
+  svg.addEventListener('pointermove',point);
+  svg.addEventListener('keydown',event=>{
+    const next={ArrowLeft:at-1,ArrowRight:at+1,Home:0,End:samples.length-1}[event.key];
+    if (typeof next==='number') { event.preventDefault(); inspect(next); }
+  });
+  root.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{
+    run=b.dataset.run || run;
+    view=b.dataset.view || view;
+    choose();
+  }));
+  choose();
+  if (typeof ResizeObserver==='function') new ResizeObserver(draw).observe(svg);
+  else window.addEventListener('resize',draw);
+})();
+</script>
+</div>

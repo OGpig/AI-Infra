@@ -1,0 +1,161 @@
+<div id="kvw" role="group" aria-label="103 个输入下的原生 KV 逐步演示">
+<style>
+#kvw{border:1px solid var(--line,#cdddda);border-radius:14px;color:var(--ink,#173937);background:var(--paper,#fff);padding:clamp(12px,3%,24px);margin:24px 0;font:inherit;font-size:14px;line-height:1.65;font-variant-numeric:tabular-nums;container-type:inline-size;break-inside:avoid}
+#kvw *{box-sizing:border-box}
+#kvw .kvw-row{display:flex;justify-content:space-between;align-items:center;gap:6px 12px;flex-wrap:wrap}
+#kvw .kvw-title{font-size:1.18em;font-weight:700;line-height:1.5}
+#kvw .kvw-faint{font-size:13px;color:var(--muted,#486864);overflow-wrap:anywhere}
+#kvw .kvw-teal{color:var(--teal,#00665b);font-weight:700}
+#kvw .kvw-buttons{display:flex;gap:6px;flex-wrap:wrap}
+#kvw button{margin:0;padding:5px 10px;border:1px solid var(--line,#cdddda);border-radius:7px;color:var(--teal,#00665b);background:var(--paper,#fff);font:inherit;font-size:13px;cursor:pointer}
+#kvw button:hover{background:var(--soft,#eef6f4)}
+#kvw button[aria-pressed=true]{background:var(--teal,#00665b);border-color:var(--teal,#00665b);color:white}
+#kvw :focus-visible{outline:2px solid var(--orange,#b45426);outline-offset:2px}
+#kvw input[type=range]{appearance:auto;display:block;width:100%;height:26px;padding:0;margin:8px 0 6px;accent-color:var(--teal,#00665b);cursor:pointer}
+#kvw .kvw-panel{border-top:1px solid var(--line,#cdddda);margin-top:16px;padding-top:14px}
+#kvw .kvw-track{position:relative;height:20px;margin-top:9px;background:var(--paper,#fff);box-shadow:inset 0 0 0 1px var(--line,#cdddda);border-radius:4px;overflow:hidden}
+#kvw .kvw-track span{height:100%;position:absolute;left:0;top:0}
+#kvw-cap{background:repeating-linear-gradient(125deg,var(--line,#cdddda) 0px 2px,var(--soft,#eef6f4) 2px 5px)}
+#kvw-hist{background:var(--teal,#00665b)}
+#kvw .kvw-track #kvw-new{background:var(--orange,#b45426);min-width:1.5px}
+#kvw .kvw-track:after{position:absolute;left:50%;height:100%;border-left:1px dashed var(--ink,#173937);content:""}
+#kvw .kvw-scale{display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;font-size:12px;color:var(--muted,#486864);margin:2px 0 6px}
+#kvw .kvw-scale span:first-child{text-align:left}
+#kvw .kvw-scale span:last-child{text-align:right}
+#kvw .kvw-pairs{display:grid;grid-template-columns:1fr 1fr;background:var(--soft,#eef6f4);padding:10px 12px;gap:6px 10px;margin:12px 0;border-radius:8px}
+#kvw .kvw-number{font-size:1.3em;font-weight:700;color:var(--teal,#00665b);line-height:1.4}
+#kvw .kvw-note{border-left:3px solid var(--orange,#b45426);padding-left:10px;margin:10px 0 0}
+#kvw .kvw-chart{display:grid;grid-template-columns:30px 1fr;gap:0 5px;margin:10px 6px 10px 0}
+#kvw .kvw-y{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:12px;color:var(--muted,#486864);line-height:10px;padding-top:1px}
+#kvw .kvw-plot{cursor:crosshair;height:115px;position:relative;margin:5px 0}
+#kvw svg{display:block;width:100%;height:100%;padding:0;margin:0;border:0;overflow:visible}
+#kvw .kvw-x{grid-column:2;display:flex;justify-content:space-between;color:var(--muted,#486864);font-size:12px;position:relative}
+#kvw .kvw-x span:nth-child(2){position:absolute;left:26.596%;transform:translateX(-50%);color:var(--orange,#b45426);font-weight:700}
+#kvw .kvw-runs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+#kvw .kvw-runs>div{padding:6px 0;border-top:1px solid var(--line,#cdddda)}
+#kvw .kvw-runs .kvw-number{font-size:1.18em}
+#kvw .kvw-source{font-size:12px;margin-top:8px}
+@container (max-width:420px){#kvw .kvw-pairs{font-size:13px}#kvw .kvw-pairs .kvw-faint{font-size:12px}#kvw .kvw-source{font-size:11.5px}#kvw .kvw-number{font-size:1.2em}}
+@media print{#kvw .kvw-buttons,#kvw input{display:none}#kvw{print-color-adjust:exact}}
+</style>
+<div class="kvw-row">
+  <div class="kvw-title">第 27 个输出，为什么会慢下来？</div>
+  <div class="kvw-faint">RK3576 · 103 个输入 · 96 个输出</div>
+</div>
+<div class="kvw-faint" style="margin:5px 0 12px">拖动滑块，或依次选择第 26、27、28 个输出。观察刚好填满、扩容和恢复追加的三步。</div>
+<div class="kvw-row">
+  <label for="kvw-step" class="kvw-teal" id="kvw-label">第 27 个输出</label>
+  <div class="kvw-buttons" aria-label="跳到关键位置" role="group">
+    <button type="button" data-kvw="1">首个</button>
+    <button type="button" data-kvw="26">26</button>
+    <button type="button" data-kvw="27">27</button>
+    <button type="button" data-kvw="28">28</button>
+    <button type="button" data-kvw="96">末个</button>
+  </div>
+</div>
+<input type="range" id="kvw-step" min="1" max="96" value="27" step="1" aria-label="选择第几个输出">
+<div id="kvw-why"></div>
+<div class="kvw-panel">
+  <div class="kvw-row">
+    <b id="kvw-caption"></b>
+    <div class="kvw-faint" id="kvw-size"></div>
+  </div>
+  <div class="kvw-track" aria-hidden="true">
+    <span id="kvw-cap"></span><span id="kvw-hist"></span><span id="kvw-new"></span>
+  </div>
+  <div class="kvw-scale" aria-hidden="true"><span>0</span><span>128</span><span>256 个位置</span></div>
+  <div id="kvw-read"></div>
+  <div class="kvw-pairs">
+    <div>全量重排<div class="kvw-number" id="kvw-full"></div><div class="kvw-faint" id="kvw-fmul"></div></div>
+    <div>原生常驻<div class="kvw-number" id="kvw-inc"></div><div class="kvw-faint" id="kvw-imul"></div></div>
+  </div>
+  <div class="kvw-faint">每层每个 KV 头在一个位置有一对 K、V。24 层 × 2 头 = 48 对。上方只数本步需转换的有效数据，已打包数据的迁移另计。</div>
+  <div class="kvw-note" id="kvw-move"></div>
+</div>
+<div class="kvw-panel">
+  <div class="kvw-row"><b>原生常驻版 · 三轮板测</b><div class="kvw-faint">第 2 至 96 个输出的相邻间隔，ms</div></div>
+  <div class="kvw-chart">
+    <div class="kvw-y" aria-hidden="true"><span>90</span><span>80</span><span>70</span><span>60</span><span>50</span></div>
+    <div class="kvw-plot" id="kvw-plot">
+      <svg viewBox="0 0 940 160" preserveAspectRatio="none" role="img" aria-label="三轮解码的最大间隔都出现在第 27 个输出，约 83 到 88 毫秒。点击折线区域可以选择输出。">
+        <path d="M0 0H940M0 40H940M0 80H940M0 120H940M0 160H940" stroke="var(--line,#cdddda)" fill="none" vector-effect="non-scaling-stroke"/>
+        <g id="kvw-lines" fill="none" stroke="var(--teal,#00665b)" stroke-width="1.45" stroke-linejoin="round"></g>
+        <line x1="250" x2="250" y1="0" y2="160" stroke="var(--orange,#b45426)" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+        <line id="kvw-marker" x1="250" x2="250" y1="0" y2="160" stroke="var(--orange,#b45426)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+      </svg>
+    </div>
+    <div class="kvw-x" aria-hidden="true"><span>2</span><span>27</span><span>96</span></div>
+  </div>
+  <div aria-live="polite" aria-atomic="true">
+    <div id="kvw-kind" class="kvw-teal"></div>
+    <div class="kvw-runs">
+      <div><div class="kvw-faint">第 1 轮</div><div class="kvw-number" id="kvw-r0"></div></div>
+      <div><div class="kvw-faint">第 2 轮</div><div class="kvw-number" id="kvw-r1"></div></div>
+      <div><div class="kvw-faint">第 3 轮</div><div class="kvw-number" id="kvw-r2"></div></div>
+    </div>
+  </div>
+  <div class="kvw-faint">三轮解码最慢的一步都在第 27 个输出。间隔包含整步推理，扩容时的分配、复制和新形状初始化各占多少仍需分段计时。</div>
+  <div class="kvw-faint kvw-source">数据取自 results/resident-vs-rk8/extended.jsonl 中三条 resident 记录的 marks。第一个输出单列 TTFT。</div>
+</div>
+<noscript>本演示需要 JavaScript。第 26 个输出恰好填满 128 个位置，第 27 个输出触发扩容，三轮间隔分别为 87.15、83.28、87.53 ms。</noscript>
+<script>
+(() => {
+  // rep 0..2. Nanoseconds from ready to the first token, then between token marks.
+  const ns = [
+    [809563660,68623483,64737306,62681799,62987602,62731169,63902131,64644752,67516246,62596693,63153767,63338361,66477554,62859248,62565083,63348366,66725357,65454193,64267991,62928847,65003426,61436720,62483109,64695620,62418967,65017024,87149932,65850711,63737379,67765442,64335023,62670301,68750588,63977841,64810451,62492791,64188912,66243240,59480604,62987070,64846593,64509862,63212799,64508585,63081747,67730672,64287202,63325808,63766590,62500124,66836422,62059618,60900026,65305168,63250879,63902536,62849944,64963241,63576817,63201587,60587462,62938844,65829247,62819495,62779254,62794610,64471951,62883519,62410684,62749452,63102527,61587699,62569067,65429946,65179582,67424145,66294167,63048370,67414765,68490713,66917867,67092162,67706800,64337716,64130203,65479063,71461005,66677389,63239926,63846542,60109687,64351776,61996118,63573630,62194128,60878672],
+    [798159615,68780204,63927283,61085545,65832565,67611074,64974898,63715841,64485522,66499151,66361628,66951507,62976978,60334733,64162558,63919616,66848932,62172848,62358666,62272945,63181528,61797680,59704495,62867907,63373002,61680468,83282487,65937192,67861974,59510036,66336544,62449233,65056184,65933929,66468328,64752279,63965867,64527954,59676161,63791578,64899052,64400760,64410399,64751299,62835807,65990698,63892868,65301383,67410182,63459875,62428058,63792123,67240584,65106232,63816091,70277202,64495447,65518447,65506592,66832688,68028798,64335014,64404592,64242415,61694270,63177091,61152892,63336568,65287957,58703854,63904219,63592644,63361725,61974343,63778121,63098167,66481986,67930291,66001906,67593386,66691517,67545768,63313601,66465514,66890795,64485214,66296850,68425338,65317419,63432250,66351639,67702266,70020884,70833524,71318395,70028754],
+    [828209839,72500869,64413232,63085441,63811721,66686439,65419771,61843989,65120764,66724794,67446273,64152314,64372626,67217700,65443014,65131141,63612495,63714349,65730519,64247952,65823905,62985550,65087022,63838975,66480821,66564795,87530698,63580452,67636189,64790227,65387840,65203907,65455846,66006222,64097440,66867127,63841533,65843368,69161193,66099528,71165673,73136667,62130039,64157448,62018131,61438985,65841132,62604098,68767521,62710925,63050519,64209882,65765846,64893508,64861931,65012582,65256210,65001247,61574900,63854264,64127621,69273960,70687273,69832968,66002072,73602513,66871063,65085071,63797070,62733998,65355458,68726429,64607148,68264998,67777267,61632910,70325387,62615329,64744178,67576522,62522536,65717579,62979478,66215746,66257522,67917848,68288809,68598690,67909017,63203385,64790386,67421326,66521394,66419942,66181370,66984892]
+  ];
+  const root = document.getElementById('kvw');
+  const el = id => root.querySelector('#kvw-' + id);
+  const write = (id, s) => { el(id).textContent = s; };
+  const jump = root.querySelectorAll('button[data-kvw]');
+  const slider = el('step');
+  ns.forEach((run, rep) => {
+    const trace = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    trace.setAttribute('points', run.slice(1).map((v,i) => i*10 + ',' + ((90-v/1e6)*4).toFixed(2)).join(' '));
+    trace.setAttribute('opacity', [0.42,0.68,1][rep]);
+    trace.setAttribute('vector-effect', 'non-scaling-stroke');
+    el('lines').appendChild(trace);
+  });
+  function draw(n) {
+    const d = n-1, used = 103+d, width = used<=128 ? 128 : 256;
+    const step = d ? 'Decode 第 '+d+' 步' : 'Prefill';
+    slider.value = n;
+    slider.setAttribute('aria-valuetext', '第 '+n+' 个输出，'+step);
+    jump.forEach(btn => btn.setAttribute('aria-pressed', String(+btn.dataset.kvw===n)));
+    write('label','第 '+n+' 个输出 · '+step);
+    write('why', d ? '送回第 '+d+' 个输出，得到第 '+n+' 个输出。已写入 103 + '+d+' = '+used+' 个位置。'
+      : '先处理 64 个输入，再处理 39 个。末行直接产生第 1 个输出，还没有执行 Decode。');
+    write('caption','本步结束时已用 '+used+' / '+width+' 个位置');
+    write('size','原生 KV 活跃容量 '+(width*12/1024)+' MiB');
+    const pct = v => (v/256*100)+'%';
+    el('cap').style.width=pct(width);
+    el('hist').style.width=pct(d ? used-1 : 64);
+    el('new').style.left=pct(d ? used-1 : 64);
+    el('new').style.width=pct(d ? 1 : 39);
+    write('read',d ? '青色是可复用的 '+(used-1)+' 个旧位置，橙色是本步追加的 1 个。NPU 仍要用全部 '+used+' 个位置算注意力，斜纹区不参与归一化。'
+      : '青色是第一块的 64 个位置，橙色是第二块的 39 个位置。第二块末行能看到全部 103 个位置。');
+    write('full',((d ? used : 64+103)*48).toLocaleString('zh-CN')+' 对');
+    write('inc',((d ? 1 : 103)*48).toLocaleString('zh-CN')+' 对');
+    write('fmul', d ? used+' × 48' : '(64 + 103) × 48');
+    write('imul', d ? '1 × 48' : '(64 + 39) × 48');
+    write('move', !d ? '两次预填充之间，宽度从 64 增到 128。常驻版搬迁已打包的 64 个位置，共 0.75 MiB。'
+      : used===128 ? '这一轮刚好填满 128 个位置，无需迁移。再生成一个输出，就需扩大缓冲区。'
+      : used===129 ? '宽度从 128 翻到 256。本步新增数据只有 12 KiB，另需搬迁 128 × 12 KiB = 1.5 MiB 旧数据。'
+      : '宽度保持 '+width+'，无需搬迁旧数据。新增 48 对 FP16 K、V 共 12 KiB。实际同步请求仍覆盖当前块。');
+    write('kind',d ? '第 '+d+' 到第 '+n+' 个输出的间隔，ms' : '模型就绪至第 1 个输出的 TTFT，ms');
+    ns.forEach((run,rep) => write('r'+rep,(run[d]/1e6).toFixed(2)));
+    el('marker').style.display = d ? '' : 'none';
+    for(const attr of ['x1','x2']) el('marker').setAttribute(attr,(n-2)*10);
+  }
+  jump.forEach(btn => btn.addEventListener('click', () => draw(+btn.dataset.kvw)));
+  slider.addEventListener('input', () => draw(+slider.value));
+  el('plot').addEventListener('click', e => {
+    const rect = el('plot').getBoundingClientRect();
+    draw(2+Math.round(94*Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width))));
+  });
+  draw(27);
+})();
+</script>
+</div>

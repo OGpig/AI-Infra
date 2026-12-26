@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从权重到首个 Token · RK3576 端侧推理实验手册</title>
+<style>@@CSS@@</style>
+</head>
+<body id="top">
+<div id="shade"></div>
+<aside id="side">
+  <div class="dock">
+    <a href="#top" class="brand">
+      <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="9" fill="#075b52"/><path d="M8 25l12 6 12-6M8 19l12 6 12-6" fill="none" stroke="#b8e8d1" stroke-width="2.2"/><path d="M7 13l13-6 13 6-13 6z" fill="#fff"/><path d="M20 7l13 6-6.5 3-13-6z" fill="#f8ad65"/></svg>
+      <span>AI INFRA<small>端侧推理实验手册</small></span>
+    </a>
+    <button id="hide" aria-label="关闭目录">×</button>
+    <label for="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="search" type="search" placeholder="搜索问题、命令或源码" aria-label="全文检索"><kbd>/</kbd></label>
+  </div>
+  <div id="contents">
+    <nav aria-label="章节与问题">@@NAV@@</nav>
+    <div id="hits" hidden></div>
+  </div>
+  <div class="base"><a href="#kvw">KV 扩容图</a><a href="#timeline">资源时间线</a><a href="@@GIT@@" target="_blank" rel="noopener">GitHub ↗</a></div>
+</aside>
+<div id="reader">
+  <div class="bar"><button id="show" aria-label="打开搜索和目录" aria-expanded="false" aria-controls="side">☰ 目录</button><a href="#top" id="crumb">阅读指南</a>
+    <button id="font" title="切换正文字号" aria-label="放大正文字号" aria-pressed="false">Aa</button>
+    <button id="print">打印</button><div id="progress"></div>
+  </div>
+  <main>
+    <div class="hero">
+      <div class="eyebrow">RK3576 &nbsp; / &nbsp; QWEN2.5 · 0.5B &nbsp; / &nbsp; W8A8</div>
+      <h1>从权重到首个 <em>Token</em></h1>
+      <p>跟着一条真实请求，读懂 C++ 怎样组织权重、调度双核 NPU 和复用 KV。再用 Linux 的进程计数器，逐段验证时间花在了哪里。</p>
+      <div class="journey">
+        <div class="jhead"><strong>一条请求的计算路径</strong><span>103 输入 &nbsp;→&nbsp; 24 输出</span></div>
+        <div class="steps">
+          <a href="#q01-02"><i class="dots"></i><strong>103 × 896</strong>查表取向量</a>
+          <a href="#q04-01"><i class="batch"></i><strong>64 + 39</strong>提示分块</a>
+          <a href="#q05-01"><i class="layers"></i><strong>24 层</strong>依次前向</a>
+          <a href="#q04-04"><i class="select"></i><strong>ID 16</strong>首个输出</a>
+          <a href="#q01-03"><i class="decode"></i><strong>23 步</strong>逐个解码</a>
+        </div>
+      </div>
+      <div class="routes">
+        <a href="#c01"><b>01</b> 从第一章开始 <span>→</span></a>
+        <a href="#q07-01"><b>07</b> 跟着板测复算 <span>→</span></a>
+        <a href="#q10-01"><b>10</b> 对照 RKLLM <span>→</span></a>
+      </div>
+      <p class="fine">10 章 · @@COUNT@@ 个问答 &nbsp; / &nbsp; 两个交互实验可离线使用。点开源码与原始记录需要联网。第七、八章的五个进程用于诊断示范，第十章另行核对 42 次历史板测。</p>
+    </div>
+    @@TEXT@@
+    <footer><b>一次实验至少留下六样东西</b><p>假设和反例、源码与模型版本、运行参数与设备状态、原始时标、输出质量检查、按相同口径复算的结果。把下一轮准备改变的变量单独圈出来。</p>
+      <a href="#top">回到阅读指南 ↑</a> · <a href="@@GIT@@/docs/rk3576-lab" target="_blank" rel="noopener">分章原文与复现入口 ↗</a></footer>
+  </main>
+</div>
+<script>@@SCRIPT@@</script>
+</body>
+</html>

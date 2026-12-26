@@ -11,6 +11,8 @@
 本仓库的第一职责不是"跑某个模型"，而是**把三端环境的口径钉死**：谁负责什么、文件放哪里、
 工具在哪个绝对路径、每条命令在哪个环境执行。后续所有实验都在这个地基上进行。
 
+**[从权重到首个 Token · RK3576 端侧推理实验手册](docs/rk3576-lab/)** 用 10 章 41 个问答，从一行真实权重讲到双核调度、KV 复用和 Linux 性能诊断。[下载单文件 HTML](docs/rk3576-lab.html) 后可离线检索、逐步观察 KV 扩容，或切换自研与 RKLLM 的 CPU、NPU 和内存时间线。附[板端采样与复算工具](tools/fieldbook/)和[终端记录](docs/rk3576-lab-commands.md)。
+
 **[端侧大模型推理 · 算子实战手册（PDF）](output/pdf/operator-handbook.pdf)** · [交互版 HTML](docs/operator-handbook.html) · [制作与检查记录](docs/operator-handbook-commands.md)。用一条请求串起张量形状、量化、双核调度、KV 常驻和多请求消融。下载后用浏览器打开 HTML，即可检索 10 章讲解、勾选 46 项检查并练习 22 道自测。
 
 **[自研原生 KV 常驻版与 RKLLM W8A8 同板对照](docs/resident-vs-rk8.md)** 在 37 至 4071 个输入 token 下比较进程启动、首词延迟、逐词间隔、CPU、双核 NPU 和内存占用，另附中英文困惑度与输出片段。
