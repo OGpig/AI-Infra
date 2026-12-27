@@ -13,6 +13,13 @@
 |[Linux 与系统](ai-infra-interview-v2-linux.md)|进程线程、调度、虚拟内存、I/O、网络、故障定位|能否用系统接口证明瓶颈在哪里|
 |[模型推理与 AI Infra](ai-infra-interview-v2-inference.md)|HF 权重、Transformer、量化、Attention、KV、NPU、指标|能否把数学、代码和板测数据连起来|
 
+## 面试现场命令
+
+- [跨三端的可运行命令卡](ai-infra-interview-v2-runnable-commands.md) 覆盖 Git、模型结构、Safetensors、NumPy 参考、交叉编译、Pack 校验、推理采集和系统调用诊断。
+- [RK3576 板端命令卡](ai-infra-interview-v2-runnable-board.md) 覆盖 CPU、线程、RSS、缺页、NPU、磁盘、网络和 capture.py。
+
+每张命令卡都写明运行环境、预期输出、面试解释和注意事项。没有开发板时先完成 Windows 与 VM 部分，板端命令保持只读或使用新的输出文件名。
+
 ## 推荐复习顺序
 
 1. 先读 C++ 的 RAII、移动语义、内存模型和条件变量。

@@ -15,6 +15,8 @@
 
 **[AI Infra 岗位面经 · C++ / 嵌入式 / Linux / 模型推理](docs/ai-infra-interview-v2-README.md)** 按问题、清晰回答、项目联系和追问整理，适合围绕当前 RK3576 项目准备面试。
 
+**[面试现场可运行命令卡](docs/ai-infra-interview-v2-runnable-commands.md)** 覆盖三端环境确认、模型和 Pack 检查、交叉编译、推理采集、proc、NPU debugfs 与 strace。另有[板端专用命令卡](docs/ai-infra-interview-v2-runnable-board.md)。
+
 **[端侧大模型推理 · 算子实战手册（PDF）](output/pdf/operator-handbook.pdf)** · [交互版 HTML](docs/operator-handbook.html) · [制作与检查记录](docs/operator-handbook-commands.md)。用一条请求串起张量形状、量化、双核调度、KV 常驻和多请求消融。下载后用浏览器打开 HTML，即可检索 10 章讲解、勾选 46 项检查并练习 22 道自测。
 
 **[自研原生 KV 常驻版与 RKLLM W8A8 同板对照](docs/resident-vs-rk8.md)** 在 37 至 4071 个输入 token 下比较进程启动、首词延迟、逐词间隔、CPU、双核 NPU 和内存占用，另附中英文困惑度与输出片段。
