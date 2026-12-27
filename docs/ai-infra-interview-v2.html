@@ -1,69 +1,668 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Infra 岗位面经</title><style>*{box-sizing:border-box} :root{--ink:#173437;--fg:#30484a;--muted:#607573;--teal:#00695d;--line:#d6e3df;--soft:#eff7f3;--rail:310px} body{margin:0;color:var(--fg);font:16px/1.85 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif} a{color:var(--teal)} #side{position:fixed;inset:0 auto 0 0;width:var(--rail);background:#f5f9f7;border-right:1px solid var(--line);display:flex;flex-direction:column} .brand{padding:24px;color:var(--ink);font-size:19px;font-weight:750;text-decoration:none}.brand small{display:block;color:var(--muted);font-size:13px;font-weight:400} #search{margin:0 16px 15px;padding:9px;border:1px solid var(--line);border-radius:8px} #nav{overflow:auto;padding:0 12px 20px} summary{padding:9px;cursor:pointer;font-weight:700;color:var(--ink)} summary small{float:right;color:var(--muted);font-weight:400} #nav a{display:block;padding:7px 8px 7px 18px;border-left:2px solid var(--line);color:var(--muted);text-decoration:none;font-size:13px;line-height:1.55} #nav a:hover{border-color:var(--teal);background:var(--soft);color:var(--teal)} #reader{margin-left:var(--rail)} .top{position:sticky;top:0;z-index:2;height:54px;background:#fffffff5;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 4%;gap:12px}.top a{margin-right:auto;text-decoration:none;color:var(--muted)} button{font:inherit;border:1px solid var(--line);background:white;border-radius:6px;padding:4px 9px} main{max-width:1000px;width:88%;margin:auto}.hero{padding:60px 0 40px}.eyebrow,.qid{font:600 13px/1.5 Consolas,monospace;letter-spacing:.08em;color:var(--teal)} h1{font-size:54px;line-height:1.25;color:var(--ink);margin:10px 0} .hero p{color:var(--muted);font-size:18px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:25px 0}.cards a{padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);text-decoration:none;color:var(--ink)}.cards b{display:block;color:var(--teal);font-size:20px}.cards span{font-size:13px;color:var(--muted)} article{scroll-margin-top:68px;border-top:3px solid var(--ink);padding-top:30px;margin-top:20px} article h2{font-size:30px;color:var(--ink)} section{scroll-margin-top:68px;border-top:1px solid var(--line);padding:28px 0 38px} section h3{font-size:23px;color:var(--ink);line-height:1.45} h4{color:var(--teal);margin:23px 0 6px}.table{overflow:auto;border:1px solid var(--line);border-radius:8px}.table table{border-collapse:collapse;min-width:580px;width:100%;font-size:14px}.table th,.table td{padding:9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.table th{background:#e5f2ed;color:var(--teal)} blockquote{padding:8px 16px;background:var(--soft);border-left:4px solid var(--teal)} code{background:var(--soft);color:var(--teal);padding:2px 4px;border-radius:3px} pre{background:#142f34;color:#eef8f4;overflow:auto;padding:15px;border-radius:8px;font-size:13px} footer{border-top:2px solid var(--line);padding:30px 0 80px;color:var(--muted)} @media(max-width:900px){#side{transform:translateX(-101%);z-index:5;width:min(88vw,320px)}body.menu #side{transform:none}#reader{margin-left:0}#open{display:block}} @media(min-width:901px){#open{display:none}} @media(max-width:600px){main{width:91%}.hero{padding:35px 0}.cards{grid-template-columns:repeat(2,1fr)}h1{font-size:36px}article h2{font-size:26px}section h3{font-size:20px}} @media print{#side,.top,.cards{display:none}#reader{margin:0}main{width:100%}article{break-before:page}}</style></head><body><aside id="side"><a class="brand" href="#top">AI INFRA<small>岗位面经 · 清晰回答版</small></a><input id="search" placeholder="搜索题目、概念、命令"><div id="nav"><details open><summary>C++ 核心 <small>12 题</small></summary><a href="#cpp-1">1. C++ 对象的生命周期是什么，为什么 AI Infra 代码特别依赖 RAII？</a><a href="#cpp-2">2. unique_ptr 和 shared_ptr 怎么选？</a><a href="#cpp-3">3. 移动语义和完美转发解决什么问题？</a><a href="#cpp-4">4. vector、deque、list 怎样选择？</a><a href="#cpp-5">5. C++ 内存模型中的 data race 是什么？</a><a href="#cpp-6">6. mutex、条件变量和 future 的区别是什么？</a><a href="#cpp-7">7. 什么是未定义行为？为什么它会让算子偶发错误？</a><a href="#cpp-8">8. 如何解释 C++ 程序中的缓存局部性？</a><a href="#cpp-9">9. 模板、虚函数和零开销抽象如何取舍？</a><a href="#cpp-10">10. C++ 如何定位性能瓶颈？</a><a href="#cpp-11">11. 如何设计一个安全的 C++ C API 封装？</a><a href="#cpp-12">12. C++ 端侧项目如何回答“你做了多少”？</a></details><details open><summary>嵌入式系统 <small>16 题</small></summary><a href="#embedded-1">1. 一块 Linux 开发板从上电到运行推理程序，经历了什么？</a><a href="#embedded-2">2. 设备树怎样让驱动找到硬件？</a><a href="#embedded-3">3. 为什么在 x86 电脑编译的程序拷到 ARM 板上跑不了？</a><a href="#embedded-4">4. UART、I²C 和 SPI 怎样选？</a><a href="#embedded-5">5. 什么是 MMIO，为什么寄存器不能当普通内存随便写？</a><a href="#embedded-6">6. volatile、原子操作和内存屏障有什么区别？</a><a href="#embedded-7">7. 设备完成任务后，CPU 应该轮询还是等中断？</a><a href="#embedded-8">8. DMA 已经把数据搬过去，为什么 CPU 还可能读到旧值？</a><a href="#embedded-9">9. CPU 虚拟地址、物理地址和 IOVA 有什么区别？</a><a href="#embedded-10">10. DMA-BUF 能否让整个推理过程零拷贝？</a><a href="#embedded-11">11. 大小端、结构体填充和对齐为什么会让模型包读错？</a><a href="#embedded-12">12. ARM NEON 怎样让一段 C++ 循环变快？</a><a href="#embedded-13">13. 缓存行、伪共享和分块布局有什么关系？</a><a href="#embedded-14">14. RTOS 中的优先级反转怎样发生，怎样处理？</a><a href="#embedded-15">15. 推理卡住时，看门狗、日志和调试器各负责什么？</a><a href="#embedded-16">16. 板子越跑越慢，怎样判断是不是温度或功耗限制？</a></details><details open><summary>Linux 与系统 <small>18 题</small></summary><a href="#linux-1">1. 进程和线程分别拥有什么，为什么线程能共享权重？</a><a href="#linux-2">2. fork、exec 和 wait 各做了什么，怎么避免僵尸进程？</a><a href="#linux-3">3. 调度器怎样分配 CPU，绑核能保证独占吗？</a><a href="#linux-4">4. 互斥锁、条件变量与 futex 怎样配合？</a><a href="#linux-5">5. 系统调用会导致线程切换吗，ioctl 在做什么？</a><a href="#linux-6">6. 虚拟地址怎样找到物理内存，TLB 未命中一定缺页吗？</a><a href="#linux-7">7. read、pread 和 mmap 怎样选，文件映射能省掉哪些复制？</a><a href="#linux-8">8. 小缺页和大缺页如何区分，为什么第二次启动更快？</a><a href="#linux-9">9. VSZ、RSS、PSS 和峰值内存应该怎样读？</a><a href="#linux-10">10. madvise 和 mlock 有什么区别，为什么选择锁住词表？</a><a href="#linux-11">11. 文件描述符、文件偏移和短读之间有什么关系？</a><a href="#linux-12">12. 怎样区分存储 I/O 瓶颈和内存带宽压力？</a><a href="#linux-13">13. TCP 为什么会出现半包和粘包，怎样传流式 Token？</a><a href="#linux-14">14. select、poll 和 epoll 怎么选，边沿触发为什么要读到 EAGAIN？</a><a href="#linux-15">15. 推理程序卡住了，怎么区分忙等、睡眠和调度排队？</a><a href="#linux-16">16. 程序突然退出，怎样区分段错误、总线错误和 OOM？</a><a href="#linux-17">17. 为什么墙钟只过 844 毫秒，CPU 却工作了 1199 毫秒？</a><a href="#linux-18">18. 板上没有 perf，怎样验证 Attention 是否受访存限制？</a></details><details open><summary>模型推理与 AI Infra <small>22 题</small></summary><a href="#inference-1">1. Hugging Face 模型文件里保存了什么？</a><a href="#inference-2">2. Token ID 进入模型后发生什么？</a><a href="#inference-3">3. Prefill 和 Decode 有什么区别？</a><a href="#inference-4">4. 如何解释矩阵乘中的 M、K、N？</a><a href="#inference-5">5. Gate 和 Up 为什么会出现 4096 加 768？</a><a href="#inference-6">6. 权重、激活和 KV Cache 分别应该量化吗？</a><a href="#inference-7">7. 对称量化和非对称量化有什么差别？</a><a href="#inference-8">8. 32×32 原生布局解决什么问题？</a><a href="#inference-9">9. RKNN MatMul API 和自己的代码分别负责什么？</a><a href="#inference-10">10. KV Cache 为什么能减少重复计算？</a><a href="#inference-11">11. GQA 和 PagedAttention 分别解决什么问题？</a><a href="#inference-12">12. 分块 Softmax 怎样保证结果正确？</a><a href="#inference-13">13. CPU 和 NPU 怎样形成流水线？</a><a href="#inference-14">14. Gate 和 Up 为什么可以并行？</a><a href="#inference-15">15. 如何判断瓶颈是计算、内存还是 I/O？</a><a href="#inference-16">16. 困惑度和输出一致率怎样评估量化？</a><a href="#inference-17">17. 如何定位首 Token 错误？</a><a href="#inference-18">18. 换一个 Hugging Face 模型，这套代码还能直接工作吗？</a><a href="#inference-19">19. 权重已经量化，为什么仍然可能 Memory Bound？</a><a href="#inference-20">20. 如何诚实介绍这个 AI Infra 项目？</a><a href="#inference-21">21. TTFT、TPOT、CPU 和 NPU 利用率怎样报告？</a><a href="#inference-22">22. 端侧推理上线前还缺哪些工程能力？</a></details></div></aside><div id="reader"><div class="top"><button id="open">☰ 目录</button><a href="#top">AI Infra 面试手册</a><button id="font">Aa</button><button id="print">打印</button></div><main id="top"><div class="hero"><div class="eyebrow">C++ · EMBEDDED · LINUX · INFERENCE</div><h1>AI Infra 岗位面经</h1><p>把常见八股放回真实推理工程中理解。每题先给清晰答案，再指出代码证据、实验方法和完成边界。</p><div class="cards"><a href="#c-cpp"><b>C++</b><span>对象、并发、性能</span></a><a href="#c-embedded"><b>嵌入式</b><span>ARM、DMA、驱动</span></a><a href="#c-linux"><b>Linux</b><span>进程、内存、网络</span></a><a href="#c-inference"><b>推理</b><span>量化、KV、NPU</span></a></div><p>共 68 道主问题。推荐先读 C++ 和 Linux，再读模型推理。</p></div><article id="c-cpp"><div class="eyebrow">C++ 核心</div><h2>C++ 核心面经与 AI Infra 项目联系</h2><section id="cpp-1"><div class="qid">Q 01</div><h3>1. C++ 对象的生命周期是什么，为什么 AI Infra 代码特别依赖 RAII？</h3><p>\n### 问题\n\n栈对象、堆对象、临时对象的生命周期分别怎样管理？RAII 是什么？它为什么适合管理文件描述符、mmap 地址和 NPU buffer？\n\n### 清晰回答\n\n对象的生命周期从构造开始，到析构结束。局部对象通常在进入作用域时构造，离开作用域时按构造逆序析构。用 <code>new</code> 创建的对象需要显式 <code>delete</code>，异常路径很容易漏释放。临时对象通常在完整表达式结束时销毁，具体时机还受绑定引用和编译器规则影响。\n\nRAII 的核心是把资源的获取放进构造函数，把释放放进析构函数。资源不只包括内存，也包括文件描述符、锁、映射地址、线程和设备句柄。作用域结束时析构函数自动执行，因此正常返回和异常退出都能走同一套清理路径。\n\n<code>cpp\nclass MappedFile {\npublic:\n    explicit MappedFile(const char* path);\n    ~MappedFile() noexcept;\n    MappedFile(const MappedFile&amp;) = delete;\n    MappedFile&amp; operator=(const MappedFile&amp;) = delete;\nprivate:\n    int fd_{-1};\n    void* base_{nullptr};\n    size_t size_{0};\n};\n</code>\n\n析构函数应尽量不抛异常。若释放本身失败，应记录错误或提供显式 <code>close()</code> 返回状态。一个对象只拥有一个资源，所有权关系越清晰，越容易审查。\n\n### 项目联系\n\n<code>safetensors.hpp</code> 用 RAII 管理 <code>open</code>、<code>mmap</code> 和 <code>close</code>。<code>pack_format.hpp</code> 的读取器在析构时解除映射。NPU 后端的 <code>Ctx::release()</code> 按先释放输出 buffer、再释放权重 buffer、最后销毁 matmul context 的顺序执行。这样 Gate 和 Up 并行初始化时即使某一路抛异常，也不会留下部分创建的设备资源。\n\n### 追问\n\n<strong>RAII 能解决所有资源泄漏吗？</strong>\n\n不能。把裸指针交给两个所有者、在 C API 中注册回调后忘记注销、把资源放进全局对象造成退出顺序问题，RAII 也无法自动推断所有权。需要用 <code>unique_ptr</code>、明确的 deleter、移动语义和生命周期文档共同约束。\n</p>
-</section><section id="cpp-2"><div class="qid">Q 02</div><h3>2. unique_ptr 和 shared_ptr 怎么选？</h3><p>\n### 问题\n\n什么时候用 <code>unique_ptr</code>，什么时候需要 <code>shared_ptr</code>？引用计数会带来什么代价？\n\n### 清晰回答\n\n<code>unique_ptr</code> 表示唯一所有权，不能复制，只能移动。它没有引用计数，通常只有一个指针大小的额外成本。<code>shared_ptr</code> 表示共享所有权，控制块中保存强引用、弱引用和删除器，复制会增加引用计数。多线程下引用计数操作通常是原子的，但对象内部数据并不会因此变成线程安全。\n\n默认优先 <code>unique_ptr</code>。只有确实存在多个独立拥有者，而且无法用借用引用或生命周期更长的 owner 表达时，才考虑 <code>shared_ptr</code>。观察对象但不延长生命周期时使用 <code>weak_ptr</code>，避免环形引用。\n\n### 项目联系\n\n后端中 <code>Ctx</code> 通过 <code>std::unique_ptr&lt;Ctx&gt;</code> 管理 decode、rows2 和 rows4 的派生上下文。这些上下文由主上下文拥有，释放顺序清楚。矩阵计算函数只借用 <code>const uint16_t*</code> 和 <code>const float*</code>，不把权重数组包成 <code>shared_ptr</code>，因为权重由模型对象统一管理。\n\n### 追问\n\n<strong>并行线程访问同一个 shared_ptr 是否安全？</strong>\n\n不同 <code>shared_ptr</code> 实例共享同一控制块时，引用计数操作是安全的。若多个线程同时修改同一个 <code>shared_ptr</code> 实例，需要额外同步。无论哪一种，指向对象的数据竞争都要由锁、原子变量或不可变设计解决。\n</p>
-</section><section id="cpp-3"><div class="qid">Q 03</div><h3>3. 移动语义和完美转发解决什么问题？</h3><p>\n### 问题\n\n右值引用、移动构造和 <code>std::move</code> 的作用是什么？移动后对象还能用吗？\n\n### 清晰回答\n\n右值通常表示即将结束生命周期的对象。移动构造可以窃取其资源指针，而不是复制大块内存。<code>std::move</code> 只是一个类型转换，表示允许把对象当作右值处理，它本身不会移动任何东西。移动后的对象必须保持“有效但未指定”的状态，通常可以析构、重新赋值或调用文档允许的操作。\n\n完美转发使用模板参数和 <code>std::forward</code> 保留实参的左值或右值属性，适合写通用工厂函数。但在性能代码里不能盲目使用，先确认是否产生了拷贝、临时对象或额外分配。\n\n### 项目联系\n\n推理中 <code>std::vector&lt;float&gt;</code> 表示分块激活或输出。<code>part.assign</code> 复用已分配容量，避免在每次 NPU 分段时反复堆分配。配置对象和上下文在容器中使用移动操作转移所有权。真正敏感的是 <code>m=1</code> Decode 路径，任何每 token 的临时分配都可能直接体现在 TPOT。\n\n### 追问\n\n<strong>const std::string&amp; 一定比按值传参快吗？</strong>\n\n不一定。传入右值时按值参数可以直接移动到成员，写成 <code>std::string name</code> 再 <code>std::move(name)</code> 可能更简单。短字符串可能使用 SSO，差距也很小。应根据调用频率和对象大小测量，避免凭习惯优化。\n</p>
-</section><section id="cpp-4"><div class="qid">Q 04</div><h3>4. vector、deque、list 怎样选择？</h3><p>\n### 问题\n\n为什么数值推理代码通常偏爱 <code>vector</code>？容器选择如何影响局部性？\n\n### 清晰回答\n\n<code>vector</code> 使用连续内存，随机访问是 O(1)，遍历时容易被硬件预取和缓存利用。尾部扩容可能搬迁数据，已知容量时应 <code>reserve</code>。<code>deque</code> 分成多个块，头尾插入方便，但连续扫描的局部性弱一些。<code>list</code> 每个节点独立分配，指针追踪多，缓存命中率差，适合频繁在中间插入且不要求连续访问的少数场景。\n\n复杂度只是第一层判断。对矩阵、激活和 KV Cache，要进一步看访问顺序、元素大小、对齐和是否需要传给 C API。\n\n### 项目联系\n\n<code>std::vector&lt;float&gt;</code> 存放 <code>[m,n]</code> 行优先的输出，分块后用 <code>std::copy</code> 写回目标列区间。Pack 的原生权重保留为 mmap 连续字节，避免解析为大量小对象。KV Cache 使用按层、按头和按页组织的连续区域，使 NPU 需要的 K/V 排列可以顺序写入或按固定步长读取。\n\n### 追问\n\n<strong>为什么 reserve 不能替代 resize？</strong>\n\n<code>reserve</code> 只申请容量，不改变元素个数。对 <code>data()</code> 得到的未构造区域写入属于未定义行为。需要可写的 n 个元素时使用 <code>resize(n)</code>，只想提前避免扩容时使用 <code>reserve(n)</code>。\n</p>
-</section><section id="cpp-5"><div class="qid">Q 05</div><h3>5. C++ 内存模型中的 data race 是什么？</h3><p>\n### 问题\n\n两个线程同时访问一个变量，什么情况下构成数据竞争？<code>volatile</code> 能解决吗？\n\n### 清晰回答\n\n如果两个线程并发访问同一内存位置，至少一个操作是写入，并且没有使用原子操作或互斥同步，就构成 data race。C++ 标准把 data race 视为未定义行为。<code>volatile</code> 只约束编译器不要删除或合并某些访问，不能提供原子性，也不能建立线程间的 happens-before 关系。\n\n<code>std::atomic&lt;T&gt;</code> 适合简单状态和计数器。复杂不变量要用 mutex、条件变量或更高层的并发结构。一个线程释放 buffer，另一个线程仍在读，即使指针本身是原子，也仍然是生命周期错误。\n\n### 项目联系\n\nKV Cache 的写入跟踪使用原子变量记录最早失效位置，但这个原子变量只表达“从哪里开始需要重建”，不代表之前的写入已经完成。真正消费前仍需要线程同步边界。NPU 提交与 CPU 读取之间还要经过 <code>rknn_mem_sync</code> 和驱动完成语义，不能只靠 C++ 线程 join 推断设备已完成。\n\n### 追问\n\n<strong>memory_order_relaxed 什么时候可以用？</strong>\n\n当只需要原子读写和计数，不依赖其他内存访问的发布顺序时可以用，例如统计调用次数。若一个线程写完 buffer 后设置 ready，另一个线程看到 ready 后读取 buffer，通常需要 release/acquire。无法明确证明顺序需求时，不要为了微小开销随意降低内存序。\n</p>
-</section><section id="cpp-6"><div class="qid">Q 06</div><h3>6. mutex、条件变量和 future 的区别是什么？</h3><p>\n### 问题\n\n什么时候使用锁，什么时候使用条件变量？条件变量为什么必须放在循环里检查条件？\n\n### 清晰回答\n\nmutex 保护共享状态的互斥访问。条件变量让线程在条件不满足时睡眠，生产者改变状态后调用 <code>notify_one</code> 或 <code>notify_all</code> 唤醒等待者。等待必须写成循环，因为可能发生虚假唤醒，也可能多个线程被唤醒后只有一个满足条件。\n\n<code>cpp\nstd::unique_lock&lt;std::mutex&gt; lock(mu);\ncv.wait(lock, [&amp;] { return stopped || !queue.empty(); });\nif (stopped &amp;&amp; queue.empty()) return;\nJob job = std::move(queue.front());\nqueue.pop();\nlock.unlock();\nrun(job);\n</code>\n\n<code>future</code> 更适合等待一个异步结果，封装了结果传递和异常传播。高频任务队列通常需要自定义线程池，避免每个任务创建线程。\n\n### 项目联系\n\nGate 和 Up 共享输入但输出独立，所以可以用两个线程同时提交。每个线程结束后主线程 join，保证 SiLU 读取前两块输出都完成。若改成长期服务，应使用带停止标志的线程池，避免每个 token 创建和销毁线程。\n\n### 追问\n\n<strong>锁竞争如何定位？</strong>\n\n记录等待开始和唤醒时刻，读取线程的 <code>wchan</code>、<code>schedstat</code>，并用 <code>strace -f -c -e futex</code> 做诊断。不能看到 futex 时间就直接重写锁，因为 futex 可能是合理的设备完成等待。先把等待对应到具体队列和依赖。\n</p>
-</section><section id="cpp-7"><div class="qid">Q 07</div><h3>7. 什么是未定义行为？为什么它会让算子偶发错误？</h3><p>\n### 问题\n\n常见未定义行为有哪些？为什么 Debug 正常、Release 错误？\n\n### 清晰回答\n\n越界访问、使用已释放对象、读取未初始化值、违反严格别名规则、带符号整数溢出、数据竞争都可能是未定义行为。编译器可以基于“程序没有 UB”进行优化，因此 UB 不仅是某次访问错误，还可能让周围代码被重排或删除。\n\nDebug 构建通常包含填充、较低优化和不同的内存布局，恰好掩盖问题。Release 的向量化、寄存器分配和内联可能让错误显现。应使用 ASan、UBSan、静态分析、边界断言和最小可复现输入。\n\n### 项目联系\n\n矩阵分块最容易出现 <code>row * n + done</code> 与 <code>row * nn</code> 混用，导致第一块正确、第二块错位。我们用故意设置 <code>X[31]</code>、<code>X[32]</code> 的负对照检查了 NATIVE 32×32 布局。所有分块结果还需要和 CPU 参考逐元素比较，不能只看最终生成文本。\n\n### 追问\n\n<strong>为什么 memcpy 不能用于任意两个 C++ 对象？</strong>\n\n它适合复制 trivially copyable 类型的对象表示。含有指针、虚表、锁或不变量的对象不能靠 <code>memcpy</code> 复制。矩阵字节和量化权重通常是字节数组，适合 <code>memcpy</code>，但必须先确认目标 buffer 大小、对齐和生命周期。\n</p>
-</section><section id="cpp-8"><div class="qid">Q 08</div><h3>8. 如何解释 C++ 程序中的缓存局部性？</h3><p>\n### 问题\n\n时间局部性和空间局部性是什么？为什么连续矩阵和原生 NPU 布局的优点不同？\n\n### 清晰回答\n\n时间局部性表示近期访问的数据很可能再次访问。空间局部性表示访问一个地址后，附近地址也可能很快被访问。CPU cache 以 cache line 为单位搬运，因此连续访问通常比随机指针追踪好。\n\n但是，最优布局取决于消费者。普通行优先矩阵适合 CPU 按行扫描。NPU native layout 可能按 32×32 tile 重排，使硬件同时取一组 N 和 K。把 NPU 布局直接拿给 CPU 逐行计算，反而可能破坏局部性。不能脱离访问者讨论“某种布局更快”。\n\n### 项目联系\n\nPack 以 32×32 组织权重，运行时不再为每个 MatMul 转置。KV Cache 为 QK 和 PV 使用不同的物理排列，因为 K 的位置轴和 V 的位置轴在矩阵乘中的角色相反。词表精排则更关心候选行的随机页访问，因此使用预读和 mlock 降低缺页影响。\n\n### 追问\n\n<strong>如何用工具证明局部性改善？</strong>\n\n优先用阶段计时和输出校验，再用 <code>perf stat</code> 或 <code>perf_event_open</code> 读取 cache miss、instructions、cycles。板端如果没有 perf，不能伪造结果，可以写最小 PMU 读取程序，或者只报告已有的缺页、RSS、CPU 时间和 NPU 负载。局部性改善应在固定工作量下表现为更少的访存事件或更低的时间。\n</p>
-</section><section id="cpp-9"><div class="qid">Q 09</div><h3>9. 模板、虚函数和零开销抽象如何取舍？</h3><p>\n### 问题\n\n模板和虚函数各有什么优点？为什么数值内核有时避免虚调用？\n\n### 清晰回答\n\n模板在编译期决定类型和很多参数，便于内联和专门化，但会增加编译时间和二进制体积。虚函数在运行期通过 vtable 分派，适合插件和稳定接口，但有间接跳转和对象布局开销。一次模型初始化中的虚调用通常不敏感，每 token 内层循环中的虚调用可能影响预测和内联。\n\n“零开销抽象”并不表示抽象永远没有成本，而是使用抽象时，编译器能生成与手写代码相同的机器码。要用反汇编、基准和 profile 验证。\n\n### 项目联系\n\n后端用明确的 <code>gemm_once</code> 和模板化的数值辅助函数，避免在每个元素上做动态多态。量化策略可以保留策略表或枚举分支，初始化阶段决定路径。模型结构和权重名的映射则更适合清晰的显式代码，因为错误会影响整个模型。\n\n### 追问\n\n<strong>inline 一定会内联吗？</strong>\n\n不一定。它是给编译器的建议，同时影响 ODR 规则。编译器会根据函数大小、调用频率、优化级别和代码尺寸决定。LTO 和 profile-guided optimization 可能进一步改变决策。\n</p>
-</section><section id="cpp-10"><div class="qid">Q 10</div><h3>10. C++ 如何定位性能瓶颈？</h3><p>\n### 问题\n\n看到一个函数很慢，第一步应该怎么做？如何避免“优化错地方”？\n\n### 清晰回答\n\n先定义指标和窗口，例如启动时间、TTFT、TPOT、内存峰值、CPU 核当量、NPU 负载和输出误差。然后在阶段边界打单调时钟和 CPU 累计时间，再用 profile 或系统计数器细分。每次只改变一个变量，保留二进制、模型、输入和环境哈希。\n\n平均值不够。要看中位数、尾延迟、最慢一步和冷启动与暖启动。诊断工具可能改变时序，<code>strace</code> 数据只能描述被跟踪运行，不能替代无跟踪基准。\n\n### 项目联系\n\n本项目记录了 <code>launch → ready → first ID → last ID</code>。同一输入下，自研版本第一次启动到 ready 约 7684 ms，第二次约 3420 ms，说明主要差异在初始化。自研 Decode 平均 CPU 约 0.78 核，NPU 设备采样约为 Core0 27%、Core1 15%。这些数据不能单独证明 DDR 饱和，需要配合 PMU、频率和争用实验。\n\n### 追问\n\n<strong>为什么不能只看 top 的 CPU 百分比？</strong>\n\ntop 是采样窗口的瞬时或平均显示，无法分清线程在运行、睡眠、等待设备还是被采样漏掉。多线程还需要区分单核百分比、进程核当量和全机占比。系统调用、NPU 驱动和内存等待需要额外接口观察。\n</p>
-</section><section id="cpp-11"><div class="qid">Q 11</div><h3>11. 如何设计一个安全的 C++ C API 封装？</h3><p>\n### 问题\n\n调用 <code>mmap</code>、<code>rknn_matmul_create</code> 这类 C API 时，封装层要注意什么？\n\n### 清晰回答\n\n封装层需要明确输入输出、所有权、错误码、线程安全和资源释放顺序。对每次 C API 返回值做检查，把错误码转成包含上下文的异常或状态对象。不要把无效的裸句柄暴露给调用方。资源对象应禁止拷贝，允许移动。跨线程使用前写清楚是否允许并发调用。\n\n设备 API 还要确认内存同步方向。CPU 写完 A 后需要同步到设备，设备写完 C 后需要同步回 CPU。只 <code>memcpy</code> 不代表设备已经看到最新数据。\n\n### 项目联系\n\n<code>Ctx::init()</code> 创建 matmul context，分配 A、B、C，并绑定 IO 属性。权重上传成功后设置 <code>weight_uploaded</code>，后续复用 B。<code>release()</code> 先断开共享 context，再释放内存，避免 decode 子 context 仍持有 owner 的 B。分块调用返回后，运行时按行把局部输出复制到完整 <code>[m,n]</code> 结果。\n\n### 追问\n\n<strong>为什么不能假设设备 API 一定同步？</strong>\n\n有些接口只提交任务，返回时设备可能仍在运行。若 CPU 立即读 C，可能拿到旧数据。除非 API 文档明确同步语义，否则需要显式等待、同步内存或查询 fence。测试时用可预测输入和重复执行也能发现缺少同步，但不能取代官方语义确认。\n</p>
-</section><section id="cpp-12"><div class="qid">Q 12</div><h3>12. C++ 端侧项目如何回答“你做了多少”？</h3><p>\n### 问题\n\n面试官问“这个项目是你独立完成的吗”，怎样诚实地说明 AI 辅助开发？\n\n### 清晰回答\n\n可以按职责边界回答。模型结构、权重格式和 RKNN MatMul 的调用语义需要阅读资料和源码确认。项目中完成了 C++ 推理流程组织、量化 Pack 读取、矩阵分块、NPU buffer 管理、KV Cache 原生布局、CPU/NPU 调度、Linux 采样和误差校验。AI 工具用于生成初版代码、整理实验脚本和辅助排查，关键实现通过源码阅读、CPU 参考、NPU 输出逐项比较和板端实验验证。官方驱动内部实现、NPU 微架构和 RKLLM 闭源转换细节没有声称已经还原。\n\n### 项目联系\n\n一个可信的项目描述应同时给出结果和限制。例如 Gate/Up 的 4096+768、2432+2432 和 4864 单次算子测试都能逐元素正确，单次提交在该微基准中更快。但它还没有直接证明整模型端到端一定同幅度提升，因此后续要继续做双核并发、内存峰值和输出质量验证。\n\n### 追问\n\n<strong>如果量化后中文困惑度变差，先查什么？</strong>\n\n先固定 tokenizer、聊天模板、输入 ID 和生成参数，确认不是评测口径变化。再逐层比较 FP/BF16、量化后的权重、激活和 KV，统计每层最大绝对误差、均方误差和异常值。最后做校准集分布、非对称零点、混合精度和敏感层回退消融。只看最终文本不能定位误差来源。</p>
-</section></article><article id="c-embedded"><div class="eyebrow">嵌入式系统</div><h2>嵌入式系统与 RK3576 端侧部署</h2><section id="embedded-1"><div class="qid">Q 13</div><h3>1. 一块 Linux 开发板从上电到运行推理程序，经历了什么？</h3><p>\n### 问题\n\n板子上电后连不上 SSH，怎样判断问题停在哪一步？\n\n### 清晰回答\n\n典型 ARM 板先执行芯片内的 BootROM，按启动配置读取早期引导代码。早期固件初始化 DDR，后续引导程序如 U-Boot 加载内核和设备树。内核建立内存管理、调度和驱动环境，挂载根文件系统，启动第一个用户态进程 PID 1。之后才有网络、SSH 服务和推理程序。\n\n### 项目联系\n\n<a href="environment.md">项目环境</a>使用 Buildroot 构建的 ARM64 Linux。若串口已看到登录提示，先查 IP、网线和 SSH 服务。若出现 <code>VFS: Unable to mount root fs</code>，优先查启动参数、存储驱动与根分区。具体固件链应以本板启动日志为准。\n\n### 追问\n\n<strong>串口没有输出就一定是 BootROM 出错吗？</strong>\n\n还应先检查供电、共地、电平、收发线、波特率和调试串口选择。部分早期阶段默认不打印，空白日志不足以定位故障。\n</p>
-</section><section id="embedded-2"><div class="qid">Q 14</div><h3>2. 设备树怎样让驱动找到硬件？</h3><p>\n### 问题\n\n同款 SoC 换了一块底板，为什么原来的外设突然不可用？\n\n### 清晰回答\n\n设备树描述板上的硬件连接和资源。DTS 编译成 DTB 后交给内核。常见平台设备的 <code>compatible</code> 用于和驱动匹配表配对，<code>reg</code> 描述地址范围，<code>interrupts</code> 描述中断，时钟、电源和引脚复用也可来自设备树。匹配成功后，驱动在 <code>probe</code> 中申请资源并初始化硬件。\n\n### 项目联系\n\n如果 RKNN 程序无法创建设备上下文，可在板端用 <code>dmesg | grep -i rknpu</code> 查初始化，再核对 <code>/sys/kernel/debug/rknpu/version</code> 和运行库。看不到 debugfs 文件也可能是未挂载或权限问题。项目调用厂商驱动，未自行编写该驱动。\n\n### 追问\n\n<strong>compatible 匹配了为什么还会失败？</strong>\n\n设备可能被禁用、依赖的电源或时钟控制器尚未就绪，或中断资源冲突。遇到 <code>-EPROBE_DEFER</code> 要检查依赖设备是否探测成功。\n</p>
-</section><section id="embedded-3"><div class="qid">Q 15</div><h3>3. 为什么在 x86 电脑编译的程序拷到 ARM 板上跑不了？</h3><p>\n### 问题\n\n交叉编译器和 sysroot 各解决哪部分问题，ABI 又约束什么？\n\n### 清晰回答\n\n交叉编译器本身运行在构建机，生成目标架构的指令。sysroot 提供目标系统头文件和库。ABI 约定函数怎样传参、结构体如何布局、符号如何链接等二进制接口。指令集匹配之后，还要保证加载器、依赖库、符号版本与目标系统兼容。\n\n### 项目联系\n\n项目在 x86_64 虚拟机用 <code>aarch64-linux-gnu-g++</code> 构建，板端是 AArch64。可在虚拟机用 <code>readelf -h infer</code> 查 Machine，用 <code>readelf -l infer</code> 查解释器路径，再用 <code>readelf -d infer</code> 查 NEEDED 库，最后到板上核对 <code>librknnrt.so</code> 等文件。\n\n### 追问\n\n<strong>文件明明存在，为什么执行却提示 No such file or directory？</strong>\n\n若是动态 ELF，内核还要打开 PT_INTERP 指定的加载器。路径不存在也可能得到 ENOENT。脚本则应检查首行解释器路径和 Windows 换行符。\n</p>
-</section><section id="embedded-4"><div class="qid">Q 16</div><h3>4. UART、I²C 和 SPI 怎样选？</h3><p>\n### 问题\n\n调试日志、低速温度传感器和连续高速采样分别适合什么总线？\n\n### 清晰回答\n\nUART 常用 TX、RX 两线和公共地，异步传输，双方约定波特率和帧格式，适合点对点调试。I²C 用 SDA、SCL 两线和地址区分设备，常见开漏总线需要上拉，适合多个低速传感器。SPI 常用时钟、片选和两根数据线，可全双工，高速采样时要确认时钟极性、相位及走线质量。\n\n### 项目联系\n\n若把离线推理接到采集系统，可用 UART 留启动日志，I²C 读温度，SPI 配合 DMA 收大块数据。仓库的模型板测没有同时跑这些外设，不能据现有延迟承诺采集不丢帧。\n\n### 追问\n\n<strong>115200 波特的串口每秒能打多少日志？</strong>\n\n常见 8N1 每字节含 1 个起始位、8 个数据位、1 个停止位。理论上限约 11520 字节每秒。同步输出 1 KiB 仅线上的传输就需约 89 ms。\n</p>
-</section><section id="embedded-5"><div class="qid">Q 17</div><h3>5. 什么是 MMIO，为什么寄存器不能当普通内存随便写？</h3><p>\n### 问题\n\nCPU 怎样启动一个外设，为什么读完状态再原样写回也可能出错？\n\n### 清晰回答\n\nMMIO 把设备寄存器放进处理器地址空间。Linux 驱动通常通过资源映射取得 I/O 地址，再按手册使用 <code>readl</code>、<code>writel</code> 等接口，遵守访问宽度、顺序和寄存器语义。有些状态位读一次就清零，有些位写 1 才清零。若寄存器两个事件位都为 1，原样写回可能把两个事件一起确认掉。\n\n### 项目联系\n\n在<a href="../src/cpp/npu/backend.hpp#L248">矩阵后端</a>，应用负责写输入缓冲、同步和调用 <code>rknn_matmul_run</code>。如何写启动寄存器属于驱动内部实现，单看用户态函数名无法推断具体寄存器顺序。\n\n### 追问\n\n<strong>ioremap 和 mmap 是同一个东西吗？</strong>\n\n前者常由内核驱动建立设备 I/O 区域的内核映射。后者供进程请求虚拟内存映射，可映射普通文件，也可以由驱动按约定提供设备缓冲区。\n</p>
-</section><section id="embedded-6"><div class="qid">Q 18</div><h3>6. volatile、原子操作和内存屏障有什么区别？</h3><p>\n### 问题\n\n生产者写完一行激活，再把 <code>ready</code> 置为 1。消费者轮询 volatile 标志可靠吗？\n\n### 清晰回答\n\nC++ 的 <code>volatile</code> 约束编译器对该对象访问的处理，不能让普通读写自动具备原子性或线程同步关系。单次发布时，生产者写完数据后用 release 存储原子标志，消费者用 acquire 读到这次发布，再读数据。前提是消费者使用期间生产者不会改写同一行。内存屏障约束特定访问顺序，适用范围由指令和接口决定。\n\n### 项目联系\n\nCPU 工作线程间可用互斥量、条件变量或正确配对的原子操作。向 NPU 交付激活还要遵守运行库的缓冲同步与任务完成协议。一个原子标志无法替代这些步骤。\n\n### 追问\n\n<strong>ARM 的 DMB、DSB、ISB 分别管什么？</strong>\n\nDMB 约束指定范围内存访问的先后，DSB 还要求相应操作完成后再继续，ISB 使后续指令按更新后的执行环境重新取指。普通 C++ 并发优先使用标准同步原语。\n</p>
-</section><section id="embedded-7"><div class="qid">Q 19</div><h3>7. 设备完成任务后，CPU 应该轮询还是等中断？</h3><p>\n### 问题\n\n如果 CPU 等 NPU 返回时一直不做事，换成轮询会更快吗？\n\n### 清晰回答\n\n轮询反复读状态，减少某些唤醒开销，但占用 CPU 和功耗预算。中断允许等待线程睡眠，设备完成后通知 CPU。典型 Linux 硬中断处理程序只做必要的状态读取、确认和通知，复杂或可能睡眠的工作交给线程化处理或工作队列。极短等待也可以先短暂轮询再休眠，切换阈值要实测。\n\n### 项目联系\n\n<a href="../src/cpp/npu/backend.hpp#L252">推理后端</a>使用阻塞提交。板端在线程的 <code>wchan</code> 中见过 <code>rknpu_submit_ioctl</code>，表明样本落在驱动提交路径。仅凭这个符号无法知道驱动内部采用哪种等待方式。\n\n### 追问\n\n<strong>如何查中断有没有发生？</strong>\n\n在板端比较任务前后 <code>/proc/interrupts</code> 的对应行，留意共享中断和合并通知。中断增量与用户态 MatMul 次数可能不同，需结合提交、返回和线程唤醒时间看。\n</p>
-</section><section id="embedded-8"><div class="qid">Q 20</div><h3>8. DMA 已经把数据搬过去，为什么 CPU 还可能读到旧值？</h3><p>\n### 问题\n\n输入 A、权重 B、输出 C 分别应该在什么时候做缓存同步？\n\n### 清晰回答\n\nDMA 允许设备直接访问内存，CPU 负责配置和协调。在非一致性系统中，CPU 写入可能仍停留在脏缓存行，设备读到旧内存。设备写回后，CPU 也可能命中旧缓存行。交给设备前要完成必要的写回，设备完成后再按接口要求让 CPU 看到最新内容。具体维护动作由硬件一致性与映射属性决定。\n\n### 项目联系\n\n<a href="../src/cpp/npu/backend.hpp#L185">当前后端</a>先上传 B 并做 <code>TO_DEVICE</code>，后续复用。每次新 A 写完也同步到设备，等待 MatMul 返回后对 C 做 <code>FROM_DEVICE</code> 再读。可按“谁刚写完，谁将读取”判断方向。\n\n### 追问\n\n<strong>设备与 CPU 有硬件缓存一致性，就能同时覆盖同一块输入吗？</strong>\n\n仍要保证所有权和先后顺序。设备尚在读取时，CPU 覆盖下一批数据可能产生混合结果。可用双缓冲配合完成通知，每次只复用已经归还的缓冲。\n</p>
-</section><section id="embedded-9"><div class="qid">Q 21</div><h3>9. CPU 虚拟地址、物理地址和 IOVA 有什么区别？</h3><p>\n### 问题\n\n为什么不能把 <code>vector.data()</code> 的数值直接写进设备的 DMA 描述符？\n\n### 清晰回答\n\n用户指针属于当前进程的虚拟地址空间，CPU 通过 MMU 查页表得到物理地址。设备使用 DMA 地址。启用 IOMMU 时，设备可通过 I/O 虚拟地址 IOVA 访问映射后的物理页。三张物理上分散的页可以映成连续的 IOVA 范围，设备是否支持还取决于 DMA 地址宽度和驱动映射条件。\n\n### 项目联系\n\n<a href="../src/cpp/npu/backend.hpp#L90">上下文初始化</a>通过 <code>rknn_create_mem</code> 申请缓冲并交给运行库绑定。CPU 经 <code>virt_addr</code> 填数据，应用无需自行猜测设备地址。实际 IOMMU 配置要查看系统与驱动信息。\n\n### 追问\n\n<strong>mlock 能把普通内存变成 DMA 缓冲吗？</strong>\n\n它用于保证进程页驻留，无法代替驱动所需的页固定、设备地址映射、访问授权或缓存维护。项目锁定的 BF16 词表用于 CPU 精排。\n</p>
-</section><section id="embedded-10"><div class="qid">Q 22</div><h3>10. DMA-BUF 能否让整个推理过程零拷贝？</h3><p>\n### 问题\n\n如果摄像头给出一个文件描述符，NPU 能直接吃这帧数据吗？\n\n### 清晰回答\n\nLinux DMA-BUF 允许不同驱动共享一块缓冲。导出方提供句柄，导入方按设备要求建立映射。先检查双方是否支持导出和导入，再核对像素格式、行跨度、偏移和对齐。生产者写完才能提交给消费者，消费者完成后才能回收。若模型要求的布局不同，还得安排格式转换。\n\n### 项目联系\n\n<a href="../third_party/rknn/include/rknn_api.h">RKNN 接口</a>包含通过 fd 建立内存对象的能力。当前权重路径依然有从 pack 到设备缓冲的 <code>memcpy</code>，后续跨次复用。只凭持有 fd 或调用 mmap，无法宣称整个流程零拷贝。\n\n### 追问\n\n<strong>没有额外 memcpy 就没有带宽开销吗？</strong>\n\n生产者仍要写入，消费者仍要读取，缓存维护和设备映射也有代价。比较两条路径时应记录复制字节、转换耗时、等待时间和端到端延迟。\n</p>
-</section><section id="embedded-11"><div class="qid">Q 23</div><h3>11. 大小端、结构体填充和对齐为什么会让模型包读错？</h3><p>\n### 问题\n\n两个平台都能读文件，为什么同样四个字节却解出不同的长度？\n\n### 清晰回答\n\n小端把最低有效字节放在最低地址。数值 <code>0x12345678</code> 在小端内存中依次是 <code>78 56 34 12</code>。编译器还可能在成员之间或结构体尾部加入填充。若文件协议按字段紧密排列，直接把字节指针强转为结构体指针，还可能违背对齐或对象生命周期要求。\n\n### 项目联系\n\n<a href="../src/cpp/npu/pack_format.hpp#L44">pack 格式</a>含魔数、版本、段数和偏移。跨平台复核时明确每个字段宽度和端序，检查结构大小。读取一段先验证 offset 不超过总长度，再判断 size 是否不超过总长度减 offset，避免相加溢出。\n\n### 追问\n\n<strong>把所有结构都设成 packed 能解决吗？</strong>\n\n它可消除部分填充，却不解决端序、版本兼容和越界。未对齐访问还可能变慢或在某些平台触发异常。通常应显式定义文件格式并单独解析。\n</p>
-</section><section id="embedded-12"><div class="qid">Q 24</div><h3>12. ARM NEON 怎样让一段 C++ 循环变快？</h3><p>\n### 问题\n\n求 103 个 FP32 分数的最大值，用 128 位 SIMD 要执行多少组，剩下的怎么办？\n\n### 清晰回答\n\n每个 FP32 占 32 位，128 位向量可以同时处理 4 个。先连续加载 25 组，共 100 个元素，用逐通道最大值指令维护 4 个局部最大值，再横向归约成一个数，最后用标量检查尾部 3 个。尾部循环保证既不越界，也不会漏掉最大值。\n\n### 项目联系\n\n<a href="../src/cpp/npu/attention.hpp#L164">Attention 的 row_max</a>使用 <code>vld1q_f32</code>、<code>vmaxq_f32</code> 和 <code>vmaxvq_f32</code>，之后乘 0.125 完成头维 64 对应的缩放。相邻的权重计算还会做指数近似和 FP16 转换。\n\n### 追问\n\n<strong>四路 SIMD 能保证四倍提速吗？</strong>\n\n加载、归约、尾部和访存等待都要时间。应在等价输入上比较标量与向量版本，确认编译器是否已经自动向量化，并检查浮点误差与最终输出。\n</p>
-</section><section id="embedded-13"><div class="qid">Q 25</div><h3>13. 缓存行、伪共享和分块布局有什么关系？</h3><p>\n### 问题\n\n两个线程写不同变量，没有数据竞争，为什么仍可能互相拖慢？\n\n### 清晰回答\n\n缓存一致性通常按缓存行管理。两个频繁写入的变量若落在同一缓存行，即使地址不同，多个核也可能反复争夺这行的写权限，这叫伪共享。可让每个线程先在局部累加，最后统一合并。确需频繁共享时，再考虑按实际缓存行大小隔离写热点。\n\n### 项目联系\n\n分析 Gate 与 Up 两路提交时，可以分别保存线程统计，避免更新相邻高频计数器。另一类局部性来自权重的 32×32 原生排列。一个 INT8 小块有 1024 字节，描述的是设备矩阵布局，与 CPU 的单条缓存行大小属于不同层级。\n\n### 追问\n\n<strong>怎么验证伪共享假设？</strong>\n\n保持线程数、绑核和工作量相同，仅改变计数器的间距或合并频率。比较多轮耗时与可用的一致性事件，并检查填充是否增大了工作集。单看缓存未命中率不足以归因。\n</p>
-</section><section id="embedded-14"><div class="qid">Q 26</div><h3>14. RTOS 中的优先级反转怎样发生，怎样处理？</h3><p>\n### 问题\n\n高优先级采集任务明明比推理任务重要，为什么仍可能很久拿不到锁？\n\n### 清晰回答\n\n假设单核上低优先级任务 L 先持锁，高优先级任务 H 到达后阻塞在锁上。中优先级任务 M 能持续抢占 L，导致 H 间接等待 M。支持优先级继承的互斥量可让 L 暂时获得等待者的较高优先级，尽快退出临界区。还应缩短持锁时间，避免持锁等待设备或文件。\n\n### 项目联系\n\n板上运行 Linux，内核版本带 rt16。若与采集任务共存，可设计有界队列，锁内仅交换缓冲描述符，解锁后再提交 NPU。当前单请求性能数据没有验证硬实时截止时间。\n\n### 追问\n\n<strong>换成实时内核就能保证采集不超时吗？</strong>\n\n还要分析最坏执行时间、不可抢占区间、锁等待、IRQ、缺页和设备竞争。应记录从计划唤醒到实际完成的最大延迟与超时次数，平均推理速度回答不了这个问题。\n</p>
-</section><section id="embedded-15"><div class="qid">Q 27</div><h3>15. 推理卡住时，看门狗、日志和调试器各负责什么？</h3><p>\n### 问题\n\n服务进程还在，几十秒没有新输出，怎样区分死锁、长提示处理和驱动等待？\n\n### 清晰回答\n\n先记录请求编号、阶段、最近完成的层或 token、单调时标和队列深度。看门狗应检查关键任务是否在允许窗口内取得进展。若只让独立线程定时喂狗，推理线程死锁时仍会报告正常。应用级超时可先隔离请求并保留现场，硬件看门狗承担系统失去响应时的最终恢复。\n\n### 项目联系\n\n<a href="../tools/fieldbook/capture.py">板端采集器</a>可观察 main、ready 和各输出标记。异常时结合线程 wchan、内核日志和匹配二进制的调试符号定位。若只有 ready 到首 ID 的长间隔，可增加逐层进度点。仓库没有把这套建议实现成硬件看门狗服务。\n\n### 追问\n\n<strong>为什么不能一超时就释放 NPU 缓冲？</strong>\n\n主机超时并不证明设备已经停止访问。应执行运行库支持的取消、等待或受控恢复流程，确认资源归还后再回收缓冲。\n</p>
-</section><section id="embedded-16"><div class="qid">Q 28</div><h3>16. 板子越跑越慢，怎样判断是不是温度或功耗限制？</h3><p>\n### 问题\n\n同一个模型前几轮很快，连续运行十分钟后变慢，先看什么？\n\n### 清晰回答\n\n动态电压频率调节会随负载与策略改变工作频率，温控策略也可能限制频率。固定输入长度、输出步数、线程与电源条件，同时记录温度、CPU 和 NPU 频率、每步延迟及内存压力。再改变散热条件重复同一负载。如果升温、降频和变慢依次出现，改善散热后共同缓解，温控解释更可信。\n\n### 项目联系\n\n<a href="rk3576-lab/07-linux.md">板端时间线</a>使用 <code>/sys/class/devfreq/27700000.npu/cur_freq</code>，读数单位 Hz。CPU 的 cpufreq 常用 kHz。可按系统提供的 thermal_zone 的 type 和 temp 识别温区。已有短时记录不能证明长期无降频。\n\n### 追问\n\n<strong>怎样比较两种模型方案谁更省电？</strong>\n\n在相同输出质量与负载下测量同一供电边界的功率曲线，对时间积分得到焦耳，再除以生成数。注明是否扣除空闲功耗、是否包含启动及预填充。只比较瞬时功率会忽略运行时长。</p>
-</section></article><article id="c-linux"><div class="eyebrow">Linux 与系统</div><h2>Linux 面经与 RK3576 推理诊断</h2><section id="linux-1"><div class="qid">Q 29</div><h3>1. 进程和线程分别拥有什么，为什么线程能共享权重？</h3><p>\n### 问题\n\n把模型放进一个进程，启动四条线程，会产生四份权重吗？怎么区分工作线程？\n\n### 清晰回答\n\n进程提供地址空间和资源边界。一个进程内的线程共享代码、全局变量、堆、文件映射和通常的文件描述符表，各自拥有寄存器现场、用户栈和线程局部存储。Linux 按线程调度，每条线程有自己的 TID，同一线程组里的 <code>getpid()</code> 返回相同的进程号。共享同一份只读权重无须复制，多个线程同时写同一块输出则要安排所有权或同步。\n\n### 项目联系\n\nGate 和 Up 可读取相同的归一化输入，分别写两个结果数组。用 <code>ps -L -p &quot;$pid&quot; -o pid,tid,psr,stat,comm</code> 查看每条线程。看到四条线程只能说明存在四个调度实体，不能推算有四核在同时计算。\n\n### 追问\n\n<strong>换成四个进程，物理内存一定增加四倍吗？</strong>\n\n干净的只读文件页可以共用页缓存。进程私有堆、独立上传的设备缓冲可能重复分配。比较 PSS、整机可用内存和设备分配记录，避免把共享页重复相加。\n</p>
-</section><section id="linux-2"><div class="qid">Q 30</div><h3>2. fork、exec 和 wait 各做了什么，怎么避免僵尸进程？</h3><p>\n### 问题\n\nPython 启动推理程序时，为什么要分清父进程、子进程和真正运行模型的 PID？\n\n### 清晰回答\n\n<code>fork()</code> 创建子进程，私有可写内存通常采用写时复制。父子起初可以引用同一物理页，一方写入时再按需分离。<code>execve()</code> 用另一个程序替换当前进程映像，成功后 PID 保留。子进程退出后，内核为父进程保留退出状态。若父进程有回收义务却一直没调用 <code>wait</code> 或 <code>waitpid</code>，就会留下僵尸进程。\n\n### 项目联系\n\n<code>capture.py</code> 用 <code>Popen</code> 拉起命令，具体启动机制由 Python 和系统决定。默认模式下 <code>taskset</code> 设置亲和性后执行 <code>infer</code>。若后台启动采集器，<code>$!</code> 指向 Python，可用 <code>pgrep -P &quot;$probe&quot; -x infer</code> 找子进程。跟踪模式还隔着一层 <code>strace</code>。\n\n### 追问\n\n<strong>预先创建线程池和 NPU 上下文，再 fork 可以安全复用吗？</strong>\n\n多线程进程 fork 后，子进程只保留调用线程，锁可能仍处于其他线程持有的状态。应尽快执行新程序，在新进程里按厂商约定初始化设备资源。\n</p>
-</section><section id="linux-3"><div class="qid">Q 31</div><h3>3. 调度器怎样分配 CPU，绑核能保证独占吗？</h3><p>\n### 问题\n\n限制推理只用 4 到 7 号核，为什么延迟依然会抖动？\n\n### 清晰回答\n\n普通调度策略会在可运行任务之间分配 CPU 时间，任务的权重、负载均衡和唤醒时机都会影响实际运行。CPU 亲和性规定任务可以在哪些核上调度。即使允许范围只有一个核，其他进程、内核工作和中断仍可能占用它。排队等 CPU 与等待设备完成对应两类不同的时间损失。\n\n### 项目联系\n\n自研程序用 <code>taskset -c 4-7</code> 启动。用 <code>taskset -pc &quot;$tid&quot;</code> 查询具体线程的允许列表，<code>psr</code> 只显示最近运行在哪个核。连续读取 <code>/proc/$pid/task/$tid/schedstat</code>，在统计开启时，前三列分别给出累计运行纳秒、就绪队列等待纳秒和运行次数。\n\n### 追问\n\n<strong>把工作线程从四条加到八条，怎样判断是否值得？</strong>\n\n固定输入和绑核范围，交替测试两组，比较整步延迟和各线程排队增量。若排队增加、吞吐不升，额外线程带来的竞争很可能抵消了并行收益。\n</p>
-</section><section id="linux-4"><div class="qid">Q 32</div><h3>4. 互斥锁、条件变量与 futex 怎样配合？</h3><p>\n### 问题\n\n队列空时，后台线程怎样等待新任务，才能兼顾延迟和 CPU 占用？\n\n### 清晰回答\n\n互斥锁保护队列和停止标志。工作线程持锁检查条件，不满足就通过条件变量原子地释放锁并等待，醒来后重新拿锁、再次检查。再次检查可以处理虚假唤醒，也能处理任务已被其他线程取走的情况。Linux 上常见实现先在用户态用原子操作处理无争用路径，需要内核帮助时才通过 futex 等待或唤醒。\n\n### 项目联系\n\n板端跟踪汇总有 9423 次 <code>futex</code>，其中 1095 次标记错误。先区分空闲工作线程、主线程等结果、线程退出回收等路径。看到 <code>futex_wait_queue</code> 只能定位等待位置，不能断言锁竞争严重。\n\n### 追问\n\n<strong>futex 等待为什么会立即返回 EAGAIN？</strong>\n\n内核检查等待地址时，值可能已与期望值不同。此时直接返回，调用者重新检查条件即可。现有汇总没有每次返回的错误码，不能把所有错误都归到这一类。\n</p>
-</section><section id="linux-5"><div class="qid">Q 33</div><h3>5. 系统调用会导致线程切换吗，ioctl 在做什么？</h3><p>\n### 问题\n\n程序进入内核、线程被调度出去和设备开始计算，三件事总会同时发生吗？\n\n### 清晰回答\n\n系统调用让当前线程从用户态进入内核，由内核完成受控操作。若操作很快结束，同一线程可以直接返回用户态。若资源暂不可用，线程可能睡眠，调度器再安排其他线程运行。<code>ioctl(fd, request, arg)</code> 通过文件描述符和请求码提供设备相关的控制接口，具体行为由对应驱动决定。\n\n### 项目联系\n\n跟踪记录有 67424 次 <code>ioctl</code>。运行时可能通过它管理内存、同步缓冲或提交任务。一次调用也可能等待先前提交的工作。要分辨具体用途，单独采集 <code>strace -f -T -yy -e trace=ioctl</code> 明细，检查设备、请求码和调用线程，再和 C++ 测点对照。\n\n### 追问\n\n<strong>为什么 strace 看不到有些取时间操作？</strong>\n\nLinux 可通过 vDSO 让用户态直接读取内核提供的时间信息。<code>clock_gettime</code> 走这条路径时不需要陷入内核，跟踪中也可能没有相应记录。\n</p>
-</section><section id="linux-6"><div class="qid">Q 34</div><h3>6. 虚拟地址怎样找到物理内存，TLB 未命中一定缺页吗？</h3><p>\n### 问题\n\n读权重时，CPU 怎样找到某个字节？为什么地址转换慢和磁盘读慢要分开检查？\n\n### 清晰回答\n\n虚拟地址分为虚拟页号和页内偏移。MMU 先查 TLB 缓存的地址翻译，未命中时可在 ARM64 上通过硬件遍历页表。若页表已有合法映射，只需取得页框号和权限，再结合偏移访问数据。页表缺少有效映射或权限不符时，才可能触发异常交给内核处理。CPU 数据缓存未命中又属于另一层。\n\n### 项目联系\n\n这块板的基础页为 4096 字节。若映射起点和文件起点对齐，距起点 1000000 字节的位置在第 244 页内偏移 576 字节，页号从零开始。即便该页已驻留，第一次访问仍可能需要填充 TLB。\n\n### 追问\n\n<strong>KV Cache 的页也必须是 4096 字节吗？</strong>\n\nKV 页按若干 Token 分组，大小由缓存管理策略、数据类型和维度决定。一个逻辑 KV 页可以跨多个系统页，同一系统页也可能容纳多个小对象。\n</p>
-</section><section id="linux-7"><div class="qid">Q 35</div><h3>7. read、pread 和 mmap 怎样选，文件映射能省掉哪些复制？</h3><p>\n### 问题\n\n模型文件很大，为什么读取权重经常选 mmap，读取小段元数据也能用 pread？\n\n### 清晰回答\n\n<code>read</code> 从当前文件位置读取并推进偏移，<code>pread</code> 直接指定偏移，不改变共享文件位置，适合多个线程独立读取固定区间。普通缓存文件读取通常要从页缓存复制到用户缓冲。<code>mmap</code> 建立进程虚拟地址到文件的映射，后续可通过指针访问页缓存中的数据。代价包括缺页处理、页表开销和管理映射生命周期。\n\n### 项目联系\n\nHF 和 pack 读取器都用只读私有映射。确定某行权重的文件偏移后可以直接定位该行。把量化权重交给 NPU 时，当前程序仍需写到运行时分配的缓冲并同步，因此不能把整个部署流程称为零拷贝。\n\n### 追问\n\n<strong>映射完成后关闭文件描述符，指针还能用吗？</strong>\n\n成功映射后关闭原描述符通常不影响映射，<code>munmap</code> 后原指针失效。若文件被截短，再访问超出文件末尾的整页可能触发 <code>SIGBUS</code>。\n</p>
-</section><section id="linux-8"><div class="qid">Q 36</div><h3>8. 小缺页和大缺页如何区分，为什么第二次启动更快？</h3><p>\n### 问题\n\n同一可执行文件、同一输入，前后两次初始化为什么能差四秒多？\n\n### 清晰回答\n\n小缺页通常在内存里就能解决，例如为已有文件缓存页建立页表映射。大缺页通常需要更昂贵的 I/O 路径。新进程虽然要建立自己的映射，但可能复用上一个进程留下的文件缓存。用 <code>getrusage</code> 对比前后 <code>ru_minflt</code> 和 <code>ru_majflt</code>，还要和同一时间窗口的设备读取量、程序内部计时一起看。\n\n### 项目联系\n\n两次连续运行的初始化时长约为 7.68 秒和 3.42 秒。采样窗口内大缺页增量从 4058 降至 917，分区读取从 752.42 降至 117.72 MiB。预热与锁页两个外层区间合计少了约 4.26 秒。没有专门控制缓存状态，不能直接称为严格的冷暖启动对照。\n\n### 追问\n\n<strong>大缺页次数乘页大小能推算磁盘读量吗？</strong>\n\n一次缺页可能触发多页预读。其他进程和显式读操作也能增加设备读计数，两者没有固定换算关系。\n</p>
-</section><section id="linux-9"><div class="qid">Q 37</div><h3>9. VSZ、RSS、PSS 和峰值内存应该怎样读？</h3><p>\n### 问题\n\n模型映射了近 1 GB，启动峰值和解码时的实际常驻量该分别看哪里？\n\n### 清晰回答\n\nVSZ 统计虚拟地址空间大小，RSS 统计当前常驻页的规模。共享页可能被多个进程各自计入 RSS，PSS 会按共享比例分摊。例如一块 100 MiB 数据被两个进程各映射一次且完全共享，每个进程可计入约 100 MiB 的 RSS 和 50 MiB 的 PSS。<code>VmHWM</code> 和 Linux 的 <code>ru_maxrss</code> 表示历史峰值。\n\n### 项目联系\n\n第一轮初始化采样峰值约 1102 MiB，解码尾部约 895 MiB。<code>/proc/$pid/status</code> 适合快速观察，<code>/proc/$pid/smaps_rollup</code> 可进一步查看 PSS 和私有页，频繁遍历页表也会增加干扰。设备侧另有分配，进程 RSS 未必覆盖全部成本。\n\n### 追问\n\n<strong>锁页 260 MiB 后要给 RSS 再加 260 MiB 吗？</strong>\n\n本项目中成功锁定且已驻留的词表页已计入 RSS。<code>VmLck</code> 用于确认锁定状态，重复相加会高估内存。\n</p>
-</section><section id="linux-10"><div class="qid">Q 38</div><h3>10. madvise 和 mlock 有什么区别，为什么选择锁住词表？</h3><p>\n### 问题\n\n模型权重很多，为什么有些文件页希望内核回收，有些又要尽可能留在内存？\n\n### 清晰回答\n\n<code>MADV_SEQUENTIAL</code> 提示顺序访问，<code>MADV_WILLNEED</code> 让内核考虑提前调入。提示不保证后续取数时页面仍在内存。对本项目的只读文件映射，<code>MADV_DONTNEED</code> 允许放弃当前映射的驻留页。<code>mlock</code> 成功则使指定范围驻留并锁定，直到解锁、解除映射或进程结束。它需要内存预算，可能受锁页额度限制。\n\n### 项目联系\n\npack 上传后，运行时主要用设备缓冲中的副本。CPU 精排会随机读取 BF16 词表行，所以程序尝试锁定约 259.7 MiB 词表。失败时查看 <code>errno</code>、<code>ulimit -l</code>，并核对 <code>/proc/$pid/status</code> 中的 <code>VmLck</code>。\n\n### 追问\n\n<strong>有无锁页的延迟差就是锁页收益吗？</strong>\n\n当前程序按锁页结果把候选数设为 256 或 64。要单独测锁页，应固定候选数、候选 ID 和输入，分别报告初始化代价和精排阶段缺页。\n</p>
-</section><section id="linux-11"><div class="qid">Q 39</div><h3>11. 文件描述符、文件偏移和短读之间有什么关系？</h3><p>\n### 问题\n\n读取 pack 文件头时，为什么不能假设一次 read 就返回全部字节？复制 fd 后能独立读吗？\n\n### 清晰回答\n\n文件描述符是进程描述符表中的索引。<code>dup</code> 得到的新 fd 和原 fd 引用同一个打开文件描述，因而共享当前偏移。分别 <code>open</code> 通常获得独立偏移。读固定长度记录要循环累积已读字节。正数表示本次进度，普通文件还没读够就返回零意味着提前到达文件末尾，负数要检查 <code>errno</code>，遇到 <code>EINTR</code> 可重试。\n\n### 项目联系\n\n当前映射读取器按文件格式定位字段。若改用分段读取，多个线程可以用 <code>pread</code> 指定各自偏移，并校验每一段的范围。判断 <code>offset &lt;= file_size</code> 后再判断 <code>length &lt;= file_size - offset</code>，可避免无符号加法回绕掩盖越界。\n\n### 追问\n\n<strong>子进程执行其他程序后，原来的 fd 还在吗？</strong>\n\n没有设置 close-on-exec 的描述符通常保留。多线程服务打开文件时可直接传 <code>O_CLOEXEC</code>，减少另一个线程同时启动子进程时泄漏句柄的风险。\n</p>
-</section><section id="linux-12"><div class="qid">Q 40</div><h3>12. 怎样区分存储 I/O 瓶颈和内存带宽压力？</h3><p>\n### 问题\n\n生成 Token 时模型仍要读取大量权重，为什么块设备读计数可以一直不变？\n\n### 清晰回答\n\n进程访问驻留数据时，读流量可能发生在 CPU 缓存、DRAM 和设备之间。只有需要块设备参与时，相关分区的读计数才会增加。先用 <code>findmnt -T /userdata/ai-infra</code> 找到目标分区，再在相同窗口读取两次计数。Linux 块统计中的扇区按 512 字节换算，差值除以 2048 就得到 MiB。\n\n### 项目联系\n\n本板可读 <code>/sys/block/mmcblk0/mmcblk0p8/stat</code> 的第三列，或 <code>/proc/diskstats</code> 中对应分区的第六列。两次自研解码采样窗口的分区读增量均为零，大缺页也没增加。下一步应检查注意力访存和任务等待，不能凭这两项排除 DRAM 压力。\n\n### 追问\n\n<strong>能用整盘读取量加分区读取量，估算模型读了多少吗？</strong>\n\n两者有重复。分区统计也包括其他进程的活动，最好另测同长度空闲基线，结合进程缺页和内部阶段时标判断。\n</p>
-</section><section id="linux-13"><div class="qid">Q 41</div><h3>13. TCP 为什么会出现半包和粘包，怎样传流式 Token？</h3><p>\n### 问题\n\n服务端每生成一个 Token 就调用一次 send，客户端一次 recv 能恰好拿到一个 Token 吗？\n\n### 清晰回答\n\nTCP 提供有序可靠的字节流，不保存应用消息边界。一次发送的数据可能分几次收到，多次发送也可能一起收到。可以设计固定长度的消息头，写明请求 ID 和载荷字节数。接收方先累计头部、检查长度上限，再等完整载荷，解析后保留下一帧已有的数据。发送方也要处理短写，记录未发送的起始偏移。\n\n### 项目联系\n\n这是将板端命令行程序改成网络服务时的设计题。若发送的是文本，UTF-8 字符也可能跨接收边界，要按完整帧或增量解码。已有程序记录的是首个 ID 出现的时刻，客户端还要等待解码、协议封装、传输和显示。\n\n### 追问\n\n<strong>没有收到数据就一定是连接断了吗？</strong>\n\n对非阻塞 TCP 套接字，申请读取正长度时返回零通常表示对端有序关闭发送方向。返回负值且错误为 <code>EAGAIN</code> 或 <code>EWOULDBLOCK</code> 只表示当前无数据可读。\n</p>
-</section><section id="linux-14"><div class="qid">Q 42</div><h3>14. select、poll 和 epoll 怎么选，边沿触发为什么要读到 EAGAIN？</h3><p>\n### 问题\n\n许多客户端保持连接，只有少数在提交请求时，怎样避免不断扫描全部连接？\n\n### 清晰回答\n\n<code>select</code> 用描述符集合，受常用接口的 <code>FD_SETSIZE</code> 约束。<code>poll</code> 用数组传入监听项，仍需遍历。<code>epoll_ctl</code> 让内核维护关注集合，<code>epoll_wait</code> 取回就绪事件，适合大量相对空闲的连接。默认水平触发下，只要仍就绪就可再次通知。边沿触发主要报告状态变化，通常配合非阻塞 fd 持续读取，直到 <code>EAGAIN</code>、关闭或错误，避免遗漏已到达的数据。\n\n### 项目联系\n\n假设把推理程序做成服务，网络线程负责收发和解析，把请求交给有界队列。执行线程负责模型计算。若事件循环同步等待一次长 Prefill，其他连接即使已就绪也得等它返回。此处是服务化方案，尚无网络吞吐实测。\n\n### 追问\n\n<strong>慢客户端迟迟读不完，能无限缓存生成结果吗？</strong>\n\n应限制每连接待发送字节数，达到阈值时暂停或取消该请求。仅在有待写数据时关注可写事件，减少空转。\n</p>
-</section><section id="linux-15"><div class="qid">Q 43</div><h3>15. 推理程序卡住了，怎么区分忙等、睡眠和调度排队？</h3><p>\n### 问题\n\n终端几秒没有输出，怎样先找出卡在哪条线程和哪类资源上？\n\n### 清晰回答\n\n先记录最后一个成功阶段和 TID。R 包括正在执行和等 CPU，S 是可中断睡眠，D 是不可中断睡眠。连续查看线程状态、CPU 时间和 <code>schedstat</code>。运行时间快速增长可能在计算或忙等，排队时间增长提示就绪后迟迟拿不到 CPU。睡眠线程可查 <code>cat /proc/$pid/task/$tid/wchan</code>，再结合相关资源计数。\n\n### 项目联系\n\n初始化曾看到 <code>folio_wait_bit_common</code>，可以查文件缺页与分区读取。提交路径曾看到 <code>rknpu_submit_ioctl</code>，可以对照输入同步、提交和返回时标。工作线程停在 <code>futex_wait_queue</code> 时，应同时看队列是否有工作、负责唤醒的线程是否仍有进展。\n\n### 追问\n\n<strong>两条线程都在等锁，就能判定死锁吗？</strong>\n\n要建立等待关系。比如线程 A 持有第一把锁等待第二把，线程 B 反过来，且没有超时或其他解除路径，才有充分依据。固定加锁顺序可以防止这种环路。\n</p>
-</section><section id="linux-16"><div class="qid">Q 44</div><h3>16. 程序突然退出，怎样区分段错误、总线错误和 OOM？</h3><p>\n### 问题\n\n模型运行到一半退出，只有一条 shell 提示，还能从哪些地方找证据？\n\n### 清晰回答\n\n先保留退出状态、标准错误和最后一个成功请求。<code>SIGSEGV</code> 常见于访问未映射地址或违反页权限。<code>SIGBUS</code> 可来自映射文件被截短后继续触碰失效页。内存不足可能导致分配返回失败，也可能触发内核 OOM 终止进程。检查 <code>dmesg | tail -n 80</code>，若启用了 cgroup v2，再查对应组的 <code>memory.events</code> 中 <code>oom_kill</code> 增量。\n\n### 项目联系\n\n板上可见内存约 1954 MiB，没有交换空间。若只在长上下文扩容时崩溃，先记录扩容前后的旧缓冲、新缓冲和临时空间峰值。同时检查层号、位置和跨度越界，保留同版本带符号的程序供离线定位。这是排查方案，没有将其写成已发生的故障。\n\n### 追问\n\n<strong>shell 返回 137 就一定是 OOM 吗？</strong>\n\n常见 shell 会用 128 加信号号表示退出，137 可能来自 <code>SIGKILL</code>。外部终止也可产生相同状态，程序甚至能自行返回 137，需要内核日志或资源组证据。\n</p>
-</section><section id="linux-17"><div class="qid">Q 45</div><h3>17. 为什么墙钟只过 844 毫秒，CPU 却工作了 1199 毫秒？</h3><p>\n### 问题\n\n如何计算推理占用了几个 CPU 核？为什么不能把 strace 的累计等待直接当用户耗时？\n\n### 清晰回答\n\n墙钟时间用同一单调时钟做差。<code>getrusage(RUSAGE_SELF)</code> 的用户态与内核态时间相加再做差，得到所有线程累计使用的 CPU 时间。用累计工作时间除以经过时间就是平均核当量。两条线程同时跑 100 毫秒，可以累计约 200 CPU 毫秒。两条线程同时睡眠时，各自的等待也会重叠。\n\n### 项目联系\n\n第一轮就绪到首 ID 用 843.691 毫秒，累计 CPU 时间增加 1199.113 毫秒，约 1.42 核。另一次普通运行每步 69.65 毫秒，<code>strace -f -c -w</code> 跟踪时约 131.18 毫秒。跟踪会影响调用和调度，应把诊断与正式测速分开，两次单轮数据不能当成固定开销。\n\n### 追问\n\n<strong>怎样从外部再算一次核当量？</strong>\n\n取 <code>/proc/PID/stat</code> 的 utime 和 stime 之和做差，除以每秒时钟计数及采样秒数。第一轮解码从 462 到 580，按 100 Hz 和 1.510469 秒算得约 0.781 核。\n</p>
-</section><section id="linux-18"><div class="qid">Q 46</div><h3>18. 板上没有 perf，怎样验证 Attention 是否受访存限制？</h3><p>\n### 问题\n\n长上下文时注意力占比越来越高，怎样区分算术量增长和缓存复用变差？\n\n### 清晰回答\n\n可以在每个 CPU 工作线程内调用 <code>perf_event_open</code>，用事件组同时读取周期、指令、缓存回填，检查硬件支持和权限。IPC 是指令数除以周期数，MPKI 是每千条指令发生的相应事件数。再设计同算量对照，一组扫描完整历史，另一组循环读取较小的热区。若指令数近似不变，回填和耗时一起下降，就支持访存对性能有显著影响。\n\n### 项目联系\n\n仓库 <code>tools/int8_eval/long_pmu.hpp</code> 处理事件组读数。历史 32K 实验使用四层 CPU 注意力微基准，完整模型测至 8K。回填量反映 CPU 缓存层次的活动，不能直接换算整机 DDR 带宽。证明饱和还需要控制器读写量及相同频率下的可持续带宽基线。\n\n### 追问\n\n<strong>硬件计数器没有全程运行怎么办？</strong>\n\n用区间内的 <code>time_enabled</code> 和 <code>time_running</code> 增量检查覆盖率。后者非零时可按两者之比估计全程计数，前提是采样时段有代表性。实际运行时间为零时该组数据无效。</p>
-</section></article><article id="c-inference"><div class="eyebrow">模型推理与 AI Infra</div><h2>模型推理与 AI Infra 项目面经</h2><section id="inference-1"><div class="qid">Q 47</div><h3>1. Hugging Face 模型文件里保存了什么？</h3><p>\n### 问题\n\n拿到一个 Hugging Face 模型目录，怎样判断它的结构、参数和运行方式？\n\n### 清晰回答\n\n模型目录通常包含配置、分词器和权重。config.json 描述隐藏维度、层数、注意力头数、KV 头数、FFN 中间维度、词表大小、位置编码和归一化方式。tokenizer.json、词表和聊天模板决定字符串怎样变成 Token ID。model.safetensors 按张量名、形状、数据类型和字节区间保存参数。Safetensors 的头部是 JSON，数据区可以按 data_offsets 定位。\n\n配置不能替代模型代码。它只说明维度和开关，真正的算子顺序还要由模型实现确认。本项目输入嵌入是 [vocab,896]，隐藏维度 896，FFN 中间维度 4864，共 24 层，最终由词表头产生下一个 Token 的分数。\n\n### 项目联系\n\n项目用 safetensors 读取器做内存映射，通过名字找到嵌入、归一化、QKV、Gate、Up、Down 和词表。量化脚本先检查形状，再写出 w60.pack。换模型时不能只改目录名，还要检查张量名、融合方式、GQA 比例、位置编码和量化策略。\n\n### 追问\n\n<strong>为什么使用 Safetensors，而不是直接用 PyTorch 的 pickle？</strong>\n\nSafetensors 有明确元数据和数据区，读取时可以做边界检查和内存映射，也不需要执行任意 Python 代码。Pickle 灵活，但有代码执行风险，不适合作为端侧稳定输入格式。\n</p>
-</section><section id="inference-2"><div class="qid">Q 48</div><h3>2. Token ID 进入模型后发生什么？</h3><p>\n### 问题\n\n输入字符串已经被 Tokenizer 变成 ID 后，ID 怎样变成模型输入向量？\n\n### 清晰回答\n\nToken ID 只是词表索引，不是可直接做矩阵乘的语义向量。模型访问嵌入矩阵对应行。词表矩阵为 [151936,896] 时，ID 16 对应 896 个 BF16 数，得到一个隐藏向量。103 个输入 ID 会得到 [103,896] 的初始矩阵。\n\n每层先做 RMSNorm，再做 Q、K、V 投影和注意力，经过残差后做 FFN 和第二次残差。位置编码作用于 Q、K 的对应维度。\n\n### 项目联系\n\n项目复算过 ID 16 的嵌入行和第 0 层 RMSNorm 前四项。BF16 不能按普通无符号整数转成浮点数，而应把 16 位编码放到 FP32 的高 16 位。C++ 的 bf16_to_f32 完成这一步。\n\n### 追问\n\n<strong>为什么 Prefill 是 [103,896]，Decode 却常常是 [1,896]？</strong>\n\nPrefill 一次处理已有位置。Decode 每次只新增一个 Token，历史信息放在 KV Cache 中，因此当前激活通常只有一行。\n</p>
-</section><section id="inference-3"><div class="qid">Q 49</div><h3>3. Prefill 和 Decode 有什么区别？</h3><p>\n### 问题\n\n为什么首 Token 和后续 Token 的性能特征不同？\n\n### 清晰回答\n\nPrefill 处理整段输入，并为每层所有位置计算隐藏状态和 K、V。矩阵乘的 M 较大，NPU 更容易摊薄提交开销。Decode 每次只增加一个位置，Q 只有一行，却要读取全部历史 K、V。上下文越长，单步注意力读取量近似线性增加，M=1 也会放大同步和提交开销。\n\nTTFT 通常从模型 ready 到第一个 Token。TPOT 是后续 Token 的平均间隔。启动到首 Token 还包含进程创建、模型加载和预热，不能和常驻服务的 TTFT 混为一谈。\n\n### 项目联系\n\n自研版本 103 输入的 TTFT 约 844 和 850 ms，Decode 平均间隔约 65.90 和 63.44 ms，RKLLM 对照约 71.01 ms。自研第一次初始化约 7.68 秒，第二次约 3.42 秒，差异主要在模型准备和文件页处理阶段。\n\n### 追问\n\n<strong>KV Cache 能不能让 Decode 不经过 24 层？</strong>\n\n不能。新 Token 仍要经过完整 Transformer。KV Cache 只复用历史 K、V。\n</p>
-</section><section id="inference-4"><div class="qid">Q 50</div><h3>4. 如何解释矩阵乘中的 M、K、N？</h3><p>\n### 问题\n\n给出 [64,896] × [4864,896] 转置，怎样解释每个维度？\n\n### 清晰回答\n\n统一写成 Y=XWᵀ。X 是 [M,K]，W 存储为 [N,K]，转置后是 [K,N]，Y 是 [M,N]。M 表示一次处理多少 Token，K 是点积归约长度，N 是输出通道数。\n\n本模型隐藏输入 K=896。Gate 和 Up 的 N 是 4864，输出 [M,4864]。Down 的权重是 [896,4864]，输入 K 是 4864，输出 N 回到 896。矩阵 K 和注意力里的 Key 不是同一个概念。\n\n### 项目联系\n\n后端同时处理 N 方向切分和 K 方向切分。N 方向的结果按列拼接，K 方向的结果做部分和累加。混淆两者会让形状正确而数值错误。\n\n### 追问\n\n<strong>为什么 Down 的两个分块不能直接拼接？</strong>\n\nDown 的两个块贡献同一输出列，只是归约维度的不同部分，因此要逐元素相加。Gate 的两个块负责不同输出列，才需要拼接。\n</p>
-</section><section id="inference-5"><div class="qid">Q 51</div><h3>5. Gate 和 Up 为什么会出现 4096 加 768？</h3><p>\n### 问题\n\nFFN 输出宽度是 4864，为什么代码拆成 4096 和 768？均分可以吗？\n\n### 清晰回答\n\n沿 N 方向切分时，4864 个输出通道可以分成多段，只要满足接口对齐和 Pack 元数据要求。4096 加 768是当前代码的贪心切法，每次取不超过 4096 的最大段。它没有数学特殊性，也不代表 4096 一定是 RK3576 的 N 维硬上限。\n\n我在开发板上用真实 w60.pack 测试过 4096+768、2432+2432 和一次提交 4864。三种方案都与 CPU INT32 参考逐项一致。M=1 时 Gate 中位耗时约 693、653 和 541 微秒。M=64 时约 1696、1624 和 1412 微秒。这个微基准里不拆更快，因为少了一次输入同步、设备提交、输出同步和结果拼接。\n\n均分只有在一个投影内部要由两个 NPU 核承担时才可能更有利。当前路径是 Gate 和 Up 分别绑定两个 NPU 核，算子间已经并行，均分每个算子不会自动带来收益。\n\n### 项目联系\n\nbackend.hpp 把 N 和 K 共用 K_LIMIT=4096，这是可改进点。取消 Gate、Up 的 N 切分时，必须同步处理 Pack 段名、量化尺度、上下文缓存和绑核逻辑。当前板测只是算子级测试，不能直接推断端到端一定提升。\n\n### 追问\n\n<strong>为什么不把所有矩阵都做成一个 4864 的 context？</strong>\n\nDown 的 K=4864 涉及部分和，其他投影还可能受驱动实现、内存峰值或 Prefill 批大小影响。应按 N 方向和 K 方向分别验证，不能从 Gate 结果推断 Down 也能取消切分。\n</p>
-</section><section id="inference-6"><div class="qid">Q 52</div><h3>6. 权重、激活和 KV Cache 分别应该量化吗？</h3><p>\n### 问题\n\nW8A8 中哪些数据被量化，哪些通常保留浮点？\n\n### 清晰回答\n\n权重长期存在且重复使用最多，最容易获得内存和带宽收益。W8A8 把矩阵权重从 BF16 或 FP16 转成 INT8，并保存每行或每组 scale。激活是运行时产生的中间结果，通常按 Token 或小块动态计算 scale，再转成 INT8。KV Cache 可保留 FP16，也可采用 INT8，但会影响注意力分数和输出质量，需要单独校准。\n\n归一化、Softmax、指数函数、累加、位置编码和最后采样对数值范围敏感，通常保留 FP32 或 FP16。量化不是把整个模型无差别改成整数。\n\n### 项目联系\n\n项目把线性层权重打成 INT8 Pack，运行时把激活量化为 INT8，NPU 返回 INT32 点积，再乘 scale 还原为 FP32。Attention Softmax、NEON 向量计算和部分 KV 路径仍保留浮点。\n\n### 追问\n\n<strong>为什么不把所有数据都量化到 INT4？</strong>\n\n比特数降低会节省带宽，但误差、解码开销和硬件支持同时变化。激活和 KV 的动态范围更难稳定，不能只按存储大小决定。\n</p>
-</section><section id="inference-7"><div class="qid">Q 53</div><h3>7. 对称量化和非对称量化有什么差别？</h3><p>\n### 问题\n\n什么是 scale 和 zero point，非对称量化为什么可能更准确？\n\n### 清晰回答\n\n对称量化通常零点为 0，公式是 q=round(x/s)，反量化是 x≈s q。非对称量化增加零点 z，公式是 q=round(x/s)+z，反量化是 x≈s(q-z)。数据范围偏向一侧时，非对称量化可以更充分使用整数范围。\n\n若权重和激活都带零点，整数点积要展开 sum((qA-zA)(qW-zW))。其中包含原始点积、零点和以及常数补偿。漏掉补偿会造成系统性偏移。非对称量化增加元数据和运行时计算。\n\n### 项目联系\n\nPack 保存每行 scale，并在非对称路径保存零点和中心化求和。NPU 负责 INT8 点积，CPU 根据零点和预计算项做补偿。非对称板测要同时报告质量和速度。\n\n### 追问\n\n<strong>校准误差更低，为什么中文困惑度仍可能更高？</strong>\n\n逐层平均误差不等于最终语言概率误差。中文 Token 分布、长尾词表和敏感层可能放大误差。应固定 Token 序列比较 NLL、困惑度、首 Token 一致率和候选召回。\n</p>
-</section><section id="inference-8"><div class="qid">Q 54</div><h3>8. 32×32 原生布局解决什么问题？</h3><p>\n### 问题\n\n为什么不能把 INT8 权重按普通行优先存储？\n\n### 清晰回答\n\n普通行优先适合 CPU 连续读取整行。NPU 矩阵内核通常按固定块取数。32×32 原生布局把 K、N 分成块，让设备访问更适合 DMA 和片上计算。它改变物理顺序，不改变矩阵行列含义。\n\n恢复矩阵时必须使用与打包相反的索引公式。只测试首元素容易误判，应选择列 31 和 32 这种跨块边界坐标，检查全部输出。\n\n### 项目联系\n\nPack Reader 返回已打包权重和 scale。板端校验使用真实 Gate、Up、Down 权重，CPU 参考和 NPU INT32 输出逐项对照。故意把行优先数据传给 Native 接口后，大量输出错误，说明布局是算子语义的一部分。\n\n### 追问\n\n<strong>原生布局会不会让 CPU 访问变慢？</strong>\n\n可能会。它优化的是设备矩阵内核，不保证 CPU 逐行扫描同样高效。工程上可保留来源数据或按模块组织不同缓冲区。\n</p>
-</section><section id="inference-9"><div class="qid">Q 55</div><h3>9. RKNN MatMul API 和自己的代码分别负责什么？</h3><p>\n### 问题\n\n使用 rknn_matmul 后，哪些工作仍然需要自己实现？\n\n### 清晰回答\n\nAPI 负责建立矩阵乘上下文、绑定设备内存、提交计算、等待完成和返回结果。驱动与固件负责更底层的排队、DMA 和硬件执行。自己的代码仍要决定矩阵形状、权重布局、量化参数、激活缓冲区、上下文缓存、同步边界、分块和错误处理。\n\n“直接调用 NPU”不等于实现了 NPU 驱动。项目替换的是模型转换和上层推理逻辑，底层仍依赖 librknnrt.so、驱动和 MatMul 接口。\n\n### 项目联系\n\n后端 Ctx 缓存 MatMul context 和权重设备缓冲区。首次使用某个 key 时上传权重，后续调用只更新激活。日志记录上传、运行、读取和同步时间。\n\n### 追问\n\n<strong>为什么 ioctl 次数多不能直接说明执行了很多矩阵乘？</strong>\n\nioctl 是通用入口，可能用于分配、同步、查询、提交或释放。要结合应用层算子计数、上下文名称和驱动追踪。\n</p>
-</section><section id="inference-10"><div class="qid">Q 56</div><h3>10. KV Cache 为什么能减少重复计算？</h3><p>\n### 问题\n\n生成第二个 Token 时，历史 Token 的 K 和 V 是否需要重新计算？\n\n### 清晰回答\n\n位置 t 的 K 和 V 由该位置隐藏状态和投影矩阵决定。旧位置的 K、V 不会改变，因此可以保存。下一步 Decode 只计算新位置的 Q、K、V，把新 K、V 追加到缓存，再用新 Q 读取完整历史 K、V。\n\nKV Cache 省掉历史位置的 QKV 投影和重复写入，但不能省掉新 Token 经过 24 层的计算，也不能消除读取历史 K、V 的成本。\n\n### 项目联系\n\n项目同时维护普通 KV 和 NPU 可直接读取的原生 KV。原生 KV 使用与 MatMul B 缓冲区匹配的排列，下一步只追加新位置，避免历史 KV 重新打包。日志中 pre_moved 很大而 dec_moved=0，说明 Decode 复用了原生布局。\n\n### 追问\n\n<strong>原生 KV 常驻是否等于 KV 一直在片上 SRAM？</strong>\n\n不等于。常驻表示运行时保留可供 NPU 使用的设备缓冲区，具体是否命中片上 SRAM 由驱动和硬件决定。\n</p>
-</section><section id="inference-11"><div class="qid">Q 57</div><h3>11. GQA 和 PagedAttention 分别解决什么问题？</h3><p>\n### 问题\n\n多个 Q 头配更少 KV 头，这和分页 KV 有什么关系？\n\n### 清晰回答\n\nGQA 让多个 Query 头共享一个 Key 头和一个 Value 头。例如 14 个 Q 头配 2 个 KV 头，每个 KV 头服务 7 个 Q 头。这样 KV 存储量和读取量较小，每个 Q 头仍要做自己的 QK 和 PV。\n\nPagedAttention 把逻辑序列切成固定大小物理块，通过块表做映射，便于多请求增长、回收和前缀共享。Linux 4 KiB 内存页和模型 KV block 不是同一层概念。\n\n### 项目联系\n\n项目实现了分页访问和原生 KV 复用，但没有完整多请求排队与前缀共享服务。继续做多请求需要块引用计数、请求隔离、写时复制和调度策略。\n\n### 追问\n\n<strong>两个请求有相同前缀时怎样安全共享？</strong>\n\n只读前缀块可以共享。请求追加 Token 时分配新块。若修改已有位置或进行采样分支，就必须写时复制。\n</p>
-</section><section id="inference-12"><div class="qid">Q 58</div><h3>12. 分块 Softmax 怎样保证结果正确？</h3><p>\n### 问题\n\nQK 分成多块后，能否逐块 Softmax 再平均？\n\n### 清晰回答\n\n不能直接平均，因为不同块的权重总量不同。正确方法维护当前最大值、指数和和加权 V 分子。新块到来时，根据新旧最大值差重新缩放旧分母和分子，再加入新块的指数和。最后用累计分子除以累计分母。\n\n若第一块最大值是 a，第二块最大值是 b，且 b 更大，第一块状态乘 exp(a-b)。这与一次性 Softmax 数学等价，但浮点舍入顺序可能不同。还要应用因果掩码。\n\n### 项目联系\n\nAttention 在 NPU 上做 QK 和 PV，CPU 或 NEON 处理缩放、最大值、指数和在线合并。第 05 章的小矩阵例子展示了错误的逐块平均和正确的在线合并。\n\n### 追问\n\n<strong>怎样验证分块 Attention 没改变结果？</strong>\n\n固定随机 Q、K、V 和 mask，用 FP64 全量参考比较分块输出，再用真实模型覆盖短上下文、跨页和扩容边界，报告最大误差和 Token 一致率。\n</p>
-</section><section id="inference-13"><div class="qid">Q 59</div><h3>13. CPU 和 NPU 怎样形成流水线？</h3><p>\n### 问题\n\nCPU 准备数据、NPU 计算和 CPU 后处理如何重叠？\n\n### 清晰回答\n\n先画数据依赖。只有下一阶段输入已经准备好且不会被当前任务覆盖时，才能并行。常用双缓冲。CPU 写 B 时 NPU 使用 A，NPU 完成 A 后发出完成信号，CPU 才回收 A。缓冲区要有空闲、准备中、设备使用中和结果可读状态。\n\n线程并行不等于流水线并行。每次 run 后立刻同步，CPU 仍会阻塞。需要异步提交、完成事件或独立工作线程，并记录准备、提交、设备完成和结果消费时标。\n\n### 项目联系\n\n当前实现使用工作线程和复用 context。Gate 与 Up 共用输入但写不同输出。Decode M=1 时两路可以绑定两个 NPU 核。进一步重叠前要确认驱动是否支持异步或多 context 排队。\n\n### 追问\n\n<strong>把阻塞调用放到线程池为什么可能没有加速？</strong>\n\n主线程随后立即等待 future、任务竞争同一把锁或驱动只有一个串行队列，都会让任务实际串行。要用时间线证明调用窗口和设备执行窗口真的重叠。\n</p>
-</section><section id="inference-14"><div class="qid">Q 60</div><h3>14. Gate 和 Up 为什么可以并行？</h3><p>\n### 问题\n\nGate 和 Up 输入相同，为什么可以同时计算，SiLU 又为什么要等待？\n\n### 清晰回答\n\nGate 和 Up 都读取归一化输入，各自写不同结果数组，没有写冲突，因此可以由不同线程提交到不同 NPU 核。SiLU 要同时读取两路结果，所以必须等待。之后计算 SiLU(gate)×up，再送入 Down。\n\n这是算子间并行。它和把一个矩阵沿 N 方向切成两块不同。算子内切分是否有收益，要看设备并发能力、上下文数量和提交开销。\n\n### 项目联系\n\n项目中 split_cores 将 Gate 绑定 Core 0，Up 绑定 Core 1。驱动负载采样存在滞后，不能用一次百分数证明全程重叠。应记录线程和提交时标，再做端到端消融。\n\n### 追问\n\n<strong>两个 NPU 核同时执行一定比一个核快吗？</strong>\n\n不一定。两个核可能争用 DDR、驱动队列和同步资源。应比较 TPOT、NPU 分核负载、内存带宽、CPU 等待和输出一致性。\n</p>
-</section><section id="inference-15"><div class="qid">Q 61</div><h3>15. 如何判断瓶颈是计算、内存还是 I/O？</h3><p>\n### 问题\n\n首 Token 变慢时，怎样建立证据链？\n\n### 清晰回答\n\n先切出初始化、Prefill 和 Decode。初始化慢，检查缺页、分区读、mmap、上传和锁页。Prefill 慢，检查矩阵乘、批大小、NPU 提交和 CPU 准备。Decode 慢，检查每步注意力长度、KV 读取、词表精排和线程等待。\n\n同时观察墙钟、CPU 累计时间、RSS、缺页、块设备扇区、NPU 负载和系统调用。CPU 时间接近墙钟说明线程在运行，CPU 时间很少而墙钟很长可能是在等设备、锁、I/O 或调度。缺页和分区读同步上升支持存储解释，但不能把每个大缺页等同固定大小磁盘读。\n\n### 项目联系\n\n采集器使用 steady_clock、getrusage、/proc/PID/status、rknpu/load 和分区 stat。第一轮初始化约 7684 ms，第二轮约 3420 ms，同时缺页和分区读取下降。Decode 覆盖窗口没有新增分区读取，但仍可能受 DDR 限制。strace 会把 Decode 从约 69.65 ms 放大到 131.18 ms，不能混入性能主表。\n\n### 追问\n\n<strong>NPU 负载显示 0% 能否断言没有用到 NPU？</strong>\n\n不能。设备负载是采样窗口统计，短任务可能漏采样，也可能有滞后。应结合应用层调用计数、线程 wchan、驱动提交、频率和输出正确性判断。\n</p>
-</section><section id="inference-16"><div class="qid">Q 62</div><h3>16. 困惑度和输出一致率怎样评估量化？</h3><p>\n### 问题\n\n怎样证明一个量化方案质量更好？\n\n### 清晰回答\n\n困惑度是序列平均负对数似然的指数，依赖数据集、Tokenizer、聊天模板、上下文长度和评测精度。工程评估至少三层。第一层检查 INT32 点积和 FP32 参考误差。第二层在同一隐藏状态上比较词表排序和候选召回率。第三层比较整模型困惑度、首 Token 一致率、生成文本和任务指标。\n\n只比较一段生成文本不够，因为第一次分叉后后续上下文已经不同。比较时固定 Token ID、采样策略、停止条件和模型版本。\n\n### 项目联系\n\n项目用固定中文和英文 Token 序列比较量化策略。非对称量化可能降低局部校准误差，却因为敏感层和中文 Token 分布导致困惑度不降。\n\n### 追问\n\n<strong>为什么中文困惑度可能高于 RKLLM？</strong>\n\n可能来自校准语料不匹配、激活 scale 粒度、KV 或词表精排误差、特殊 Token、RoPE 参数或聊天模板差异。应逐层比较隐藏状态和 Logits，先区分前向误差与 Tokenizer 输入差异。\n</p>
-</section><section id="inference-17"><div class="qid">Q 63</div><h3>17. 如何定位首 Token 错误？</h3><p>\n### 问题\n\n自研首个 Token 和参考实现不同，怎样排查？\n\n### 清晰回答\n\n固定相同输入 ID、模型版本、量化包、输出长度和 greedy 采样。按层保存并比较嵌入、RMSNorm、QKV、RoPE、Attention、FFN、最终归一化和词表分数，第一处明显差异就是重点。\n\n如果差异从第一层线性层开始，检查权重转置、Native 布局、scale、zero point、INT32 累加和维度。如果只在 Attention，检查 mask、RoPE、GQA、KV 写入和 Softmax。如果隐藏状态接近但 Token 不同，检查词表头、候选初筛、精排和 tie-breaking。\n\n### 项目联系\n\n布局正负对照选择列 31 和 32，发现把行优先数据传给 Native 接口会产生大量错误。先做 M=1、M=4、M=64 的逐项算子检查，再跑整模型。\n\n### 追问\n\n<strong>为什么必须比较中间张量？</strong>\n\n文本是离散结果，微小 Logit 差异就可能改变一个 Token，随后序列分叉。中间张量提供连续误差，可以定位误差开始增长的层。\n</p>
-</section><section id="inference-18"><div class="qid">Q 64</div><h3>18. 换一个 Hugging Face 模型，这套代码还能直接工作吗？</h3><p>\n### 问题\n\n当前代码能直接用于另一个 Qwen 或其他模型吗？\n\n### 清晰回答\n\n不能假设直接可用。至少验证架构、张量命名、隐藏维度、FFN 宽度、层数、Q 头和 KV 头数量、头维度、词表大小、RoPE、归一化、激活函数和权重绑定。Llama、Mistral 或 MoE 还可能改变位置编码、门控结构和专家路由。\n\n稳妥方法是把模型配置解析、张量映射、算子实现和量化策略参数化。启动时对形状做断言，Pack 写入模型指纹和策略版本，运行时拒绝不匹配的包。先用 CPU 参考实现验证，再逐算子接入 NPU。\n\n### 项目联系\n\n当前实现对 Qwen2.5-0.5B 的关键维度有检查，适合研究这一模型和 RK3576 MatMul 路径，不能诚实地说已经支持任意 HF 模型。\n\n### 追问\n\n<strong>为什么不做成动态解释器？</strong>\n\n动态解释器灵活，但端侧开销更高，也难以利用固定形状优化。配置驱动加架构适配器更容易在性能和维护性之间平衡。\n</p>
-</section><section id="inference-19"><div class="qid">Q 65</div><h3>19. 权重已经量化，为什么仍然可能 Memory Bound？</h3><p>\n### 问题\n\n量化减少字节数，为什么访存仍可能成为瓶颈？\n\n### 清晰回答\n\n量化减少元素大小，却不自动保证访问连续。Decode Attention 沿历史长度读取 K、V，词表精排随机访问候选行。访问跨越缓存行和页时，CPU 可能等待 DRAM，NPU 也可能受共享 DDR 带宽限制。原生 KV 主要改善时间局部性，分块和转置布局主要改善空间局部性。\n\n证明 Memory Bound 需要比较同算量不同布局、冷热页、CPU 频率、外部内存争用、缓存事件和实际带宽。一个阶段变慢不等于 DDR 已达到峰值。\n\n### 项目联系\n\n项目对 32×32 权重布局、GQA、NEON 和原生 KV 常驻做过消融。第九章保留了 PMU 读取和争用实验设计。当前开发板没有可直接使用的 perf 命令，不能把未采集的缓存事件写成实测结论。\n\n### 追问\n\n<strong>为什么把矩阵切小可能变慢？</strong>\n\n小块降低工作集，却增加提交、同步和边界处理次数。固定开销若大于缓存收益，整体会变慢。块大小要通过微基准和端到端实验共同选择。\n</p>
-</section><section id="inference-20"><div class="qid">Q 66</div><h3>20. 如何诚实介绍这个 AI Infra 项目？</h3><p>\n### 问题\n\n项目在 AI 辅助下完成，面试时怎样介绍自己的贡献？\n\n### 清晰回答\n\n可以按理解、设计、实现、验证和复盘介绍。说明自己负责把 HF 权重映射到 C++ 数据结构，编写量化和 Pack 逻辑，接入 RKNN MatMul，组织 CPU 与 NPU 调度，维护原生 KV，并使用 Linux 工具采集和解释性能数据。明确哪些代码由自己检查和修改，哪些由 AI 生成后经过阅读、测试和修正。\n\n不要声称实现 RKNN 驱动、NPU 固件或 RKLLM 内部转换器。准确说法是，自己实现了 HF 到自定义 INT8 Pack 的上层转换和推理调度，底层矩阵执行依赖厂商 runtime 与驱动。结果要带条件，例如在 RK3576、Qwen2.5-0.5B、固定输入和输出下，自研 Decode 约 63 至 66 ms 每 Token，RKLLM 对照约 71 ms。\n\n### 项目联系\n\n可以用一条链路回答。输入 ID 进入嵌入，经过 24 层 Transformer，Gate 和 Up 交给双核 NPU，SiLU 和部分 Attention 由 CPU 或 NEON 处理，K、V 追加到原生缓存，最后对词表做初筛和精排。性能问题通过 C++ 时标、/proc、strace、NPU debugfs 和离线 Python 复算交叉验证。\n\n### 追问\n\n<strong>这个项目最大的不足是什么？</strong>\n\n仍依赖固定 Qwen 形状和厂商 MatMul runtime，完整多请求调度、前缀共享和任意模型适配还没有完成。Gate、Up 取消 N 方向分块已经完成算子级验证，但还没有完成端到端消融。\n</p>
-</section><section id="inference-21"><div class="qid">Q 67</div><h3>21. TTFT、TPOT、CPU 和 NPU 利用率怎样报告？</h3><p>\n### 问题\n\n这些性能数字分别表示什么，怎样避免混淆？\n\n### 清晰回答\n\n启动到首 Token 包含进程创建、动态链接、模型映射、预热和首 Token 计算。TTFT 从模型 ready 到第一个 Token。TPOT 是后续 Token 间隔平均值，24 个输出只有 23 个 Decode 间隔。CPU 核当量是进程累计 CPU 时间除以墙钟时间，不能直接当成 top 的单核百分比。NPU 利用率来自设备采样窗口，存在采样间隔和驱动口径。\n\n报告要说明输入长度、输出长度、是否新进程、预热、亲和性、频率和重复次数。内存要区分 RSS、PSS、锁页和峰值。平均值、P50、P95 和最慢一步回答不同问题。\n\n### 项目联系\n\nfieldbook 将 init、prefill、decode 分开。第一次自研运行 ready 到首 ID 为 843.691 ms，Decode 平均 65.8989 ms，CPU 解码核当量约 0.779。峰值 RSS 约 1102 MiB。两个 NPU 百分数是独立滑窗均值，不能直接相加成整颗芯片利用率。\n\n### 追问\n\n<strong>为什么一次 strace 运行不能作为正式性能结果？</strong>\n\nstrace 会拦截系统调用并改变调度、锁竞争和驱动提交。项目中普通运行 Decode 约 69.65 ms，跟踪运行约 131.18 ms。它适合定位调用类型，不适合与未跟踪运行混合统计。\n</p>
-</section><section id="inference-22"><div class="qid">Q 68</div><h3>22. 端侧推理上线前还缺哪些工程能力？</h3><p>\n### 问题\n\n从实验程序走向工业部署，还需要补什么？\n\n### 清晰回答\n\n首先是模型、版本、哈希、形状和量化策略校验。其次是模型常驻、请求队列、超时、取消、并发限制和内存回收。然后是时延、队列等待、设备错误、内存峰值、温度、频率和质量指标。最后是 NPU context 重建、异常隔离、日志限流和看门狗。\n\n调度要根据业务选择。单请求优先降低 TTFT，多请求需要连续批处理和公平性。KV Cache 要有块池、引用计数、前缀共享和上限。任何优化都要保留回退路径，例如 NPU 失败时切换 CPU 参考实现。\n\n### 项目联系\n\n当前项目已有进程采样、权重常驻、KV 原生布局和算子验证，但多请求服务、故障恢复、温度闭环和自动化回归仍是后续工作。主动说明边界比声称已经工业化更可信。\n\n### 追问\n\n<strong>怎样避免优化只对一组输入有效？</strong>\n\n建立回归集，覆盖短提示、长上下文、中文、英文、特殊 Token、KV 扩容边界和不同输出长度。每次改动检查正确性、困惑度、TTFT、TPOT、P95、RSS、CPU、NPU 和最慢一步。</p>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AI Infra 岗位面经</title><style>*{box-sizing:border-box} :root{--ink:#173437;--fg:#30484a;--muted:#607573;--teal:#00695d;--line:#d6e3df;--soft:#eff7f3;--rail:310px} body{margin:0;color:var(--fg);font:16px/1.85 "Segoe UI","PingFang SC","Microsoft YaHei",sans-serif} a{color:var(--teal)} #side{position:fixed;inset:0 auto 0 0;width:var(--rail);background:#f5f9f7;border-right:1px solid var(--line);display:flex;flex-direction:column} .brand{padding:24px;color:var(--ink);font-size:19px;font-weight:750;text-decoration:none}.brand small{display:block;color:var(--muted);font-size:13px;font-weight:400} #search{margin:0 16px 15px;padding:9px;border:1px solid var(--line);border-radius:8px} #nav{overflow:auto;padding:0 12px 20px} summary{padding:9px;cursor:pointer;font-weight:700;color:var(--ink)} summary small{float:right;color:var(--muted);font-weight:400} #nav a{display:block;padding:7px 8px 7px 18px;border-left:2px solid var(--line);color:var(--muted);text-decoration:none;font-size:13px;line-height:1.55} #nav a:hover{border-color:var(--teal);background:var(--soft);color:var(--teal)} #reader{margin-left:var(--rail)} .top{position:sticky;top:0;z-index:2;height:54px;background:#fffffff5;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 4%;gap:12px}.top a{margin-right:auto;text-decoration:none;color:var(--muted)} button{font:inherit;border:1px solid var(--line);background:white;border-radius:6px;padding:4px 9px} main{max-width:1000px;width:88%;margin:auto}.hero{padding:60px 0 40px}.eyebrow,.qid{font:600 13px/1.5 Consolas,monospace;letter-spacing:.08em;color:var(--teal)} h1{font-size:54px;line-height:1.25;color:var(--ink);margin:10px 0} .hero p{color:var(--muted);font-size:18px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:25px 0}.cards a{padding:14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);text-decoration:none;color:var(--ink)}.cards b{display:block;color:var(--teal);font-size:20px}.cards span{font-size:13px;color:var(--muted)} article{scroll-margin-top:68px;border-top:3px solid var(--ink);padding-top:30px;margin-top:20px} article h2{font-size:30px;color:var(--ink)} section{scroll-margin-top:68px;border-top:1px solid var(--line);padding:28px 0 38px} section h3{font-size:23px;color:var(--ink);line-height:1.45} h4{color:var(--teal);margin:23px 0 6px}.table{overflow:auto;border:1px solid var(--line);border-radius:8px}.table table{border-collapse:collapse;min-width:580px;width:100%;font-size:14px}.table th,.table td{padding:9px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}.table th{background:#e5f2ed;color:var(--teal)} blockquote{padding:8px 16px;background:var(--soft);border-left:4px solid var(--teal)} code{background:var(--soft);color:var(--teal);padding:2px 4px;border-radius:3px} pre{background:#142f34;color:#eef8f4;overflow:auto;padding:15px;border-radius:8px;font-size:13px}pre code{background:transparent;color:inherit;padding:0} footer{border-top:2px solid var(--line);padding:30px 0 80px;color:var(--muted)} @media(max-width:900px){#side{transform:translateX(-101%);z-index:5;width:min(88vw,320px)}body.menu #side{transform:none}#reader{margin-left:0}#open{display:block}} @media(min-width:901px){#open{display:none}} @media(max-width:600px){main{width:91%}.hero{padding:35px 0}.cards{grid-template-columns:repeat(2,1fr)}h1{font-size:36px}article h2{font-size:26px}section h3{font-size:20px}} @media print{#side,.top,.cards{display:none}#reader{margin:0}main{width:100%}article{break-before:page}}</style></head><body><aside id="side"><a class="brand" href="#top">AI INFRA<small>岗位面经 · 清晰回答版</small></a><input id="search" placeholder="搜索题目、概念、命令"><div id="nav"><details open><summary>C++ 核心 <small>12 题</small></summary><a href="#cpp-1">1. C++ 对象的生命周期是什么，为什么 AI Infra 代码特别依赖 RAII？</a><a href="#cpp-2">2. unique_ptr 和 shared_ptr 怎么选？</a><a href="#cpp-3">3. 移动语义和完美转发解决什么问题？</a><a href="#cpp-4">4. vector、deque、list 怎样选择？</a><a href="#cpp-5">5. C++ 内存模型中的 data race 是什么？</a><a href="#cpp-6">6. mutex、条件变量和 future 的区别是什么？</a><a href="#cpp-7">7. 什么是未定义行为？为什么它会让算子偶发错误？</a><a href="#cpp-8">8. 如何解释 C++ 程序中的缓存局部性？</a><a href="#cpp-9">9. 模板、虚函数和零开销抽象如何取舍？</a><a href="#cpp-10">10. C++ 如何定位性能瓶颈？</a><a href="#cpp-11">11. 如何设计一个安全的 C++ C API 封装？</a><a href="#cpp-12">12. C++ 端侧项目如何回答“你做了多少”？</a></details><details open><summary>嵌入式系统 <small>16 题</small></summary><a href="#embedded-1">1. 一块 Linux 开发板从上电到运行推理程序，经历了什么？</a><a href="#embedded-2">2. 设备树怎样让驱动找到硬件？</a><a href="#embedded-3">3. 为什么在 x86 电脑编译的程序拷到 ARM 板上跑不了？</a><a href="#embedded-4">4. UART、I²C 和 SPI 怎样选？</a><a href="#embedded-5">5. 什么是 MMIO，为什么寄存器不能当普通内存随便写？</a><a href="#embedded-6">6. volatile、原子操作和内存屏障有什么区别？</a><a href="#embedded-7">7. 设备完成任务后，CPU 应该轮询还是等中断？</a><a href="#embedded-8">8. DMA 已经把数据搬过去，为什么 CPU 还可能读到旧值？</a><a href="#embedded-9">9. CPU 虚拟地址、物理地址和 IOVA 有什么区别？</a><a href="#embedded-10">10. DMA-BUF 能否让整个推理过程零拷贝？</a><a href="#embedded-11">11. 大小端、结构体填充和对齐为什么会让模型包读错？</a><a href="#embedded-12">12. ARM NEON 怎样让一段 C++ 循环变快？</a><a href="#embedded-13">13. 缓存行、伪共享和分块布局有什么关系？</a><a href="#embedded-14">14. RTOS 中的优先级反转怎样发生，怎样处理？</a><a href="#embedded-15">15. 推理卡住时，看门狗、日志和调试器各负责什么？</a><a href="#embedded-16">16. 板子越跑越慢，怎样判断是不是温度或功耗限制？</a></details><details open><summary>Linux 与系统 <small>18 题</small></summary><a href="#linux-1">1. 进程和线程分别拥有什么，为什么线程能共享权重？</a><a href="#linux-2">2. fork、exec 和 wait 各做了什么，怎么避免僵尸进程？</a><a href="#linux-3">3. 调度器怎样分配 CPU，绑核能保证独占吗？</a><a href="#linux-4">4. 互斥锁、条件变量与 futex 怎样配合？</a><a href="#linux-5">5. 系统调用会导致线程切换吗，ioctl 在做什么？</a><a href="#linux-6">6. 虚拟地址怎样找到物理内存，TLB 未命中一定缺页吗？</a><a href="#linux-7">7. read、pread 和 mmap 怎样选，文件映射能省掉哪些复制？</a><a href="#linux-8">8. 小缺页和大缺页如何区分，为什么第二次启动更快？</a><a href="#linux-9">9. VSZ、RSS、PSS 和峰值内存应该怎样读？</a><a href="#linux-10">10. madvise 和 mlock 有什么区别，为什么选择锁住词表？</a><a href="#linux-11">11. 文件描述符、文件偏移和短读之间有什么关系？</a><a href="#linux-12">12. 怎样区分存储 I/O 瓶颈和内存带宽压力？</a><a href="#linux-13">13. TCP 为什么会出现半包和粘包，怎样传流式 Token？</a><a href="#linux-14">14. select、poll 和 epoll 怎么选，边沿触发为什么要读到 EAGAIN？</a><a href="#linux-15">15. 推理程序卡住了，怎么区分忙等、睡眠和调度排队？</a><a href="#linux-16">16. 程序突然退出，怎样区分段错误、总线错误和 OOM？</a><a href="#linux-17">17. 为什么墙钟只过 844 毫秒，CPU 却工作了 1199 毫秒？</a><a href="#linux-18">18. 板上没有 perf，怎样验证 Attention 是否受访存限制？</a></details><details open><summary>模型推理与 AI Infra <small>22 题</small></summary><a href="#inference-1">1. Hugging Face 模型文件里保存了什么？</a><a href="#inference-2">2. Token ID 进入模型后发生什么？</a><a href="#inference-3">3. Prefill 和 Decode 有什么区别？</a><a href="#inference-4">4. 如何解释矩阵乘中的 M、K、N？</a><a href="#inference-5">5. Gate 和 Up 为什么会出现 4096 加 768？</a><a href="#inference-6">6. 权重、激活和 KV Cache 分别应该量化吗？</a><a href="#inference-7">7. 对称量化和非对称量化有什么差别？</a><a href="#inference-8">8. 32×32 原生布局解决什么问题？</a><a href="#inference-9">9. RKNN MatMul API 和自己的代码分别负责什么？</a><a href="#inference-10">10. KV Cache 为什么能减少重复计算？</a><a href="#inference-11">11. GQA 和 PagedAttention 分别解决什么问题？</a><a href="#inference-12">12. 分块 Softmax 怎样保证结果正确？</a><a href="#inference-13">13. CPU 和 NPU 怎样形成流水线？</a><a href="#inference-14">14. Gate 和 Up 为什么可以并行？</a><a href="#inference-15">15. 如何判断瓶颈是计算、内存还是 I/O？</a><a href="#inference-16">16. 困惑度和输出一致率怎样评估量化？</a><a href="#inference-17">17. 如何定位首 Token 错误？</a><a href="#inference-18">18. 换一个 Hugging Face 模型，这套代码还能直接工作吗？</a><a href="#inference-19">19. 权重已经量化，为什么仍然可能 Memory Bound？</a><a href="#inference-20">20. 如何诚实介绍这个 AI Infra 项目？</a><a href="#inference-21">21. TTFT、TPOT、CPU 和 NPU 利用率怎样报告？</a><a href="#inference-22">22. 端侧推理上线前还缺哪些工程能力？</a></details></div></aside><div id="reader"><div class="top"><button id="open">☰ 目录</button><a href="#top">AI Infra 面试手册</a><button id="font">Aa</button><button id="print">打印</button></div><main id="top"><div class="hero"><div class="eyebrow">C++ · EMBEDDED · LINUX · INFERENCE</div><h1>AI Infra 岗位面经</h1><p>把常见八股放回真实推理工程中理解。每题先给清晰答案，再指出代码证据、实验方法和完成边界。</p><div class="cards"><a href="#c-cpp"><b>C++</b><span>对象、并发、性能</span></a><a href="#c-embedded"><b>嵌入式</b><span>ARM、DMA、驱动</span></a><a href="#c-linux"><b>Linux</b><span>进程、内存、网络</span></a><a href="#c-inference"><b>推理</b><span>量化、KV、NPU</span></a></div><p>共 68 道主问题。推荐先读 C++ 和 Linux，再读模型推理。</p></div><article id="c-cpp"><div class="eyebrow">C++ 核心</div><h2>C++ 核心面经与 AI Infra 项目联系</h2><section id="cpp-1"><div class="qid">Q 01</div><h3>1. C++ 对象的生命周期是什么，为什么 AI Infra 代码特别依赖 RAII？</h3><h3>问题</h3>
+<p>栈对象、堆对象、临时对象的生命周期分别怎样管理？RAII 是什么？它为什么适合管理文件描述符、mmap 地址和 NPU buffer？</p>
+<h3>清晰回答</h3>
+<p>对象的生命周期从构造开始，到析构结束。局部对象通常在进入作用域时构造，离开作用域时按构造逆序析构。用 <code>new</code> 创建的对象需要显式 <code>delete</code>，异常路径很容易漏释放。临时对象通常在完整表达式结束时销毁，具体时机还受绑定引用和编译器规则影响。</p>
+<p>RAII 的核心是把资源的获取放进构造函数，把释放放进析构函数。资源不只包括内存，也包括文件描述符、锁、映射地址、线程和设备句柄。作用域结束时析构函数自动执行，因此正常返回和异常退出都能走同一套清理路径。</p>
+<pre><code class="language-cpp">class MappedFile {
+public:
+    explicit MappedFile(const char* path);
+    ~MappedFile() noexcept;
+    MappedFile(const MappedFile&amp;) = delete;
+    MappedFile&amp; operator=(const MappedFile&amp;) = delete;
+private:
+    int fd_{-1};
+    void* base_{nullptr};
+    size_t size_{0};
+};
+</code></pre>
+<p>析构函数应尽量不抛异常。若释放本身失败，应记录错误或提供显式 <code>close()</code> 返回状态。一个对象只拥有一个资源，所有权关系越清晰，越容易审查。</p>
+<h3>项目联系</h3>
+<p><code>safetensors.hpp</code> 用 RAII 管理 <code>open</code>、<code>mmap</code> 和 <code>close</code>。<code>pack_format.hpp</code> 的读取器在析构时解除映射。NPU 后端的 <code>Ctx::release()</code> 按先释放输出 buffer、再释放权重 buffer、最后销毁 matmul context 的顺序执行。这样 Gate 和 Up 并行初始化时即使某一路抛异常，也不会留下部分创建的设备资源。</p>
+<h3>追问</h3>
+<p><strong>RAII 能解决所有资源泄漏吗？</strong></p>
+<p>不能。把裸指针交给两个所有者、在 C API 中注册回调后忘记注销、把资源放进全局对象造成退出顺序问题，RAII 也无法自动推断所有权。需要用 <code>unique_ptr</code>、明确的 deleter、移动语义和生命周期文档共同约束。</p>
+</section><section id="cpp-2"><div class="qid">Q 02</div><h3>2. unique_ptr 和 shared_ptr 怎么选？</h3><h3>问题</h3>
+<p>什么时候用 <code>unique_ptr</code>，什么时候需要 <code>shared_ptr</code>？引用计数会带来什么代价？</p>
+<h3>清晰回答</h3>
+<p><code>unique_ptr</code> 表示唯一所有权，不能复制，只能移动。它没有引用计数，通常只有一个指针大小的额外成本。<code>shared_ptr</code> 表示共享所有权，控制块中保存强引用、弱引用和删除器，复制会增加引用计数。多线程下引用计数操作通常是原子的，但对象内部数据并不会因此变成线程安全。</p>
+<p>默认优先 <code>unique_ptr</code>。只有确实存在多个独立拥有者，而且无法用借用引用或生命周期更长的 owner 表达时，才考虑 <code>shared_ptr</code>。观察对象但不延长生命周期时使用 <code>weak_ptr</code>，避免环形引用。</p>
+<h3>项目联系</h3>
+<p>后端中 <code>Ctx</code> 通过 <code>std::unique_ptr&lt;Ctx&gt;</code> 管理 decode、rows2 和 rows4 的派生上下文。这些上下文由主上下文拥有，释放顺序清楚。矩阵计算函数只借用 <code>const uint16_t*</code> 和 <code>const float*</code>，不把权重数组包成 <code>shared_ptr</code>，因为权重由模型对象统一管理。</p>
+<h3>追问</h3>
+<p><strong>并行线程访问同一个 shared_ptr 是否安全？</strong></p>
+<p>不同 <code>shared_ptr</code> 实例共享同一控制块时，引用计数操作是安全的。若多个线程同时修改同一个 <code>shared_ptr</code> 实例，需要额外同步。无论哪一种，指向对象的数据竞争都要由锁、原子变量或不可变设计解决。</p>
+</section><section id="cpp-3"><div class="qid">Q 03</div><h3>3. 移动语义和完美转发解决什么问题？</h3><h3>问题</h3>
+<p>右值引用、移动构造和 <code>std::move</code> 的作用是什么？移动后对象还能用吗？</p>
+<h3>清晰回答</h3>
+<p>右值通常表示即将结束生命周期的对象。移动构造可以窃取其资源指针，而不是复制大块内存。<code>std::move</code> 只是一个类型转换，表示允许把对象当作右值处理，它本身不会移动任何东西。移动后的对象必须保持“有效但未指定”的状态，通常可以析构、重新赋值或调用文档允许的操作。</p>
+<p>完美转发使用模板参数和 <code>std::forward</code> 保留实参的左值或右值属性，适合写通用工厂函数。但在性能代码里不能盲目使用，先确认是否产生了拷贝、临时对象或额外分配。</p>
+<h3>项目联系</h3>
+<p>推理中 <code>std::vector&lt;float&gt;</code> 表示分块激活或输出。<code>part.assign</code> 复用已分配容量，避免在每次 NPU 分段时反复堆分配。配置对象和上下文在容器中使用移动操作转移所有权。真正敏感的是 <code>m=1</code> Decode 路径，任何每 token 的临时分配都可能直接体现在 TPOT。</p>
+<h3>追问</h3>
+<p><strong>const std::string&amp; 一定比按值传参快吗？</strong></p>
+<p>不一定。传入右值时按值参数可以直接移动到成员，写成 <code>std::string name</code> 再 <code>std::move(name)</code> 可能更简单。短字符串可能使用 SSO，差距也很小。应根据调用频率和对象大小测量，避免凭习惯优化。</p>
+</section><section id="cpp-4"><div class="qid">Q 04</div><h3>4. vector、deque、list 怎样选择？</h3><h3>问题</h3>
+<p>为什么数值推理代码通常偏爱 <code>vector</code>？容器选择如何影响局部性？</p>
+<h3>清晰回答</h3>
+<p><code>vector</code> 使用连续内存，随机访问是 O(1)，遍历时容易被硬件预取和缓存利用。尾部扩容可能搬迁数据，已知容量时应 <code>reserve</code>。<code>deque</code> 分成多个块，头尾插入方便，但连续扫描的局部性弱一些。<code>list</code> 每个节点独立分配，指针追踪多，缓存命中率差，适合频繁在中间插入且不要求连续访问的少数场景。</p>
+<p>复杂度只是第一层判断。对矩阵、激活和 KV Cache，要进一步看访问顺序、元素大小、对齐和是否需要传给 C API。</p>
+<h3>项目联系</h3>
+<p><code>std::vector&lt;float&gt;</code> 存放 <code>[m,n]</code> 行优先的输出，分块后用 <code>std::copy</code> 写回目标列区间。Pack 的原生权重保留为 mmap 连续字节，避免解析为大量小对象。KV Cache 使用按层、按头和按页组织的连续区域，使 NPU 需要的 K/V 排列可以顺序写入或按固定步长读取。</p>
+<h3>追问</h3>
+<p><strong>为什么 reserve 不能替代 resize？</strong></p>
+<p><code>reserve</code> 只申请容量，不改变元素个数。对 <code>data()</code> 得到的未构造区域写入属于未定义行为。需要可写的 n 个元素时使用 <code>resize(n)</code>，只想提前避免扩容时使用 <code>reserve(n)</code>。</p>
+</section><section id="cpp-5"><div class="qid">Q 05</div><h3>5. C++ 内存模型中的 data race 是什么？</h3><h3>问题</h3>
+<p>两个线程同时访问一个变量，什么情况下构成数据竞争？<code>volatile</code> 能解决吗？</p>
+<h3>清晰回答</h3>
+<p>如果两个线程并发访问同一内存位置，至少一个操作是写入，并且没有使用原子操作或互斥同步，就构成 data race。C++ 标准把 data race 视为未定义行为。<code>volatile</code> 只约束编译器不要删除或合并某些访问，不能提供原子性，也不能建立线程间的 happens-before 关系。</p>
+<p><code>std::atomic&lt;T&gt;</code> 适合简单状态和计数器。复杂不变量要用 mutex、条件变量或更高层的并发结构。一个线程释放 buffer，另一个线程仍在读，即使指针本身是原子，也仍然是生命周期错误。</p>
+<h3>项目联系</h3>
+<p>KV Cache 的写入跟踪使用原子变量记录最早失效位置，但这个原子变量只表达“从哪里开始需要重建”，不代表之前的写入已经完成。真正消费前仍需要线程同步边界。NPU 提交与 CPU 读取之间还要经过 <code>rknn_mem_sync</code> 和驱动完成语义，不能只靠 C++ 线程 join 推断设备已完成。</p>
+<h3>追问</h3>
+<p><strong>memory_order_relaxed 什么时候可以用？</strong></p>
+<p>当只需要原子读写和计数，不依赖其他内存访问的发布顺序时可以用，例如统计调用次数。若一个线程写完 buffer 后设置 ready，另一个线程看到 ready 后读取 buffer，通常需要 release/acquire。无法明确证明顺序需求时，不要为了微小开销随意降低内存序。</p>
+</section><section id="cpp-6"><div class="qid">Q 06</div><h3>6. mutex、条件变量和 future 的区别是什么？</h3><h3>问题</h3>
+<p>什么时候使用锁，什么时候使用条件变量？条件变量为什么必须放在循环里检查条件？</p>
+<h3>清晰回答</h3>
+<p>mutex 保护共享状态的互斥访问。条件变量让线程在条件不满足时睡眠，生产者改变状态后调用 <code>notify_one</code> 或 <code>notify_all</code> 唤醒等待者。等待必须写成循环，因为可能发生虚假唤醒，也可能多个线程被唤醒后只有一个满足条件。</p>
+<pre><code class="language-cpp">std::unique_lock&lt;std::mutex&gt; lock(mu);
+cv.wait(lock, [&amp;] { return stopped || !queue.empty(); });
+if (stopped &amp;&amp; queue.empty()) return;
+Job job = std::move(queue.front());
+queue.pop();
+lock.unlock();
+run(job);
+</code></pre>
+<p><code>future</code> 更适合等待一个异步结果，封装了结果传递和异常传播。高频任务队列通常需要自定义线程池，避免每个任务创建线程。</p>
+<h3>项目联系</h3>
+<p>Gate 和 Up 共享输入但输出独立，所以可以用两个线程同时提交。每个线程结束后主线程 join，保证 SiLU 读取前两块输出都完成。若改成长期服务，应使用带停止标志的线程池，避免每个 token 创建和销毁线程。</p>
+<h3>追问</h3>
+<p><strong>锁竞争如何定位？</strong></p>
+<p>记录等待开始和唤醒时刻，读取线程的 <code>wchan</code>、<code>schedstat</code>，并用 <code>strace -f -c -e futex</code> 做诊断。不能看到 futex 时间就直接重写锁，因为 futex 可能是合理的设备完成等待。先把等待对应到具体队列和依赖。</p>
+</section><section id="cpp-7"><div class="qid">Q 07</div><h3>7. 什么是未定义行为？为什么它会让算子偶发错误？</h3><h3>问题</h3>
+<p>常见未定义行为有哪些？为什么 Debug 正常、Release 错误？</p>
+<h3>清晰回答</h3>
+<p>越界访问、使用已释放对象、读取未初始化值、违反严格别名规则、带符号整数溢出、数据竞争都可能是未定义行为。编译器可以基于“程序没有 UB”进行优化，因此 UB 不仅是某次访问错误，还可能让周围代码被重排或删除。</p>
+<p>Debug 构建通常包含填充、较低优化和不同的内存布局，恰好掩盖问题。Release 的向量化、寄存器分配和内联可能让错误显现。应使用 ASan、UBSan、静态分析、边界断言和最小可复现输入。</p>
+<h3>项目联系</h3>
+<p>矩阵分块最容易出现 <code>row * n + done</code> 与 <code>row * nn</code> 混用，导致第一块正确、第二块错位。我们用故意设置 <code>X[31]</code>、<code>X[32]</code> 的负对照检查了 NATIVE 32×32 布局。所有分块结果还需要和 CPU 参考逐元素比较，不能只看最终生成文本。</p>
+<h3>追问</h3>
+<p><strong>为什么 memcpy 不能用于任意两个 C++ 对象？</strong></p>
+<p>它适合复制 trivially copyable 类型的对象表示。含有指针、虚表、锁或不变量的对象不能靠 <code>memcpy</code> 复制。矩阵字节和量化权重通常是字节数组，适合 <code>memcpy</code>，但必须先确认目标 buffer 大小、对齐和生命周期。</p>
+</section><section id="cpp-8"><div class="qid">Q 08</div><h3>8. 如何解释 C++ 程序中的缓存局部性？</h3><h3>问题</h3>
+<p>时间局部性和空间局部性是什么？为什么连续矩阵和原生 NPU 布局的优点不同？</p>
+<h3>清晰回答</h3>
+<p>时间局部性表示近期访问的数据很可能再次访问。空间局部性表示访问一个地址后，附近地址也可能很快被访问。CPU cache 以 cache line 为单位搬运，因此连续访问通常比随机指针追踪好。</p>
+<p>但是，最优布局取决于消费者。普通行优先矩阵适合 CPU 按行扫描。NPU native layout 可能按 32×32 tile 重排，使硬件同时取一组 N 和 K。把 NPU 布局直接拿给 CPU 逐行计算，反而可能破坏局部性。不能脱离访问者讨论“某种布局更快”。</p>
+<h3>项目联系</h3>
+<p>Pack 以 32×32 组织权重，运行时不再为每个 MatMul 转置。KV Cache 为 QK 和 PV 使用不同的物理排列，因为 K 的位置轴和 V 的位置轴在矩阵乘中的角色相反。词表精排则更关心候选行的随机页访问，因此使用预读和 mlock 降低缺页影响。</p>
+<h3>追问</h3>
+<p><strong>如何用工具证明局部性改善？</strong></p>
+<p>优先用阶段计时和输出校验，再用 <code>perf stat</code> 或 <code>perf_event_open</code> 读取 cache miss、instructions、cycles。板端如果没有 perf，不能伪造结果，可以写最小 PMU 读取程序，或者只报告已有的缺页、RSS、CPU 时间和 NPU 负载。局部性改善应在固定工作量下表现为更少的访存事件或更低的时间。</p>
+</section><section id="cpp-9"><div class="qid">Q 09</div><h3>9. 模板、虚函数和零开销抽象如何取舍？</h3><h3>问题</h3>
+<p>模板和虚函数各有什么优点？为什么数值内核有时避免虚调用？</p>
+<h3>清晰回答</h3>
+<p>模板在编译期决定类型和很多参数，便于内联和专门化，但会增加编译时间和二进制体积。虚函数在运行期通过 vtable 分派，适合插件和稳定接口，但有间接跳转和对象布局开销。一次模型初始化中的虚调用通常不敏感，每 token 内层循环中的虚调用可能影响预测和内联。</p>
+<p>“零开销抽象”并不表示抽象永远没有成本，而是使用抽象时，编译器能生成与手写代码相同的机器码。要用反汇编、基准和 profile 验证。</p>
+<h3>项目联系</h3>
+<p>后端用明确的 <code>gemm_once</code> 和模板化的数值辅助函数，避免在每个元素上做动态多态。量化策略可以保留策略表或枚举分支，初始化阶段决定路径。模型结构和权重名的映射则更适合清晰的显式代码，因为错误会影响整个模型。</p>
+<h3>追问</h3>
+<p><strong>inline 一定会内联吗？</strong></p>
+<p>不一定。它是给编译器的建议，同时影响 ODR 规则。编译器会根据函数大小、调用频率、优化级别和代码尺寸决定。LTO 和 profile-guided optimization 可能进一步改变决策。</p>
+</section><section id="cpp-10"><div class="qid">Q 10</div><h3>10. C++ 如何定位性能瓶颈？</h3><h3>问题</h3>
+<p>看到一个函数很慢，第一步应该怎么做？如何避免“优化错地方”？</p>
+<h3>清晰回答</h3>
+<p>先定义指标和窗口，例如启动时间、TTFT、TPOT、内存峰值、CPU 核当量、NPU 负载和输出误差。然后在阶段边界打单调时钟和 CPU 累计时间，再用 profile 或系统计数器细分。每次只改变一个变量，保留二进制、模型、输入和环境哈希。</p>
+<p>平均值不够。要看中位数、尾延迟、最慢一步和冷启动与暖启动。诊断工具可能改变时序，<code>strace</code> 数据只能描述被跟踪运行，不能替代无跟踪基准。</p>
+<h3>项目联系</h3>
+<p>本项目记录了 <code>launch → ready → first ID → last ID</code>。同一输入下，自研版本第一次启动到 ready 约 7684 ms，第二次约 3420 ms，说明主要差异在初始化。自研 Decode 平均 CPU 约 0.78 核，NPU 设备采样约为 Core0 27%、Core1 15%。这些数据不能单独证明 DDR 饱和，需要配合 PMU、频率和争用实验。</p>
+<h3>追问</h3>
+<p><strong>为什么不能只看 top 的 CPU 百分比？</strong></p>
+<p>top 是采样窗口的瞬时或平均显示，无法分清线程在运行、睡眠、等待设备还是被采样漏掉。多线程还需要区分单核百分比、进程核当量和全机占比。系统调用、NPU 驱动和内存等待需要额外接口观察。</p>
+</section><section id="cpp-11"><div class="qid">Q 11</div><h3>11. 如何设计一个安全的 C++ C API 封装？</h3><h3>问题</h3>
+<p>调用 <code>mmap</code>、<code>rknn_matmul_create</code> 这类 C API 时，封装层要注意什么？</p>
+<h3>清晰回答</h3>
+<p>封装层需要明确输入输出、所有权、错误码、线程安全和资源释放顺序。对每次 C API 返回值做检查，把错误码转成包含上下文的异常或状态对象。不要把无效的裸句柄暴露给调用方。资源对象应禁止拷贝，允许移动。跨线程使用前写清楚是否允许并发调用。</p>
+<p>设备 API 还要确认内存同步方向。CPU 写完 A 后需要同步到设备，设备写完 C 后需要同步回 CPU。只 <code>memcpy</code> 不代表设备已经看到最新数据。</p>
+<h3>项目联系</h3>
+<p><code>Ctx::init()</code> 创建 matmul context，分配 A、B、C，并绑定 IO 属性。权重上传成功后设置 <code>weight_uploaded</code>，后续复用 B。<code>release()</code> 先断开共享 context，再释放内存，避免 decode 子 context 仍持有 owner 的 B。分块调用返回后，运行时按行把局部输出复制到完整 <code>[m,n]</code> 结果。</p>
+<h3>追问</h3>
+<p><strong>为什么不能假设设备 API 一定同步？</strong></p>
+<p>有些接口只提交任务，返回时设备可能仍在运行。若 CPU 立即读 C，可能拿到旧数据。除非 API 文档明确同步语义，否则需要显式等待、同步内存或查询 fence。测试时用可预测输入和重复执行也能发现缺少同步，但不能取代官方语义确认。</p>
+</section><section id="cpp-12"><div class="qid">Q 12</div><h3>12. C++ 端侧项目如何回答“你做了多少”？</h3><h3>问题</h3>
+<p>面试官问“这个项目是你独立完成的吗”，怎样诚实地说明 AI 辅助开发？</p>
+<h3>清晰回答</h3>
+<p>可以按职责边界回答。模型结构、权重格式和 RKNN MatMul 的调用语义需要阅读资料和源码确认。项目中完成了 C++ 推理流程组织、量化 Pack 读取、矩阵分块、NPU buffer 管理、KV Cache 原生布局、CPU/NPU 调度、Linux 采样和误差校验。AI 工具用于生成初版代码、整理实验脚本和辅助排查，关键实现通过源码阅读、CPU 参考、NPU 输出逐项比较和板端实验验证。官方驱动内部实现、NPU 微架构和 RKLLM 闭源转换细节没有声称已经还原。</p>
+<h3>项目联系</h3>
+<p>一个可信的项目描述应同时给出结果和限制。例如 Gate/Up 的 4096+768、2432+2432 和 4864 单次算子测试都能逐元素正确，单次提交在该微基准中更快。但它还没有直接证明整模型端到端一定同幅度提升，因此后续要继续做双核并发、内存峰值和输出质量验证。</p>
+<h3>追问</h3>
+<p><strong>如果量化后中文困惑度变差，先查什么？</strong></p>
+<p>先固定 tokenizer、聊天模板、输入 ID 和生成参数，确认不是评测口径变化。再逐层比较 FP/BF16、量化后的权重、激活和 KV，统计每层最大绝对误差、均方误差和异常值。最后做校准集分布、非对称零点、混合精度和敏感层回退消融。只看最终文本不能定位误差来源。</p>
+</section></article><article id="c-embedded"><div class="eyebrow">嵌入式系统</div><h2>嵌入式系统与 RK3576 端侧部署</h2><section id="embedded-1"><div class="qid">Q 13</div><h3>1. 一块 Linux 开发板从上电到运行推理程序，经历了什么？</h3><h3>问题</h3>
+<p>板子上电后连不上 SSH，怎样判断问题停在哪一步？</p>
+<h3>清晰回答</h3>
+<p>典型 ARM 板先执行芯片内的 BootROM，按启动配置读取早期引导代码。早期固件初始化 DDR，后续引导程序如 U-Boot 加载内核和设备树。内核建立内存管理、调度和驱动环境，挂载根文件系统，启动第一个用户态进程 PID 1。之后才有网络、SSH 服务和推理程序。</p>
+<h3>项目联系</h3>
+<p><a href="environment.md">项目环境</a>使用 Buildroot 构建的 ARM64 Linux。若串口已看到登录提示，先查 IP、网线和 SSH 服务。若出现 <code>VFS: Unable to mount root fs</code>，优先查启动参数、存储驱动与根分区。具体固件链应以本板启动日志为准。</p>
+<h3>追问</h3>
+<p><strong>串口没有输出就一定是 BootROM 出错吗？</strong></p>
+<p>还应先检查供电、共地、电平、收发线、波特率和调试串口选择。部分早期阶段默认不打印，空白日志不足以定位故障。</p>
+</section><section id="embedded-2"><div class="qid">Q 14</div><h3>2. 设备树怎样让驱动找到硬件？</h3><h3>问题</h3>
+<p>同款 SoC 换了一块底板，为什么原来的外设突然不可用？</p>
+<h3>清晰回答</h3>
+<p>设备树描述板上的硬件连接和资源。DTS 编译成 DTB 后交给内核。常见平台设备的 <code>compatible</code> 用于和驱动匹配表配对，<code>reg</code> 描述地址范围，<code>interrupts</code> 描述中断，时钟、电源和引脚复用也可来自设备树。匹配成功后，驱动在 <code>probe</code> 中申请资源并初始化硬件。</p>
+<h3>项目联系</h3>
+<p>如果 RKNN 程序无法创建设备上下文，可在板端用 <code>dmesg | grep -i rknpu</code> 查初始化，再核对 <code>/sys/kernel/debug/rknpu/version</code> 和运行库。看不到 debugfs 文件也可能是未挂载或权限问题。项目调用厂商驱动，未自行编写该驱动。</p>
+<h3>追问</h3>
+<p><strong>compatible 匹配了为什么还会失败？</strong></p>
+<p>设备可能被禁用、依赖的电源或时钟控制器尚未就绪，或中断资源冲突。遇到 <code>-EPROBE_DEFER</code> 要检查依赖设备是否探测成功。</p>
+</section><section id="embedded-3"><div class="qid">Q 15</div><h3>3. 为什么在 x86 电脑编译的程序拷到 ARM 板上跑不了？</h3><h3>问题</h3>
+<p>交叉编译器和 sysroot 各解决哪部分问题，ABI 又约束什么？</p>
+<h3>清晰回答</h3>
+<p>交叉编译器本身运行在构建机，生成目标架构的指令。sysroot 提供目标系统头文件和库。ABI 约定函数怎样传参、结构体如何布局、符号如何链接等二进制接口。指令集匹配之后，还要保证加载器、依赖库、符号版本与目标系统兼容。</p>
+<h3>项目联系</h3>
+<p>项目在 x86_64 虚拟机用 <code>aarch64-linux-gnu-g++</code> 构建，板端是 AArch64。可在虚拟机用 <code>readelf -h infer</code> 查 Machine，用 <code>readelf -l infer</code> 查解释器路径，再用 <code>readelf -d infer</code> 查 NEEDED 库，最后到板上核对 <code>librknnrt.so</code> 等文件。</p>
+<h3>追问</h3>
+<p><strong>文件明明存在，为什么执行却提示 No such file or directory？</strong></p>
+<p>若是动态 ELF，内核还要打开 PT_INTERP 指定的加载器。路径不存在也可能得到 ENOENT。脚本则应检查首行解释器路径和 Windows 换行符。</p>
+</section><section id="embedded-4"><div class="qid">Q 16</div><h3>4. UART、I²C 和 SPI 怎样选？</h3><h3>问题</h3>
+<p>调试日志、低速温度传感器和连续高速采样分别适合什么总线？</p>
+<h3>清晰回答</h3>
+<p>UART 常用 TX、RX 两线和公共地，异步传输，双方约定波特率和帧格式，适合点对点调试。I²C 用 SDA、SCL 两线和地址区分设备，常见开漏总线需要上拉，适合多个低速传感器。SPI 常用时钟、片选和两根数据线，可全双工，高速采样时要确认时钟极性、相位及走线质量。</p>
+<h3>项目联系</h3>
+<p>若把离线推理接到采集系统，可用 UART 留启动日志，I²C 读温度，SPI 配合 DMA 收大块数据。仓库的模型板测没有同时跑这些外设，不能据现有延迟承诺采集不丢帧。</p>
+<h3>追问</h3>
+<p><strong>115200 波特的串口每秒能打多少日志？</strong></p>
+<p>常见 8N1 每字节含 1 个起始位、8 个数据位、1 个停止位。理论上限约 11520 字节每秒。同步输出 1 KiB 仅线上的传输就需约 89 ms。</p>
+</section><section id="embedded-5"><div class="qid">Q 17</div><h3>5. 什么是 MMIO，为什么寄存器不能当普通内存随便写？</h3><h3>问题</h3>
+<p>CPU 怎样启动一个外设，为什么读完状态再原样写回也可能出错？</p>
+<h3>清晰回答</h3>
+<p>MMIO 把设备寄存器放进处理器地址空间。Linux 驱动通常通过资源映射取得 I/O 地址，再按手册使用 <code>readl</code>、<code>writel</code> 等接口，遵守访问宽度、顺序和寄存器语义。有些状态位读一次就清零，有些位写 1 才清零。若寄存器两个事件位都为 1，原样写回可能把两个事件一起确认掉。</p>
+<h3>项目联系</h3>
+<p>在<a href="../src/cpp/npu/backend.hpp#L248">矩阵后端</a>，应用负责写输入缓冲、同步和调用 <code>rknn_matmul_run</code>。如何写启动寄存器属于驱动内部实现，单看用户态函数名无法推断具体寄存器顺序。</p>
+<h3>追问</h3>
+<p><strong>ioremap 和 mmap 是同一个东西吗？</strong></p>
+<p>前者常由内核驱动建立设备 I/O 区域的内核映射。后者供进程请求虚拟内存映射，可映射普通文件，也可以由驱动按约定提供设备缓冲区。</p>
+</section><section id="embedded-6"><div class="qid">Q 18</div><h3>6. volatile、原子操作和内存屏障有什么区别？</h3><h3>问题</h3>
+<p>生产者写完一行激活，再把 <code>ready</code> 置为 1。消费者轮询 volatile 标志可靠吗？</p>
+<h3>清晰回答</h3>
+<p>C++ 的 <code>volatile</code> 约束编译器对该对象访问的处理，不能让普通读写自动具备原子性或线程同步关系。单次发布时，生产者写完数据后用 release 存储原子标志，消费者用 acquire 读到这次发布，再读数据。前提是消费者使用期间生产者不会改写同一行。内存屏障约束特定访问顺序，适用范围由指令和接口决定。</p>
+<h3>项目联系</h3>
+<p>CPU 工作线程间可用互斥量、条件变量或正确配对的原子操作。向 NPU 交付激活还要遵守运行库的缓冲同步与任务完成协议。一个原子标志无法替代这些步骤。</p>
+<h3>追问</h3>
+<p><strong>ARM 的 DMB、DSB、ISB 分别管什么？</strong></p>
+<p>DMB 约束指定范围内存访问的先后，DSB 还要求相应操作完成后再继续，ISB 使后续指令按更新后的执行环境重新取指。普通 C++ 并发优先使用标准同步原语。</p>
+</section><section id="embedded-7"><div class="qid">Q 19</div><h3>7. 设备完成任务后，CPU 应该轮询还是等中断？</h3><h3>问题</h3>
+<p>如果 CPU 等 NPU 返回时一直不做事，换成轮询会更快吗？</p>
+<h3>清晰回答</h3>
+<p>轮询反复读状态，减少某些唤醒开销，但占用 CPU 和功耗预算。中断允许等待线程睡眠，设备完成后通知 CPU。典型 Linux 硬中断处理程序只做必要的状态读取、确认和通知，复杂或可能睡眠的工作交给线程化处理或工作队列。极短等待也可以先短暂轮询再休眠，切换阈值要实测。</p>
+<h3>项目联系</h3>
+<p><a href="../src/cpp/npu/backend.hpp#L252">推理后端</a>使用阻塞提交。板端在线程的 <code>wchan</code> 中见过 <code>rknpu_submit_ioctl</code>，表明样本落在驱动提交路径。仅凭这个符号无法知道驱动内部采用哪种等待方式。</p>
+<h3>追问</h3>
+<p><strong>如何查中断有没有发生？</strong></p>
+<p>在板端比较任务前后 <code>/proc/interrupts</code> 的对应行，留意共享中断和合并通知。中断增量与用户态 MatMul 次数可能不同，需结合提交、返回和线程唤醒时间看。</p>
+</section><section id="embedded-8"><div class="qid">Q 20</div><h3>8. DMA 已经把数据搬过去，为什么 CPU 还可能读到旧值？</h3><h3>问题</h3>
+<p>输入 A、权重 B、输出 C 分别应该在什么时候做缓存同步？</p>
+<h3>清晰回答</h3>
+<p>DMA 允许设备直接访问内存，CPU 负责配置和协调。在非一致性系统中，CPU 写入可能仍停留在脏缓存行，设备读到旧内存。设备写回后，CPU 也可能命中旧缓存行。交给设备前要完成必要的写回，设备完成后再按接口要求让 CPU 看到最新内容。具体维护动作由硬件一致性与映射属性决定。</p>
+<h3>项目联系</h3>
+<p><a href="../src/cpp/npu/backend.hpp#L185">当前后端</a>先上传 B 并做 <code>TO_DEVICE</code>，后续复用。每次新 A 写完也同步到设备，等待 MatMul 返回后对 C 做 <code>FROM_DEVICE</code> 再读。可按“谁刚写完，谁将读取”判断方向。</p>
+<h3>追问</h3>
+<p><strong>设备与 CPU 有硬件缓存一致性，就能同时覆盖同一块输入吗？</strong></p>
+<p>仍要保证所有权和先后顺序。设备尚在读取时，CPU 覆盖下一批数据可能产生混合结果。可用双缓冲配合完成通知，每次只复用已经归还的缓冲。</p>
+</section><section id="embedded-9"><div class="qid">Q 21</div><h3>9. CPU 虚拟地址、物理地址和 IOVA 有什么区别？</h3><h3>问题</h3>
+<p>为什么不能把 <code>vector.data()</code> 的数值直接写进设备的 DMA 描述符？</p>
+<h3>清晰回答</h3>
+<p>用户指针属于当前进程的虚拟地址空间，CPU 通过 MMU 查页表得到物理地址。设备使用 DMA 地址。启用 IOMMU 时，设备可通过 I/O 虚拟地址 IOVA 访问映射后的物理页。三张物理上分散的页可以映成连续的 IOVA 范围，设备是否支持还取决于 DMA 地址宽度和驱动映射条件。</p>
+<h3>项目联系</h3>
+<p><a href="../src/cpp/npu/backend.hpp#L90">上下文初始化</a>通过 <code>rknn_create_mem</code> 申请缓冲并交给运行库绑定。CPU 经 <code>virt_addr</code> 填数据，应用无需自行猜测设备地址。实际 IOMMU 配置要查看系统与驱动信息。</p>
+<h3>追问</h3>
+<p><strong>mlock 能把普通内存变成 DMA 缓冲吗？</strong></p>
+<p>它用于保证进程页驻留，无法代替驱动所需的页固定、设备地址映射、访问授权或缓存维护。项目锁定的 BF16 词表用于 CPU 精排。</p>
+</section><section id="embedded-10"><div class="qid">Q 22</div><h3>10. DMA-BUF 能否让整个推理过程零拷贝？</h3><h3>问题</h3>
+<p>如果摄像头给出一个文件描述符，NPU 能直接吃这帧数据吗？</p>
+<h3>清晰回答</h3>
+<p>Linux DMA-BUF 允许不同驱动共享一块缓冲。导出方提供句柄，导入方按设备要求建立映射。先检查双方是否支持导出和导入，再核对像素格式、行跨度、偏移和对齐。生产者写完才能提交给消费者，消费者完成后才能回收。若模型要求的布局不同，还得安排格式转换。</p>
+<h3>项目联系</h3>
+<p><a href="../third_party/rknn/include/rknn_api.h">RKNN 接口</a>包含通过 fd 建立内存对象的能力。当前权重路径依然有从 pack 到设备缓冲的 <code>memcpy</code>，后续跨次复用。只凭持有 fd 或调用 mmap，无法宣称整个流程零拷贝。</p>
+<h3>追问</h3>
+<p><strong>没有额外 memcpy 就没有带宽开销吗？</strong></p>
+<p>生产者仍要写入，消费者仍要读取，缓存维护和设备映射也有代价。比较两条路径时应记录复制字节、转换耗时、等待时间和端到端延迟。</p>
+</section><section id="embedded-11"><div class="qid">Q 23</div><h3>11. 大小端、结构体填充和对齐为什么会让模型包读错？</h3><h3>问题</h3>
+<p>两个平台都能读文件，为什么同样四个字节却解出不同的长度？</p>
+<h3>清晰回答</h3>
+<p>小端把最低有效字节放在最低地址。数值 <code>0x12345678</code> 在小端内存中依次是 <code>78 56 34 12</code>。编译器还可能在成员之间或结构体尾部加入填充。若文件协议按字段紧密排列，直接把字节指针强转为结构体指针，还可能违背对齐或对象生命周期要求。</p>
+<h3>项目联系</h3>
+<p><a href="../src/cpp/npu/pack_format.hpp#L44">pack 格式</a>含魔数、版本、段数和偏移。跨平台复核时明确每个字段宽度和端序，检查结构大小。读取一段先验证 offset 不超过总长度，再判断 size 是否不超过总长度减 offset，避免相加溢出。</p>
+<h3>追问</h3>
+<p><strong>把所有结构都设成 packed 能解决吗？</strong></p>
+<p>它可消除部分填充，却不解决端序、版本兼容和越界。未对齐访问还可能变慢或在某些平台触发异常。通常应显式定义文件格式并单独解析。</p>
+</section><section id="embedded-12"><div class="qid">Q 24</div><h3>12. ARM NEON 怎样让一段 C++ 循环变快？</h3><h3>问题</h3>
+<p>求 103 个 FP32 分数的最大值，用 128 位 SIMD 要执行多少组，剩下的怎么办？</p>
+<h3>清晰回答</h3>
+<p>每个 FP32 占 32 位，128 位向量可以同时处理 4 个。先连续加载 25 组，共 100 个元素，用逐通道最大值指令维护 4 个局部最大值，再横向归约成一个数，最后用标量检查尾部 3 个。尾部循环保证既不越界，也不会漏掉最大值。</p>
+<h3>项目联系</h3>
+<p><a href="../src/cpp/npu/attention.hpp#L164">Attention 的 row_max</a>使用 <code>vld1q_f32</code>、<code>vmaxq_f32</code> 和 <code>vmaxvq_f32</code>，之后乘 0.125 完成头维 64 对应的缩放。相邻的权重计算还会做指数近似和 FP16 转换。</p>
+<h3>追问</h3>
+<p><strong>四路 SIMD 能保证四倍提速吗？</strong></p>
+<p>加载、归约、尾部和访存等待都要时间。应在等价输入上比较标量与向量版本，确认编译器是否已经自动向量化，并检查浮点误差与最终输出。</p>
+</section><section id="embedded-13"><div class="qid">Q 25</div><h3>13. 缓存行、伪共享和分块布局有什么关系？</h3><h3>问题</h3>
+<p>两个线程写不同变量，没有数据竞争，为什么仍可能互相拖慢？</p>
+<h3>清晰回答</h3>
+<p>缓存一致性通常按缓存行管理。两个频繁写入的变量若落在同一缓存行，即使地址不同，多个核也可能反复争夺这行的写权限，这叫伪共享。可让每个线程先在局部累加，最后统一合并。确需频繁共享时，再考虑按实际缓存行大小隔离写热点。</p>
+<h3>项目联系</h3>
+<p>分析 Gate 与 Up 两路提交时，可以分别保存线程统计，避免更新相邻高频计数器。另一类局部性来自权重的 32×32 原生排列。一个 INT8 小块有 1024 字节，描述的是设备矩阵布局，与 CPU 的单条缓存行大小属于不同层级。</p>
+<h3>追问</h3>
+<p><strong>怎么验证伪共享假设？</strong></p>
+<p>保持线程数、绑核和工作量相同，仅改变计数器的间距或合并频率。比较多轮耗时与可用的一致性事件，并检查填充是否增大了工作集。单看缓存未命中率不足以归因。</p>
+</section><section id="embedded-14"><div class="qid">Q 26</div><h3>14. RTOS 中的优先级反转怎样发生，怎样处理？</h3><h3>问题</h3>
+<p>高优先级采集任务明明比推理任务重要，为什么仍可能很久拿不到锁？</p>
+<h3>清晰回答</h3>
+<p>假设单核上低优先级任务 L 先持锁，高优先级任务 H 到达后阻塞在锁上。中优先级任务 M 能持续抢占 L，导致 H 间接等待 M。支持优先级继承的互斥量可让 L 暂时获得等待者的较高优先级，尽快退出临界区。还应缩短持锁时间，避免持锁等待设备或文件。</p>
+<h3>项目联系</h3>
+<p>板上运行 Linux，内核版本带 rt16。若与采集任务共存，可设计有界队列，锁内仅交换缓冲描述符，解锁后再提交 NPU。当前单请求性能数据没有验证硬实时截止时间。</p>
+<h3>追问</h3>
+<p><strong>换成实时内核就能保证采集不超时吗？</strong></p>
+<p>还要分析最坏执行时间、不可抢占区间、锁等待、IRQ、缺页和设备竞争。应记录从计划唤醒到实际完成的最大延迟与超时次数，平均推理速度回答不了这个问题。</p>
+</section><section id="embedded-15"><div class="qid">Q 27</div><h3>15. 推理卡住时，看门狗、日志和调试器各负责什么？</h3><h3>问题</h3>
+<p>服务进程还在，几十秒没有新输出，怎样区分死锁、长提示处理和驱动等待？</p>
+<h3>清晰回答</h3>
+<p>先记录请求编号、阶段、最近完成的层或 token、单调时标和队列深度。看门狗应检查关键任务是否在允许窗口内取得进展。若只让独立线程定时喂狗，推理线程死锁时仍会报告正常。应用级超时可先隔离请求并保留现场，硬件看门狗承担系统失去响应时的最终恢复。</p>
+<h3>项目联系</h3>
+<p><a href="../tools/fieldbook/capture.py">板端采集器</a>可观察 main、ready 和各输出标记。异常时结合线程 wchan、内核日志和匹配二进制的调试符号定位。若只有 ready 到首 ID 的长间隔，可增加逐层进度点。仓库没有把这套建议实现成硬件看门狗服务。</p>
+<h3>追问</h3>
+<p><strong>为什么不能一超时就释放 NPU 缓冲？</strong></p>
+<p>主机超时并不证明设备已经停止访问。应执行运行库支持的取消、等待或受控恢复流程，确认资源归还后再回收缓冲。</p>
+</section><section id="embedded-16"><div class="qid">Q 28</div><h3>16. 板子越跑越慢，怎样判断是不是温度或功耗限制？</h3><h3>问题</h3>
+<p>同一个模型前几轮很快，连续运行十分钟后变慢，先看什么？</p>
+<h3>清晰回答</h3>
+<p>动态电压频率调节会随负载与策略改变工作频率，温控策略也可能限制频率。固定输入长度、输出步数、线程与电源条件，同时记录温度、CPU 和 NPU 频率、每步延迟及内存压力。再改变散热条件重复同一负载。如果升温、降频和变慢依次出现，改善散热后共同缓解，温控解释更可信。</p>
+<h3>项目联系</h3>
+<p><a href="rk3576-lab/07-linux.md">板端时间线</a>使用 <code>/sys/class/devfreq/27700000.npu/cur_freq</code>，读数单位 Hz。CPU 的 cpufreq 常用 kHz。可按系统提供的 thermal_zone 的 type 和 temp 识别温区。已有短时记录不能证明长期无降频。</p>
+<h3>追问</h3>
+<p><strong>怎样比较两种模型方案谁更省电？</strong></p>
+<p>在相同输出质量与负载下测量同一供电边界的功率曲线，对时间积分得到焦耳，再除以生成数。注明是否扣除空闲功耗、是否包含启动及预填充。只比较瞬时功率会忽略运行时长。</p>
+</section></article><article id="c-linux"><div class="eyebrow">Linux 与系统</div><h2>Linux 面经与 RK3576 推理诊断</h2><section id="linux-1"><div class="qid">Q 29</div><h3>1. 进程和线程分别拥有什么，为什么线程能共享权重？</h3><h3>问题</h3>
+<p>把模型放进一个进程，启动四条线程，会产生四份权重吗？怎么区分工作线程？</p>
+<h3>清晰回答</h3>
+<p>进程提供地址空间和资源边界。一个进程内的线程共享代码、全局变量、堆、文件映射和通常的文件描述符表，各自拥有寄存器现场、用户栈和线程局部存储。Linux 按线程调度，每条线程有自己的 TID，同一线程组里的 <code>getpid()</code> 返回相同的进程号。共享同一份只读权重无须复制，多个线程同时写同一块输出则要安排所有权或同步。</p>
+<h3>项目联系</h3>
+<p>Gate 和 Up 可读取相同的归一化输入，分别写两个结果数组。用 <code>ps -L -p &quot;$pid&quot; -o pid,tid,psr,stat,comm</code> 查看每条线程。看到四条线程只能说明存在四个调度实体，不能推算有四核在同时计算。</p>
+<h3>追问</h3>
+<p><strong>换成四个进程，物理内存一定增加四倍吗？</strong></p>
+<p>干净的只读文件页可以共用页缓存。进程私有堆、独立上传的设备缓冲可能重复分配。比较 PSS、整机可用内存和设备分配记录，避免把共享页重复相加。</p>
+</section><section id="linux-2"><div class="qid">Q 30</div><h3>2. fork、exec 和 wait 各做了什么，怎么避免僵尸进程？</h3><h3>问题</h3>
+<p>Python 启动推理程序时，为什么要分清父进程、子进程和真正运行模型的 PID？</p>
+<h3>清晰回答</h3>
+<p><code>fork()</code> 创建子进程，私有可写内存通常采用写时复制。父子起初可以引用同一物理页，一方写入时再按需分离。<code>execve()</code> 用另一个程序替换当前进程映像，成功后 PID 保留。子进程退出后，内核为父进程保留退出状态。若父进程有回收义务却一直没调用 <code>wait</code> 或 <code>waitpid</code>，就会留下僵尸进程。</p>
+<h3>项目联系</h3>
+<p><code>capture.py</code> 用 <code>Popen</code> 拉起命令，具体启动机制由 Python 和系统决定。默认模式下 <code>taskset</code> 设置亲和性后执行 <code>infer</code>。若后台启动采集器，<code>$!</code> 指向 Python，可用 <code>pgrep -P &quot;$probe&quot; -x infer</code> 找子进程。跟踪模式还隔着一层 <code>strace</code>。</p>
+<h3>追问</h3>
+<p><strong>预先创建线程池和 NPU 上下文，再 fork 可以安全复用吗？</strong></p>
+<p>多线程进程 fork 后，子进程只保留调用线程，锁可能仍处于其他线程持有的状态。应尽快执行新程序，在新进程里按厂商约定初始化设备资源。</p>
+</section><section id="linux-3"><div class="qid">Q 31</div><h3>3. 调度器怎样分配 CPU，绑核能保证独占吗？</h3><h3>问题</h3>
+<p>限制推理只用 4 到 7 号核，为什么延迟依然会抖动？</p>
+<h3>清晰回答</h3>
+<p>普通调度策略会在可运行任务之间分配 CPU 时间，任务的权重、负载均衡和唤醒时机都会影响实际运行。CPU 亲和性规定任务可以在哪些核上调度。即使允许范围只有一个核，其他进程、内核工作和中断仍可能占用它。排队等 CPU 与等待设备完成对应两类不同的时间损失。</p>
+<h3>项目联系</h3>
+<p>自研程序用 <code>taskset -c 4-7</code> 启动。用 <code>taskset -pc &quot;$tid&quot;</code> 查询具体线程的允许列表，<code>psr</code> 只显示最近运行在哪个核。连续读取 <code>/proc/$pid/task/$tid/schedstat</code>，在统计开启时，前三列分别给出累计运行纳秒、就绪队列等待纳秒和运行次数。</p>
+<h3>追问</h3>
+<p><strong>把工作线程从四条加到八条，怎样判断是否值得？</strong></p>
+<p>固定输入和绑核范围，交替测试两组，比较整步延迟和各线程排队增量。若排队增加、吞吐不升，额外线程带来的竞争很可能抵消了并行收益。</p>
+</section><section id="linux-4"><div class="qid">Q 32</div><h3>4. 互斥锁、条件变量与 futex 怎样配合？</h3><h3>问题</h3>
+<p>队列空时，后台线程怎样等待新任务，才能兼顾延迟和 CPU 占用？</p>
+<h3>清晰回答</h3>
+<p>互斥锁保护队列和停止标志。工作线程持锁检查条件，不满足就通过条件变量原子地释放锁并等待，醒来后重新拿锁、再次检查。再次检查可以处理虚假唤醒，也能处理任务已被其他线程取走的情况。Linux 上常见实现先在用户态用原子操作处理无争用路径，需要内核帮助时才通过 futex 等待或唤醒。</p>
+<h3>项目联系</h3>
+<p>板端跟踪汇总有 9423 次 <code>futex</code>，其中 1095 次标记错误。先区分空闲工作线程、主线程等结果、线程退出回收等路径。看到 <code>futex_wait_queue</code> 只能定位等待位置，不能断言锁竞争严重。</p>
+<h3>追问</h3>
+<p><strong>futex 等待为什么会立即返回 EAGAIN？</strong></p>
+<p>内核检查等待地址时，值可能已与期望值不同。此时直接返回，调用者重新检查条件即可。现有汇总没有每次返回的错误码，不能把所有错误都归到这一类。</p>
+</section><section id="linux-5"><div class="qid">Q 33</div><h3>5. 系统调用会导致线程切换吗，ioctl 在做什么？</h3><h3>问题</h3>
+<p>程序进入内核、线程被调度出去和设备开始计算，三件事总会同时发生吗？</p>
+<h3>清晰回答</h3>
+<p>系统调用让当前线程从用户态进入内核，由内核完成受控操作。若操作很快结束，同一线程可以直接返回用户态。若资源暂不可用，线程可能睡眠，调度器再安排其他线程运行。<code>ioctl(fd, request, arg)</code> 通过文件描述符和请求码提供设备相关的控制接口，具体行为由对应驱动决定。</p>
+<h3>项目联系</h3>
+<p>跟踪记录有 67424 次 <code>ioctl</code>。运行时可能通过它管理内存、同步缓冲或提交任务。一次调用也可能等待先前提交的工作。要分辨具体用途，单独采集 <code>strace -f -T -yy -e trace=ioctl</code> 明细，检查设备、请求码和调用线程，再和 C++ 测点对照。</p>
+<h3>追问</h3>
+<p><strong>为什么 strace 看不到有些取时间操作？</strong></p>
+<p>Linux 可通过 vDSO 让用户态直接读取内核提供的时间信息。<code>clock_gettime</code> 走这条路径时不需要陷入内核，跟踪中也可能没有相应记录。</p>
+</section><section id="linux-6"><div class="qid">Q 34</div><h3>6. 虚拟地址怎样找到物理内存，TLB 未命中一定缺页吗？</h3><h3>问题</h3>
+<p>读权重时，CPU 怎样找到某个字节？为什么地址转换慢和磁盘读慢要分开检查？</p>
+<h3>清晰回答</h3>
+<p>虚拟地址分为虚拟页号和页内偏移。MMU 先查 TLB 缓存的地址翻译，未命中时可在 ARM64 上通过硬件遍历页表。若页表已有合法映射，只需取得页框号和权限，再结合偏移访问数据。页表缺少有效映射或权限不符时，才可能触发异常交给内核处理。CPU 数据缓存未命中又属于另一层。</p>
+<h3>项目联系</h3>
+<p>这块板的基础页为 4096 字节。若映射起点和文件起点对齐，距起点 1000000 字节的位置在第 244 页内偏移 576 字节，页号从零开始。即便该页已驻留，第一次访问仍可能需要填充 TLB。</p>
+<h3>追问</h3>
+<p><strong>KV Cache 的页也必须是 4096 字节吗？</strong></p>
+<p>KV 页按若干 Token 分组，大小由缓存管理策略、数据类型和维度决定。一个逻辑 KV 页可以跨多个系统页，同一系统页也可能容纳多个小对象。</p>
+</section><section id="linux-7"><div class="qid">Q 35</div><h3>7. read、pread 和 mmap 怎样选，文件映射能省掉哪些复制？</h3><h3>问题</h3>
+<p>模型文件很大，为什么读取权重经常选 mmap，读取小段元数据也能用 pread？</p>
+<h3>清晰回答</h3>
+<p><code>read</code> 从当前文件位置读取并推进偏移，<code>pread</code> 直接指定偏移，不改变共享文件位置，适合多个线程独立读取固定区间。普通缓存文件读取通常要从页缓存复制到用户缓冲。<code>mmap</code> 建立进程虚拟地址到文件的映射，后续可通过指针访问页缓存中的数据。代价包括缺页处理、页表开销和管理映射生命周期。</p>
+<h3>项目联系</h3>
+<p>HF 和 pack 读取器都用只读私有映射。确定某行权重的文件偏移后可以直接定位该行。把量化权重交给 NPU 时，当前程序仍需写到运行时分配的缓冲并同步，因此不能把整个部署流程称为零拷贝。</p>
+<h3>追问</h3>
+<p><strong>映射完成后关闭文件描述符，指针还能用吗？</strong></p>
+<p>成功映射后关闭原描述符通常不影响映射，<code>munmap</code> 后原指针失效。若文件被截短，再访问超出文件末尾的整页可能触发 <code>SIGBUS</code>。</p>
+</section><section id="linux-8"><div class="qid">Q 36</div><h3>8. 小缺页和大缺页如何区分，为什么第二次启动更快？</h3><h3>问题</h3>
+<p>同一可执行文件、同一输入，前后两次初始化为什么能差四秒多？</p>
+<h3>清晰回答</h3>
+<p>小缺页通常在内存里就能解决，例如为已有文件缓存页建立页表映射。大缺页通常需要更昂贵的 I/O 路径。新进程虽然要建立自己的映射，但可能复用上一个进程留下的文件缓存。用 <code>getrusage</code> 对比前后 <code>ru_minflt</code> 和 <code>ru_majflt</code>，还要和同一时间窗口的设备读取量、程序内部计时一起看。</p>
+<h3>项目联系</h3>
+<p>两次连续运行的初始化时长约为 7.68 秒和 3.42 秒。采样窗口内大缺页增量从 4058 降至 917，分区读取从 752.42 降至 117.72 MiB。预热与锁页两个外层区间合计少了约 4.26 秒。没有专门控制缓存状态，不能直接称为严格的冷暖启动对照。</p>
+<h3>追问</h3>
+<p><strong>大缺页次数乘页大小能推算磁盘读量吗？</strong></p>
+<p>一次缺页可能触发多页预读。其他进程和显式读操作也能增加设备读计数，两者没有固定换算关系。</p>
+</section><section id="linux-9"><div class="qid">Q 37</div><h3>9. VSZ、RSS、PSS 和峰值内存应该怎样读？</h3><h3>问题</h3>
+<p>模型映射了近 1 GB，启动峰值和解码时的实际常驻量该分别看哪里？</p>
+<h3>清晰回答</h3>
+<p>VSZ 统计虚拟地址空间大小，RSS 统计当前常驻页的规模。共享页可能被多个进程各自计入 RSS，PSS 会按共享比例分摊。例如一块 100 MiB 数据被两个进程各映射一次且完全共享，每个进程可计入约 100 MiB 的 RSS 和 50 MiB 的 PSS。<code>VmHWM</code> 和 Linux 的 <code>ru_maxrss</code> 表示历史峰值。</p>
+<h3>项目联系</h3>
+<p>第一轮初始化采样峰值约 1102 MiB，解码尾部约 895 MiB。<code>/proc/$pid/status</code> 适合快速观察，<code>/proc/$pid/smaps_rollup</code> 可进一步查看 PSS 和私有页，频繁遍历页表也会增加干扰。设备侧另有分配，进程 RSS 未必覆盖全部成本。</p>
+<h3>追问</h3>
+<p><strong>锁页 260 MiB 后要给 RSS 再加 260 MiB 吗？</strong></p>
+<p>本项目中成功锁定且已驻留的词表页已计入 RSS。<code>VmLck</code> 用于确认锁定状态，重复相加会高估内存。</p>
+</section><section id="linux-10"><div class="qid">Q 38</div><h3>10. madvise 和 mlock 有什么区别，为什么选择锁住词表？</h3><h3>问题</h3>
+<p>模型权重很多，为什么有些文件页希望内核回收，有些又要尽可能留在内存？</p>
+<h3>清晰回答</h3>
+<p><code>MADV_SEQUENTIAL</code> 提示顺序访问，<code>MADV_WILLNEED</code> 让内核考虑提前调入。提示不保证后续取数时页面仍在内存。对本项目的只读文件映射，<code>MADV_DONTNEED</code> 允许放弃当前映射的驻留页。<code>mlock</code> 成功则使指定范围驻留并锁定，直到解锁、解除映射或进程结束。它需要内存预算，可能受锁页额度限制。</p>
+<h3>项目联系</h3>
+<p>pack 上传后，运行时主要用设备缓冲中的副本。CPU 精排会随机读取 BF16 词表行，所以程序尝试锁定约 259.7 MiB 词表。失败时查看 <code>errno</code>、<code>ulimit -l</code>，并核对 <code>/proc/$pid/status</code> 中的 <code>VmLck</code>。</p>
+<h3>追问</h3>
+<p><strong>有无锁页的延迟差就是锁页收益吗？</strong></p>
+<p>当前程序按锁页结果把候选数设为 256 或 64。要单独测锁页，应固定候选数、候选 ID 和输入，分别报告初始化代价和精排阶段缺页。</p>
+</section><section id="linux-11"><div class="qid">Q 39</div><h3>11. 文件描述符、文件偏移和短读之间有什么关系？</h3><h3>问题</h3>
+<p>读取 pack 文件头时，为什么不能假设一次 read 就返回全部字节？复制 fd 后能独立读吗？</p>
+<h3>清晰回答</h3>
+<p>文件描述符是进程描述符表中的索引。<code>dup</code> 得到的新 fd 和原 fd 引用同一个打开文件描述，因而共享当前偏移。分别 <code>open</code> 通常获得独立偏移。读固定长度记录要循环累积已读字节。正数表示本次进度，普通文件还没读够就返回零意味着提前到达文件末尾，负数要检查 <code>errno</code>，遇到 <code>EINTR</code> 可重试。</p>
+<h3>项目联系</h3>
+<p>当前映射读取器按文件格式定位字段。若改用分段读取，多个线程可以用 <code>pread</code> 指定各自偏移，并校验每一段的范围。判断 <code>offset &lt;= file_size</code> 后再判断 <code>length &lt;= file_size - offset</code>，可避免无符号加法回绕掩盖越界。</p>
+<h3>追问</h3>
+<p><strong>子进程执行其他程序后，原来的 fd 还在吗？</strong></p>
+<p>没有设置 close-on-exec 的描述符通常保留。多线程服务打开文件时可直接传 <code>O_CLOEXEC</code>，减少另一个线程同时启动子进程时泄漏句柄的风险。</p>
+</section><section id="linux-12"><div class="qid">Q 40</div><h3>12. 怎样区分存储 I/O 瓶颈和内存带宽压力？</h3><h3>问题</h3>
+<p>生成 Token 时模型仍要读取大量权重，为什么块设备读计数可以一直不变？</p>
+<h3>清晰回答</h3>
+<p>进程访问驻留数据时，读流量可能发生在 CPU 缓存、DRAM 和设备之间。只有需要块设备参与时，相关分区的读计数才会增加。先用 <code>findmnt -T /userdata/ai-infra</code> 找到目标分区，再在相同窗口读取两次计数。Linux 块统计中的扇区按 512 字节换算，差值除以 2048 就得到 MiB。</p>
+<h3>项目联系</h3>
+<p>本板可读 <code>/sys/block/mmcblk0/mmcblk0p8/stat</code> 的第三列，或 <code>/proc/diskstats</code> 中对应分区的第六列。两次自研解码采样窗口的分区读增量均为零，大缺页也没增加。下一步应检查注意力访存和任务等待，不能凭这两项排除 DRAM 压力。</p>
+<h3>追问</h3>
+<p><strong>能用整盘读取量加分区读取量，估算模型读了多少吗？</strong></p>
+<p>两者有重复。分区统计也包括其他进程的活动，最好另测同长度空闲基线，结合进程缺页和内部阶段时标判断。</p>
+</section><section id="linux-13"><div class="qid">Q 41</div><h3>13. TCP 为什么会出现半包和粘包，怎样传流式 Token？</h3><h3>问题</h3>
+<p>服务端每生成一个 Token 就调用一次 send，客户端一次 recv 能恰好拿到一个 Token 吗？</p>
+<h3>清晰回答</h3>
+<p>TCP 提供有序可靠的字节流，不保存应用消息边界。一次发送的数据可能分几次收到，多次发送也可能一起收到。可以设计固定长度的消息头，写明请求 ID 和载荷字节数。接收方先累计头部、检查长度上限，再等完整载荷，解析后保留下一帧已有的数据。发送方也要处理短写，记录未发送的起始偏移。</p>
+<h3>项目联系</h3>
+<p>这是将板端命令行程序改成网络服务时的设计题。若发送的是文本，UTF-8 字符也可能跨接收边界，要按完整帧或增量解码。已有程序记录的是首个 ID 出现的时刻，客户端还要等待解码、协议封装、传输和显示。</p>
+<h3>追问</h3>
+<p><strong>没有收到数据就一定是连接断了吗？</strong></p>
+<p>对非阻塞 TCP 套接字，申请读取正长度时返回零通常表示对端有序关闭发送方向。返回负值且错误为 <code>EAGAIN</code> 或 <code>EWOULDBLOCK</code> 只表示当前无数据可读。</p>
+</section><section id="linux-14"><div class="qid">Q 42</div><h3>14. select、poll 和 epoll 怎么选，边沿触发为什么要读到 EAGAIN？</h3><h3>问题</h3>
+<p>许多客户端保持连接，只有少数在提交请求时，怎样避免不断扫描全部连接？</p>
+<h3>清晰回答</h3>
+<p><code>select</code> 用描述符集合，受常用接口的 <code>FD_SETSIZE</code> 约束。<code>poll</code> 用数组传入监听项，仍需遍历。<code>epoll_ctl</code> 让内核维护关注集合，<code>epoll_wait</code> 取回就绪事件，适合大量相对空闲的连接。默认水平触发下，只要仍就绪就可再次通知。边沿触发主要报告状态变化，通常配合非阻塞 fd 持续读取，直到 <code>EAGAIN</code>、关闭或错误，避免遗漏已到达的数据。</p>
+<h3>项目联系</h3>
+<p>假设把推理程序做成服务，网络线程负责收发和解析，把请求交给有界队列。执行线程负责模型计算。若事件循环同步等待一次长 Prefill，其他连接即使已就绪也得等它返回。此处是服务化方案，尚无网络吞吐实测。</p>
+<h3>追问</h3>
+<p><strong>慢客户端迟迟读不完，能无限缓存生成结果吗？</strong></p>
+<p>应限制每连接待发送字节数，达到阈值时暂停或取消该请求。仅在有待写数据时关注可写事件，减少空转。</p>
+</section><section id="linux-15"><div class="qid">Q 43</div><h3>15. 推理程序卡住了，怎么区分忙等、睡眠和调度排队？</h3><h3>问题</h3>
+<p>终端几秒没有输出，怎样先找出卡在哪条线程和哪类资源上？</p>
+<h3>清晰回答</h3>
+<p>先记录最后一个成功阶段和 TID。R 包括正在执行和等 CPU，S 是可中断睡眠，D 是不可中断睡眠。连续查看线程状态、CPU 时间和 <code>schedstat</code>。运行时间快速增长可能在计算或忙等，排队时间增长提示就绪后迟迟拿不到 CPU。睡眠线程可查 <code>cat /proc/$pid/task/$tid/wchan</code>，再结合相关资源计数。</p>
+<h3>项目联系</h3>
+<p>初始化曾看到 <code>folio_wait_bit_common</code>，可以查文件缺页与分区读取。提交路径曾看到 <code>rknpu_submit_ioctl</code>，可以对照输入同步、提交和返回时标。工作线程停在 <code>futex_wait_queue</code> 时，应同时看队列是否有工作、负责唤醒的线程是否仍有进展。</p>
+<h3>追问</h3>
+<p><strong>两条线程都在等锁，就能判定死锁吗？</strong></p>
+<p>要建立等待关系。比如线程 A 持有第一把锁等待第二把，线程 B 反过来，且没有超时或其他解除路径，才有充分依据。固定加锁顺序可以防止这种环路。</p>
+</section><section id="linux-16"><div class="qid">Q 44</div><h3>16. 程序突然退出，怎样区分段错误、总线错误和 OOM？</h3><h3>问题</h3>
+<p>模型运行到一半退出，只有一条 shell 提示，还能从哪些地方找证据？</p>
+<h3>清晰回答</h3>
+<p>先保留退出状态、标准错误和最后一个成功请求。<code>SIGSEGV</code> 常见于访问未映射地址或违反页权限。<code>SIGBUS</code> 可来自映射文件被截短后继续触碰失效页。内存不足可能导致分配返回失败，也可能触发内核 OOM 终止进程。检查 <code>dmesg | tail -n 80</code>，若启用了 cgroup v2，再查对应组的 <code>memory.events</code> 中 <code>oom_kill</code> 增量。</p>
+<h3>项目联系</h3>
+<p>板上可见内存约 1954 MiB，没有交换空间。若只在长上下文扩容时崩溃，先记录扩容前后的旧缓冲、新缓冲和临时空间峰值。同时检查层号、位置和跨度越界，保留同版本带符号的程序供离线定位。这是排查方案，没有将其写成已发生的故障。</p>
+<h3>追问</h3>
+<p><strong>shell 返回 137 就一定是 OOM 吗？</strong></p>
+<p>常见 shell 会用 128 加信号号表示退出，137 可能来自 <code>SIGKILL</code>。外部终止也可产生相同状态，程序甚至能自行返回 137，需要内核日志或资源组证据。</p>
+</section><section id="linux-17"><div class="qid">Q 45</div><h3>17. 为什么墙钟只过 844 毫秒，CPU 却工作了 1199 毫秒？</h3><h3>问题</h3>
+<p>如何计算推理占用了几个 CPU 核？为什么不能把 strace 的累计等待直接当用户耗时？</p>
+<h3>清晰回答</h3>
+<p>墙钟时间用同一单调时钟做差。<code>getrusage(RUSAGE_SELF)</code> 的用户态与内核态时间相加再做差，得到所有线程累计使用的 CPU 时间。用累计工作时间除以经过时间就是平均核当量。两条线程同时跑 100 毫秒，可以累计约 200 CPU 毫秒。两条线程同时睡眠时，各自的等待也会重叠。</p>
+<h3>项目联系</h3>
+<p>第一轮就绪到首 ID 用 843.691 毫秒，累计 CPU 时间增加 1199.113 毫秒，约 1.42 核。另一次普通运行每步 69.65 毫秒，<code>strace -f -c -w</code> 跟踪时约 131.18 毫秒。跟踪会影响调用和调度，应把诊断与正式测速分开，两次单轮数据不能当成固定开销。</p>
+<h3>追问</h3>
+<p><strong>怎样从外部再算一次核当量？</strong></p>
+<p>取 <code>/proc/PID/stat</code> 的 utime 和 stime 之和做差，除以每秒时钟计数及采样秒数。第一轮解码从 462 到 580，按 100 Hz 和 1.510469 秒算得约 0.781 核。</p>
+</section><section id="linux-18"><div class="qid">Q 46</div><h3>18. 板上没有 perf，怎样验证 Attention 是否受访存限制？</h3><h3>问题</h3>
+<p>长上下文时注意力占比越来越高，怎样区分算术量增长和缓存复用变差？</p>
+<h3>清晰回答</h3>
+<p>可以在每个 CPU 工作线程内调用 <code>perf_event_open</code>，用事件组同时读取周期、指令、缓存回填，检查硬件支持和权限。IPC 是指令数除以周期数，MPKI 是每千条指令发生的相应事件数。再设计同算量对照，一组扫描完整历史，另一组循环读取较小的热区。若指令数近似不变，回填和耗时一起下降，就支持访存对性能有显著影响。</p>
+<h3>项目联系</h3>
+<p>仓库 <code>tools/int8_eval/long_pmu.hpp</code> 处理事件组读数。历史 32K 实验使用四层 CPU 注意力微基准，完整模型测至 8K。回填量反映 CPU 缓存层次的活动，不能直接换算整机 DDR 带宽。证明饱和还需要控制器读写量及相同频率下的可持续带宽基线。</p>
+<h3>追问</h3>
+<p><strong>硬件计数器没有全程运行怎么办？</strong></p>
+<p>用区间内的 <code>time_enabled</code> 和 <code>time_running</code> 增量检查覆盖率。后者非零时可按两者之比估计全程计数，前提是采样时段有代表性。实际运行时间为零时该组数据无效。</p>
+</section></article><article id="c-inference"><div class="eyebrow">模型推理与 AI Infra</div><h2>模型推理与 AI Infra 项目面经</h2><section id="inference-1"><div class="qid">Q 47</div><h3>1. Hugging Face 模型文件里保存了什么？</h3><h3>问题</h3>
+<p>拿到一个 Hugging Face 模型目录，怎样判断它的结构、参数和运行方式？</p>
+<h3>清晰回答</h3>
+<p>模型目录通常包含配置、分词器和权重。config.json 描述隐藏维度、层数、注意力头数、KV 头数、FFN 中间维度、词表大小、位置编码和归一化方式。tokenizer.json、词表和聊天模板决定字符串怎样变成 Token ID。model.safetensors 按张量名、形状、数据类型和字节区间保存参数。Safetensors 的头部是 JSON，数据区可以按 data_offsets 定位。</p>
+<p>配置不能替代模型代码。它只说明维度和开关，真正的算子顺序还要由模型实现确认。本项目输入嵌入是 [vocab,896]，隐藏维度 896，FFN 中间维度 4864，共 24 层，最终由词表头产生下一个 Token 的分数。</p>
+<h3>项目联系</h3>
+<p>项目用 safetensors 读取器做内存映射，通过名字找到嵌入、归一化、QKV、Gate、Up、Down 和词表。量化脚本先检查形状，再写出 w60.pack。换模型时不能只改目录名，还要检查张量名、融合方式、GQA 比例、位置编码和量化策略。</p>
+<h3>追问</h3>
+<p><strong>为什么使用 Safetensors，而不是直接用 PyTorch 的 pickle？</strong></p>
+<p>Safetensors 有明确元数据和数据区，读取时可以做边界检查和内存映射，也不需要执行任意 Python 代码。Pickle 灵活，但有代码执行风险，不适合作为端侧稳定输入格式。</p>
+</section><section id="inference-2"><div class="qid">Q 48</div><h3>2. Token ID 进入模型后发生什么？</h3><h3>问题</h3>
+<p>输入字符串已经被 Tokenizer 变成 ID 后，ID 怎样变成模型输入向量？</p>
+<h3>清晰回答</h3>
+<p>Token ID 只是词表索引，不是可直接做矩阵乘的语义向量。模型访问嵌入矩阵对应行。词表矩阵为 [151936,896] 时，ID 16 对应 896 个 BF16 数，得到一个隐藏向量。103 个输入 ID 会得到 [103,896] 的初始矩阵。</p>
+<p>每层先做 RMSNorm，再做 Q、K、V 投影和注意力，经过残差后做 FFN 和第二次残差。位置编码作用于 Q、K 的对应维度。</p>
+<h3>项目联系</h3>
+<p>项目复算过 ID 16 的嵌入行和第 0 层 RMSNorm 前四项。BF16 不能按普通无符号整数转成浮点数，而应把 16 位编码放到 FP32 的高 16 位。C++ 的 bf16_to_f32 完成这一步。</p>
+<h3>追问</h3>
+<p><strong>为什么 Prefill 是 [103,896]，Decode 却常常是 [1,896]？</strong></p>
+<p>Prefill 一次处理已有位置。Decode 每次只新增一个 Token，历史信息放在 KV Cache 中，因此当前激活通常只有一行。</p>
+</section><section id="inference-3"><div class="qid">Q 49</div><h3>3. Prefill 和 Decode 有什么区别？</h3><h3>问题</h3>
+<p>为什么首 Token 和后续 Token 的性能特征不同？</p>
+<h3>清晰回答</h3>
+<p>Prefill 处理整段输入，并为每层所有位置计算隐藏状态和 K、V。矩阵乘的 M 较大，NPU 更容易摊薄提交开销。Decode 每次只增加一个位置，Q 只有一行，却要读取全部历史 K、V。上下文越长，单步注意力读取量近似线性增加，M=1 也会放大同步和提交开销。</p>
+<p>TTFT 通常从模型 ready 到第一个 Token。TPOT 是后续 Token 的平均间隔。启动到首 Token 还包含进程创建、模型加载和预热，不能和常驻服务的 TTFT 混为一谈。</p>
+<h3>项目联系</h3>
+<p>自研版本 103 输入的 TTFT 约 844 和 850 ms，Decode 平均间隔约 65.90 和 63.44 ms，RKLLM 对照约 71.01 ms。自研第一次初始化约 7.68 秒，第二次约 3.42 秒，差异主要在模型准备和文件页处理阶段。</p>
+<h3>追问</h3>
+<p><strong>KV Cache 能不能让 Decode 不经过 24 层？</strong></p>
+<p>不能。新 Token 仍要经过完整 Transformer。KV Cache 只复用历史 K、V。</p>
+</section><section id="inference-4"><div class="qid">Q 50</div><h3>4. 如何解释矩阵乘中的 M、K、N？</h3><h3>问题</h3>
+<p>给出 [64,896] × [4864,896] 转置，怎样解释每个维度？</p>
+<h3>清晰回答</h3>
+<p>统一写成 Y=XWᵀ。X 是 [M,K]，W 存储为 [N,K]，转置后是 [K,N]，Y 是 [M,N]。M 表示一次处理多少 Token，K 是点积归约长度，N 是输出通道数。</p>
+<p>本模型隐藏输入 K=896。Gate 和 Up 的 N 是 4864，输出 [M,4864]。Down 的权重是 [896,4864]，输入 K 是 4864，输出 N 回到 896。矩阵 K 和注意力里的 Key 不是同一个概念。</p>
+<h3>项目联系</h3>
+<p>后端同时处理 N 方向切分和 K 方向切分。N 方向的结果按列拼接，K 方向的结果做部分和累加。混淆两者会让形状正确而数值错误。</p>
+<h3>追问</h3>
+<p><strong>为什么 Down 的两个分块不能直接拼接？</strong></p>
+<p>Down 的两个块贡献同一输出列，只是归约维度的不同部分，因此要逐元素相加。Gate 的两个块负责不同输出列，才需要拼接。</p>
+</section><section id="inference-5"><div class="qid">Q 51</div><h3>5. Gate 和 Up 为什么会出现 4096 加 768？</h3><h3>问题</h3>
+<p>FFN 输出宽度是 4864，为什么代码拆成 4096 和 768？均分可以吗？</p>
+<h3>清晰回答</h3>
+<p>沿 N 方向切分时，4864 个输出通道可以分成多段，只要满足接口对齐和 Pack 元数据要求。4096 加 768是当前代码的贪心切法，每次取不超过 4096 的最大段。它没有数学特殊性，也不代表 4096 一定是 RK3576 的 N 维硬上限。</p>
+<p>我在开发板上用真实 w60.pack 测试过 4096+768、2432+2432 和一次提交 4864。三种方案都与 CPU INT32 参考逐项一致。M=1 时 Gate 中位耗时约 693、653 和 541 微秒。M=64 时约 1696、1624 和 1412 微秒。这个微基准里不拆更快，因为少了一次输入同步、设备提交、输出同步和结果拼接。</p>
+<p>均分只有在一个投影内部要由两个 NPU 核承担时才可能更有利。当前路径是 Gate 和 Up 分别绑定两个 NPU 核，算子间已经并行，均分每个算子不会自动带来收益。</p>
+<h3>项目联系</h3>
+<p>backend.hpp 把 N 和 K 共用 K_LIMIT=4096，这是可改进点。取消 Gate、Up 的 N 切分时，必须同步处理 Pack 段名、量化尺度、上下文缓存和绑核逻辑。当前板测只是算子级测试，不能直接推断端到端一定提升。</p>
+<h3>追问</h3>
+<p><strong>为什么不把所有矩阵都做成一个 4864 的 context？</strong></p>
+<p>Down 的 K=4864 涉及部分和，其他投影还可能受驱动实现、内存峰值或 Prefill 批大小影响。应按 N 方向和 K 方向分别验证，不能从 Gate 结果推断 Down 也能取消切分。</p>
+</section><section id="inference-6"><div class="qid">Q 52</div><h3>6. 权重、激活和 KV Cache 分别应该量化吗？</h3><h3>问题</h3>
+<p>W8A8 中哪些数据被量化，哪些通常保留浮点？</p>
+<h3>清晰回答</h3>
+<p>权重长期存在且重复使用最多，最容易获得内存和带宽收益。W8A8 把矩阵权重从 BF16 或 FP16 转成 INT8，并保存每行或每组 scale。激活是运行时产生的中间结果，通常按 Token 或小块动态计算 scale，再转成 INT8。KV Cache 可保留 FP16，也可采用 INT8，但会影响注意力分数和输出质量，需要单独校准。</p>
+<p>归一化、Softmax、指数函数、累加、位置编码和最后采样对数值范围敏感，通常保留 FP32 或 FP16。量化不是把整个模型无差别改成整数。</p>
+<h3>项目联系</h3>
+<p>项目把线性层权重打成 INT8 Pack，运行时把激活量化为 INT8，NPU 返回 INT32 点积，再乘 scale 还原为 FP32。Attention Softmax、NEON 向量计算和部分 KV 路径仍保留浮点。</p>
+<h3>追问</h3>
+<p><strong>为什么不把所有数据都量化到 INT4？</strong></p>
+<p>比特数降低会节省带宽，但误差、解码开销和硬件支持同时变化。激活和 KV 的动态范围更难稳定，不能只按存储大小决定。</p>
+</section><section id="inference-7"><div class="qid">Q 53</div><h3>7. 对称量化和非对称量化有什么差别？</h3><h3>问题</h3>
+<p>什么是 scale 和 zero point，非对称量化为什么可能更准确？</p>
+<h3>清晰回答</h3>
+<p>对称量化通常零点为 0，公式是 q=round(x/s)，反量化是 x≈s q。非对称量化增加零点 z，公式是 q=round(x/s)+z，反量化是 x≈s(q-z)。数据范围偏向一侧时，非对称量化可以更充分使用整数范围。</p>
+<p>若权重和激活都带零点，整数点积要展开 sum((qA-zA)(qW-zW))。其中包含原始点积、零点和以及常数补偿。漏掉补偿会造成系统性偏移。非对称量化增加元数据和运行时计算。</p>
+<h3>项目联系</h3>
+<p>Pack 保存每行 scale，并在非对称路径保存零点和中心化求和。NPU 负责 INT8 点积，CPU 根据零点和预计算项做补偿。非对称板测要同时报告质量和速度。</p>
+<h3>追问</h3>
+<p><strong>校准误差更低，为什么中文困惑度仍可能更高？</strong></p>
+<p>逐层平均误差不等于最终语言概率误差。中文 Token 分布、长尾词表和敏感层可能放大误差。应固定 Token 序列比较 NLL、困惑度、首 Token 一致率和候选召回。</p>
+</section><section id="inference-8"><div class="qid">Q 54</div><h3>8. 32×32 原生布局解决什么问题？</h3><h3>问题</h3>
+<p>为什么不能把 INT8 权重按普通行优先存储？</p>
+<h3>清晰回答</h3>
+<p>普通行优先适合 CPU 连续读取整行。NPU 矩阵内核通常按固定块取数。32×32 原生布局把 K、N 分成块，让设备访问更适合 DMA 和片上计算。它改变物理顺序，不改变矩阵行列含义。</p>
+<p>恢复矩阵时必须使用与打包相反的索引公式。只测试首元素容易误判，应选择列 31 和 32 这种跨块边界坐标，检查全部输出。</p>
+<h3>项目联系</h3>
+<p>Pack Reader 返回已打包权重和 scale。板端校验使用真实 Gate、Up、Down 权重，CPU 参考和 NPU INT32 输出逐项对照。故意把行优先数据传给 Native 接口后，大量输出错误，说明布局是算子语义的一部分。</p>
+<h3>追问</h3>
+<p><strong>原生布局会不会让 CPU 访问变慢？</strong></p>
+<p>可能会。它优化的是设备矩阵内核，不保证 CPU 逐行扫描同样高效。工程上可保留来源数据或按模块组织不同缓冲区。</p>
+</section><section id="inference-9"><div class="qid">Q 55</div><h3>9. RKNN MatMul API 和自己的代码分别负责什么？</h3><h3>问题</h3>
+<p>使用 rknn_matmul 后，哪些工作仍然需要自己实现？</p>
+<h3>清晰回答</h3>
+<p>API 负责建立矩阵乘上下文、绑定设备内存、提交计算、等待完成和返回结果。驱动与固件负责更底层的排队、DMA 和硬件执行。自己的代码仍要决定矩阵形状、权重布局、量化参数、激活缓冲区、上下文缓存、同步边界、分块和错误处理。</p>
+<p>“直接调用 NPU”不等于实现了 NPU 驱动。项目替换的是模型转换和上层推理逻辑，底层仍依赖 librknnrt.so、驱动和 MatMul 接口。</p>
+<h3>项目联系</h3>
+<p>后端 Ctx 缓存 MatMul context 和权重设备缓冲区。首次使用某个 key 时上传权重，后续调用只更新激活。日志记录上传、运行、读取和同步时间。</p>
+<h3>追问</h3>
+<p><strong>为什么 ioctl 次数多不能直接说明执行了很多矩阵乘？</strong></p>
+<p>ioctl 是通用入口，可能用于分配、同步、查询、提交或释放。要结合应用层算子计数、上下文名称和驱动追踪。</p>
+</section><section id="inference-10"><div class="qid">Q 56</div><h3>10. KV Cache 为什么能减少重复计算？</h3><h3>问题</h3>
+<p>生成第二个 Token 时，历史 Token 的 K 和 V 是否需要重新计算？</p>
+<h3>清晰回答</h3>
+<p>位置 t 的 K 和 V 由该位置隐藏状态和投影矩阵决定。旧位置的 K、V 不会改变，因此可以保存。下一步 Decode 只计算新位置的 Q、K、V，把新 K、V 追加到缓存，再用新 Q 读取完整历史 K、V。</p>
+<p>KV Cache 省掉历史位置的 QKV 投影和重复写入，但不能省掉新 Token 经过 24 层的计算，也不能消除读取历史 K、V 的成本。</p>
+<h3>项目联系</h3>
+<p>项目同时维护普通 KV 和 NPU 可直接读取的原生 KV。原生 KV 使用与 MatMul B 缓冲区匹配的排列，下一步只追加新位置，避免历史 KV 重新打包。日志中 pre_moved 很大而 dec_moved=0，说明 Decode 复用了原生布局。</p>
+<h3>追问</h3>
+<p><strong>原生 KV 常驻是否等于 KV 一直在片上 SRAM？</strong></p>
+<p>不等于。常驻表示运行时保留可供 NPU 使用的设备缓冲区，具体是否命中片上 SRAM 由驱动和硬件决定。</p>
+</section><section id="inference-11"><div class="qid">Q 57</div><h3>11. GQA 和 PagedAttention 分别解决什么问题？</h3><h3>问题</h3>
+<p>多个 Q 头配更少 KV 头，这和分页 KV 有什么关系？</p>
+<h3>清晰回答</h3>
+<p>GQA 让多个 Query 头共享一个 Key 头和一个 Value 头。例如 14 个 Q 头配 2 个 KV 头，每个 KV 头服务 7 个 Q 头。这样 KV 存储量和读取量较小，每个 Q 头仍要做自己的 QK 和 PV。</p>
+<p>PagedAttention 把逻辑序列切成固定大小物理块，通过块表做映射，便于多请求增长、回收和前缀共享。Linux 4 KiB 内存页和模型 KV block 不是同一层概念。</p>
+<h3>项目联系</h3>
+<p>项目实现了分页访问和原生 KV 复用，但没有完整多请求排队与前缀共享服务。继续做多请求需要块引用计数、请求隔离、写时复制和调度策略。</p>
+<h3>追问</h3>
+<p><strong>两个请求有相同前缀时怎样安全共享？</strong></p>
+<p>只读前缀块可以共享。请求追加 Token 时分配新块。若修改已有位置或进行采样分支，就必须写时复制。</p>
+</section><section id="inference-12"><div class="qid">Q 58</div><h3>12. 分块 Softmax 怎样保证结果正确？</h3><h3>问题</h3>
+<p>QK 分成多块后，能否逐块 Softmax 再平均？</p>
+<h3>清晰回答</h3>
+<p>不能直接平均，因为不同块的权重总量不同。正确方法维护当前最大值、指数和和加权 V 分子。新块到来时，根据新旧最大值差重新缩放旧分母和分子，再加入新块的指数和。最后用累计分子除以累计分母。</p>
+<p>若第一块最大值是 a，第二块最大值是 b，且 b 更大，第一块状态乘 exp(a-b)。这与一次性 Softmax 数学等价，但浮点舍入顺序可能不同。还要应用因果掩码。</p>
+<h3>项目联系</h3>
+<p>Attention 在 NPU 上做 QK 和 PV，CPU 或 NEON 处理缩放、最大值、指数和在线合并。第 05 章的小矩阵例子展示了错误的逐块平均和正确的在线合并。</p>
+<h3>追问</h3>
+<p><strong>怎样验证分块 Attention 没改变结果？</strong></p>
+<p>固定随机 Q、K、V 和 mask，用 FP64 全量参考比较分块输出，再用真实模型覆盖短上下文、跨页和扩容边界，报告最大误差和 Token 一致率。</p>
+</section><section id="inference-13"><div class="qid">Q 59</div><h3>13. CPU 和 NPU 怎样形成流水线？</h3><h3>问题</h3>
+<p>CPU 准备数据、NPU 计算和 CPU 后处理如何重叠？</p>
+<h3>清晰回答</h3>
+<p>先画数据依赖。只有下一阶段输入已经准备好且不会被当前任务覆盖时，才能并行。常用双缓冲。CPU 写 B 时 NPU 使用 A，NPU 完成 A 后发出完成信号，CPU 才回收 A。缓冲区要有空闲、准备中、设备使用中和结果可读状态。</p>
+<p>线程并行不等于流水线并行。每次 run 后立刻同步，CPU 仍会阻塞。需要异步提交、完成事件或独立工作线程，并记录准备、提交、设备完成和结果消费时标。</p>
+<h3>项目联系</h3>
+<p>当前实现使用工作线程和复用 context。Gate 与 Up 共用输入但写不同输出。Decode M=1 时两路可以绑定两个 NPU 核。进一步重叠前要确认驱动是否支持异步或多 context 排队。</p>
+<h3>追问</h3>
+<p><strong>把阻塞调用放到线程池为什么可能没有加速？</strong></p>
+<p>主线程随后立即等待 future、任务竞争同一把锁或驱动只有一个串行队列，都会让任务实际串行。要用时间线证明调用窗口和设备执行窗口真的重叠。</p>
+</section><section id="inference-14"><div class="qid">Q 60</div><h3>14. Gate 和 Up 为什么可以并行？</h3><h3>问题</h3>
+<p>Gate 和 Up 输入相同，为什么可以同时计算，SiLU 又为什么要等待？</p>
+<h3>清晰回答</h3>
+<p>Gate 和 Up 都读取归一化输入，各自写不同结果数组，没有写冲突，因此可以由不同线程提交到不同 NPU 核。SiLU 要同时读取两路结果，所以必须等待。之后计算 SiLU(gate)×up，再送入 Down。</p>
+<p>这是算子间并行。它和把一个矩阵沿 N 方向切成两块不同。算子内切分是否有收益，要看设备并发能力、上下文数量和提交开销。</p>
+<h3>项目联系</h3>
+<p>项目中 split_cores 将 Gate 绑定 Core 0，Up 绑定 Core 1。驱动负载采样存在滞后，不能用一次百分数证明全程重叠。应记录线程和提交时标，再做端到端消融。</p>
+<h3>追问</h3>
+<p><strong>两个 NPU 核同时执行一定比一个核快吗？</strong></p>
+<p>不一定。两个核可能争用 DDR、驱动队列和同步资源。应比较 TPOT、NPU 分核负载、内存带宽、CPU 等待和输出一致性。</p>
+</section><section id="inference-15"><div class="qid">Q 61</div><h3>15. 如何判断瓶颈是计算、内存还是 I/O？</h3><h3>问题</h3>
+<p>首 Token 变慢时，怎样建立证据链？</p>
+<h3>清晰回答</h3>
+<p>先切出初始化、Prefill 和 Decode。初始化慢，检查缺页、分区读、mmap、上传和锁页。Prefill 慢，检查矩阵乘、批大小、NPU 提交和 CPU 准备。Decode 慢，检查每步注意力长度、KV 读取、词表精排和线程等待。</p>
+<p>同时观察墙钟、CPU 累计时间、RSS、缺页、块设备扇区、NPU 负载和系统调用。CPU 时间接近墙钟说明线程在运行，CPU 时间很少而墙钟很长可能是在等设备、锁、I/O 或调度。缺页和分区读同步上升支持存储解释，但不能把每个大缺页等同固定大小磁盘读。</p>
+<h3>项目联系</h3>
+<p>采集器使用 steady_clock、getrusage、/proc/PID/status、rknpu/load 和分区 stat。第一轮初始化约 7684 ms，第二轮约 3420 ms，同时缺页和分区读取下降。Decode 覆盖窗口没有新增分区读取，但仍可能受 DDR 限制。strace 会把 Decode 从约 69.65 ms 放大到 131.18 ms，不能混入性能主表。</p>
+<h3>追问</h3>
+<p><strong>NPU 负载显示 0% 能否断言没有用到 NPU？</strong></p>
+<p>不能。设备负载是采样窗口统计，短任务可能漏采样，也可能有滞后。应结合应用层调用计数、线程 wchan、驱动提交、频率和输出正确性判断。</p>
+</section><section id="inference-16"><div class="qid">Q 62</div><h3>16. 困惑度和输出一致率怎样评估量化？</h3><h3>问题</h3>
+<p>怎样证明一个量化方案质量更好？</p>
+<h3>清晰回答</h3>
+<p>困惑度是序列平均负对数似然的指数，依赖数据集、Tokenizer、聊天模板、上下文长度和评测精度。工程评估至少三层。第一层检查 INT32 点积和 FP32 参考误差。第二层在同一隐藏状态上比较词表排序和候选召回率。第三层比较整模型困惑度、首 Token 一致率、生成文本和任务指标。</p>
+<p>只比较一段生成文本不够，因为第一次分叉后后续上下文已经不同。比较时固定 Token ID、采样策略、停止条件和模型版本。</p>
+<h3>项目联系</h3>
+<p>项目用固定中文和英文 Token 序列比较量化策略。非对称量化可能降低局部校准误差，却因为敏感层和中文 Token 分布导致困惑度不降。</p>
+<h3>追问</h3>
+<p><strong>为什么中文困惑度可能高于 RKLLM？</strong></p>
+<p>可能来自校准语料不匹配、激活 scale 粒度、KV 或词表精排误差、特殊 Token、RoPE 参数或聊天模板差异。应逐层比较隐藏状态和 Logits，先区分前向误差与 Tokenizer 输入差异。</p>
+</section><section id="inference-17"><div class="qid">Q 63</div><h3>17. 如何定位首 Token 错误？</h3><h3>问题</h3>
+<p>自研首个 Token 和参考实现不同，怎样排查？</p>
+<h3>清晰回答</h3>
+<p>固定相同输入 ID、模型版本、量化包、输出长度和 greedy 采样。按层保存并比较嵌入、RMSNorm、QKV、RoPE、Attention、FFN、最终归一化和词表分数，第一处明显差异就是重点。</p>
+<p>如果差异从第一层线性层开始，检查权重转置、Native 布局、scale、zero point、INT32 累加和维度。如果只在 Attention，检查 mask、RoPE、GQA、KV 写入和 Softmax。如果隐藏状态接近但 Token 不同，检查词表头、候选初筛、精排和 tie-breaking。</p>
+<h3>项目联系</h3>
+<p>布局正负对照选择列 31 和 32，发现把行优先数据传给 Native 接口会产生大量错误。先做 M=1、M=4、M=64 的逐项算子检查，再跑整模型。</p>
+<h3>追问</h3>
+<p><strong>为什么必须比较中间张量？</strong></p>
+<p>文本是离散结果，微小 Logit 差异就可能改变一个 Token，随后序列分叉。中间张量提供连续误差，可以定位误差开始增长的层。</p>
+</section><section id="inference-18"><div class="qid">Q 64</div><h3>18. 换一个 Hugging Face 模型，这套代码还能直接工作吗？</h3><h3>问题</h3>
+<p>当前代码能直接用于另一个 Qwen 或其他模型吗？</p>
+<h3>清晰回答</h3>
+<p>不能假设直接可用。至少验证架构、张量命名、隐藏维度、FFN 宽度、层数、Q 头和 KV 头数量、头维度、词表大小、RoPE、归一化、激活函数和权重绑定。Llama、Mistral 或 MoE 还可能改变位置编码、门控结构和专家路由。</p>
+<p>稳妥方法是把模型配置解析、张量映射、算子实现和量化策略参数化。启动时对形状做断言，Pack 写入模型指纹和策略版本，运行时拒绝不匹配的包。先用 CPU 参考实现验证，再逐算子接入 NPU。</p>
+<h3>项目联系</h3>
+<p>当前实现对 Qwen2.5-0.5B 的关键维度有检查，适合研究这一模型和 RK3576 MatMul 路径，不能诚实地说已经支持任意 HF 模型。</p>
+<h3>追问</h3>
+<p><strong>为什么不做成动态解释器？</strong></p>
+<p>动态解释器灵活，但端侧开销更高，也难以利用固定形状优化。配置驱动加架构适配器更容易在性能和维护性之间平衡。</p>
+</section><section id="inference-19"><div class="qid">Q 65</div><h3>19. 权重已经量化，为什么仍然可能 Memory Bound？</h3><h3>问题</h3>
+<p>量化减少字节数，为什么访存仍可能成为瓶颈？</p>
+<h3>清晰回答</h3>
+<p>量化减少元素大小，却不自动保证访问连续。Decode Attention 沿历史长度读取 K、V，词表精排随机访问候选行。访问跨越缓存行和页时，CPU 可能等待 DRAM，NPU 也可能受共享 DDR 带宽限制。原生 KV 主要改善时间局部性，分块和转置布局主要改善空间局部性。</p>
+<p>证明 Memory Bound 需要比较同算量不同布局、冷热页、CPU 频率、外部内存争用、缓存事件和实际带宽。一个阶段变慢不等于 DDR 已达到峰值。</p>
+<h3>项目联系</h3>
+<p>项目对 32×32 权重布局、GQA、NEON 和原生 KV 常驻做过消融。第九章保留了 PMU 读取和争用实验设计。当前开发板没有可直接使用的 perf 命令，不能把未采集的缓存事件写成实测结论。</p>
+<h3>追问</h3>
+<p><strong>为什么把矩阵切小可能变慢？</strong></p>
+<p>小块降低工作集，却增加提交、同步和边界处理次数。固定开销若大于缓存收益，整体会变慢。块大小要通过微基准和端到端实验共同选择。</p>
+</section><section id="inference-20"><div class="qid">Q 66</div><h3>20. 如何诚实介绍这个 AI Infra 项目？</h3><h3>问题</h3>
+<p>项目在 AI 辅助下完成，面试时怎样介绍自己的贡献？</p>
+<h3>清晰回答</h3>
+<p>可以按理解、设计、实现、验证和复盘介绍。说明自己负责把 HF 权重映射到 C++ 数据结构，编写量化和 Pack 逻辑，接入 RKNN MatMul，组织 CPU 与 NPU 调度，维护原生 KV，并使用 Linux 工具采集和解释性能数据。明确哪些代码由自己检查和修改，哪些由 AI 生成后经过阅读、测试和修正。</p>
+<p>不要声称实现 RKNN 驱动、NPU 固件或 RKLLM 内部转换器。准确说法是，自己实现了 HF 到自定义 INT8 Pack 的上层转换和推理调度，底层矩阵执行依赖厂商 runtime 与驱动。结果要带条件，例如在 RK3576、Qwen2.5-0.5B、固定输入和输出下，自研 Decode 约 63 至 66 ms 每 Token，RKLLM 对照约 71 ms。</p>
+<h3>项目联系</h3>
+<p>可以用一条链路回答。输入 ID 进入嵌入，经过 24 层 Transformer，Gate 和 Up 交给双核 NPU，SiLU 和部分 Attention 由 CPU 或 NEON 处理，K、V 追加到原生缓存，最后对词表做初筛和精排。性能问题通过 C++ 时标、/proc、strace、NPU debugfs 和离线 Python 复算交叉验证。</p>
+<h3>追问</h3>
+<p><strong>这个项目最大的不足是什么？</strong></p>
+<p>仍依赖固定 Qwen 形状和厂商 MatMul runtime，完整多请求调度、前缀共享和任意模型适配还没有完成。Gate、Up 取消 N 方向分块已经完成算子级验证，但还没有完成端到端消融。</p>
+</section><section id="inference-21"><div class="qid">Q 67</div><h3>21. TTFT、TPOT、CPU 和 NPU 利用率怎样报告？</h3><h3>问题</h3>
+<p>这些性能数字分别表示什么，怎样避免混淆？</p>
+<h3>清晰回答</h3>
+<p>启动到首 Token 包含进程创建、动态链接、模型映射、预热和首 Token 计算。TTFT 从模型 ready 到第一个 Token。TPOT 是后续 Token 间隔平均值，24 个输出只有 23 个 Decode 间隔。CPU 核当量是进程累计 CPU 时间除以墙钟时间，不能直接当成 top 的单核百分比。NPU 利用率来自设备采样窗口，存在采样间隔和驱动口径。</p>
+<p>报告要说明输入长度、输出长度、是否新进程、预热、亲和性、频率和重复次数。内存要区分 RSS、PSS、锁页和峰值。平均值、P50、P95 和最慢一步回答不同问题。</p>
+<h3>项目联系</h3>
+<p>fieldbook 将 init、prefill、decode 分开。第一次自研运行 ready 到首 ID 为 843.691 ms，Decode 平均 65.8989 ms，CPU 解码核当量约 0.779。峰值 RSS 约 1102 MiB。两个 NPU 百分数是独立滑窗均值，不能直接相加成整颗芯片利用率。</p>
+<h3>追问</h3>
+<p><strong>为什么一次 strace 运行不能作为正式性能结果？</strong></p>
+<p>strace 会拦截系统调用并改变调度、锁竞争和驱动提交。项目中普通运行 Decode 约 69.65 ms，跟踪运行约 131.18 ms。它适合定位调用类型，不适合与未跟踪运行混合统计。</p>
+</section><section id="inference-22"><div class="qid">Q 68</div><h3>22. 端侧推理上线前还缺哪些工程能力？</h3><h3>问题</h3>
+<p>从实验程序走向工业部署，还需要补什么？</p>
+<h3>清晰回答</h3>
+<p>首先是模型、版本、哈希、形状和量化策略校验。其次是模型常驻、请求队列、超时、取消、并发限制和内存回收。然后是时延、队列等待、设备错误、内存峰值、温度、频率和质量指标。最后是 NPU context 重建、异常隔离、日志限流和看门狗。</p>
+<p>调度要根据业务选择。单请求优先降低 TTFT，多请求需要连续批处理和公平性。KV Cache 要有块池、引用计数、前缀共享和上限。任何优化都要保留回退路径，例如 NPU 失败时切换 CPU 参考实现。</p>
+<h3>项目联系</h3>
+<p>当前项目已有进程采样、权重常驻、KV 原生布局和算子验证，但多请求服务、故障恢复、温度闭环和自动化回归仍是后续工作。主动说明边界比声称已经工业化更可信。</p>
+<h3>追问</h3>
+<p><strong>怎样避免优化只对一组输入有效？</strong></p>
+<p>建立回归集，覆盖短提示、长上下文、中文、英文、特殊 Token、KV 扩容边界和不同输出长度。每次改动检查正确性、困惑度、TTFT、TPOT、P95、RSS、CPU、NPU 和最慢一步。</p>
 </section></article><footer>项目数据来自 RK3576 固定环境。换芯片、模型或驱动后应重新测量。</footer></main></div><script>(()=>{const s=document.querySelector("#search"),sec=[...document.querySelectorAll("section")],links=[...document.querySelectorAll("#nav a")];document.querySelector("#open").onclick=()=>document.body.classList.toggle("menu");document.querySelector("#font").onclick=()=>document.body.classList.toggle("large");document.querySelector("#print").onclick=()=>print();s.oninput=()=>{const q=s.value.toLowerCase().trim().split(/\s+/).filter(Boolean);sec.forEach(x=>x.hidden=!!q.length&&!q.every(y=>x.textContent.toLowerCase().includes(y)));links.forEach(a=>{const x=document.querySelector(a.getAttribute("href"));a.hidden=x&&x.hidden})};window.addEventListener("load",()=>{const x=location.hash&&document.querySelector(location.hash);if(x)setTimeout(()=>x.scrollIntoView(),50)});document.addEventListener("keydown",e=>{if(e.key==="/"&&!/input|textarea/i.test(e.target.tagName)){e.preventDefault();s.focus()}if(e.key==="Escape"){s.value="";s.oninput()}})})()</script></body></html>
