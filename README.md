@@ -13,6 +13,8 @@
 
 **[从权重到首个 Token · RK3576 端侧推理实验手册](docs/rk3576-lab/)** 用 10 章 41 个问答，从一行真实权重讲到双核调度、KV 复用和 Linux 性能诊断。[下载单文件 HTML](docs/rk3576-lab.html) 后可离线检索、逐步观察 KV 扩容，或切换自研与 RKLLM 的 CPU、NPU 和内存时间线。附[板端采样与复算工具](tools/fieldbook/)和[终端记录](docs/rk3576-lab-commands.md)。
 
+**[AI Infra 岗位面经 · C++ / 嵌入式 / Linux / 模型推理](docs/ai-infra-interview-v2-README.md)** 按问题、清晰回答、项目联系和追问整理，适合围绕当前 RK3576 项目准备面试。
+
 **[端侧大模型推理 · 算子实战手册（PDF）](output/pdf/operator-handbook.pdf)** · [交互版 HTML](docs/operator-handbook.html) · [制作与检查记录](docs/operator-handbook-commands.md)。用一条请求串起张量形状、量化、双核调度、KV 常驻和多请求消融。下载后用浏览器打开 HTML，即可检索 10 章讲解、勾选 46 项检查并练习 22 道自测。
 
 **[自研原生 KV 常驻版与 RKLLM W8A8 同板对照](docs/resident-vs-rk8.md)** 在 37 至 4071 个输入 token 下比较进程启动、首词延迟、逐词间隔、CPU、双核 NPU 和内存占用，另附中英文困惑度与输出片段。
