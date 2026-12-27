@@ -27,13 +27,14 @@
 // NPU 后端：
 //   - mode=one : 只让 L0.q 走 NPU（权重常驻），用于验证链路；
 //   - mode=all : 每层的每个投影分块保留自己的 B 缓冲；
-//                down_proj 的 K=4864 超过单次上限 → 自动切 4096+768 两段累加。
+//                Down 的 K=4864 仍沿用旧的 4096+768 累加路径。
+//                Gate/Up 的 N=4864 单次提交已在板测中胜出，当前文件的 N 分段属于待迁移旧路径。
 //   - 每个 API 调用都计入 Stats，report() 给出完整周期的时间分布。
 // 并行提交时，其中一个线程需关闭 stats 累加，否则 run/A/C 会被重复计数
 static thread_local bool t_npu_no_stats = false;
 
 struct NpuBackend {
-    static constexpr int K_LIMIT = 4096;   // 单次 matmul 的 K 上限（RK3576）
+    static constexpr int K_LIMIT = 4096;   // 旧版 N/K 分段阈值，Gate/Up 的 N 分段待迁移为单次 4864
     bool split_cores = false, reuse_workers = false, decode_m1 = false;
     // Set before warmup. Gated counters include completions from both
     // gate/up workers and all vocabulary workers, even if timing is disabled.
@@ -430,7 +431,8 @@ struct NpuBackend {
 
     void gemm(const std::string &name, const uint16_t *w, const float *x,
               float *y, int n, int k, int m) {
-        // N 方向切段：NPU 单次 N 上限 4096，gate/up 的 N=4864 要切成 4096+768。
+        // 旧版 N 方向切段：gate/up 的 N=4864 曾切成 4096+768。
+        // 板测已选择单次 4864，Pack/runtime 段表同步完成后应移除此分支的 gate/up 适用范围。
         // W 是 [n,k] 行优先，取第 done 起 nn 行 → 指针 w + done*k（连续）。
         // 输出 y 是 [m,n] 行优先，取第 done 起 nn 列 → 每行偏移 done，需按行拷。
         if (n > K_LIMIT) {
@@ -449,7 +451,8 @@ struct NpuBackend {
             }
             return;
         }
-        // K 方向切段：down_proj 的 K=4864 → 4096+768，部分和累加
+        // K 方向旧版切段：down_proj 的 K=4864 → 4096+768，部分和累加。
+        // Down 的 K 维是否保留该方案，另行以归约维微基准决定。
         if (k > K_LIMIT) {
             std::fill(y, y + size_t(m) * n, 0.f);
             std::vector<float> part(size_t(m) * n, 0.f);

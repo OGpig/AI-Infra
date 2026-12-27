@@ -10,9 +10,10 @@
 // 用法：./quantize <model_dir> <out.pack> [--bits 8|4] [--affine-w | --weight-sums | --mix-policy file.tsv]
 //   三个校正选项均限 INT8，词表头沿用对称量化，其余段附带零点和中心化行和。
 //
-// 切块规则必须与运行时 gemv() 完全一致（顺序也一致）：
+// 当前旧版 Pack 的切块规则必须与运行时 gemv() 完全一致（顺序也一致）：
 //   n > 4096 → nseg0(4096) / nseg1(余)，子块行偏移 = idx*4096
 //   k > 4096 → kseg0(4096) / kseg1(余)，子块列偏移 = idx*4096
+// Gate/Up 的 N=4864 单次方案已通过板测，新的 Pack 段表需要移除这两个投影的 nseg。
 // =============================================================================
 #include "base/common.hpp"
 #include "base/quant.hpp"

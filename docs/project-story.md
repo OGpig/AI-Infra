@@ -225,7 +225,7 @@ M 越大，权重读取和 NPU 调用可以在更多 token 间摊薄。当前 M6
 
 #### N方向分块：不同输出通道
 
-gate/up 的输出维是 4864。当前实现拆成 `4096+768`，得到两个列方向结果，再拼接为 `[M,4864]`。
+gate/up 的输出维是 4864。历史实现拆成 `4096+768`，得到两个列方向结果，再拼接为 `[M,4864]`。
 
 ```text
 same A[M,896]
@@ -234,7 +234,7 @@ same A[M,896]
 concat(C0, C1, axis=1) → C[M,4864]
 ```
 
-这种拆法来自接口和实测边界。4096 是对齐且接近上限的大块，768 是尾部的完整剩余维。均分会产生两个较小 tile，调用次数和尾块管理增加，同时每个 tile 都重复搬运同一份 A。当前拆法让主块保持大、尾块只承载剩余 768 列。
+早期选择这种拆法是为了沿用统一的段表和缓冲区管理。板端微基准随后证明完整 4864 单次提交更快，因此 Gate/Up 的 N 维 4096+768 已经否决。当前默认实现仍需同步 Pack 段表和 runtime key，目标形态是直接计算 `[M,4864]`。
 
 #### K方向分块：同一输出的部分和
 
@@ -417,7 +417,7 @@ Pack 的 manifest 保存结构参数和格式版本，tile 元数据记录每段
 >
 > 我先用 C++ 建了 CPU 参考路径，把 tokenizer、embedding、24 层 Transformer、GQA、RoPE、SwiGLU、KV Cache 和 greedy decode 跑通。Qwen 的关键结构是隐藏维 896、24 层、14 个 Q 头、2 个 KV 头、FFN 维 4864 和 151936 词表。理解这些维度后，我把线性层按照 `A[M,K]×B[K,N]` 重新组织，离线量化成 INT8，保存每行 scale，并按 NPU 的 tile 布局写入 Pack。
 >
-> 调度上，CPU 负责 tokenizer、embedding、归一化、RoPE、attention、非线性、KV 和选词，NPU 负责 qkv、o、gate、up、down 以及词表头矩阵乘。Prefill 使用 M64，Decode 使用 M1，并让两种 context 共享设备权重。gate/up 的 4864 输出按 4096+768 分块，down 的 K 维也按 4096+768 分块，前者按列拼接，后者做部分和相加。
+> 调度上，CPU 负责 tokenizer、embedding、归一化、RoPE、attention、非线性、KV 和选词，NPU 负责 qkv、o、gate、up、down 以及词表头矩阵乘。Prefill 使用 M64，Decode 使用 M1，并让两种 context 共享设备权重。Gate/Up 的实验目标是单次计算完整 4864 输出，Down 的 K 维历史路径仍按 4096+768 做部分和相加，前者按列拼接，后者做部分和相加。
 >
 > 优化过程遵循“先可验证，再找瓶颈”。我通过逐层对拍、分阶段计时、`strace`、`/proc`、NPU debugfs 和板端采样，定位到重复权重上传、CPU 词表头、固定 M 带来的无效行和 KV 预分配等问题。词表头上 NPU、权重常驻、Prefill 批处理和 M64/M1 分档后，103 输入的 TTFT 为 866 ms，TPOT 为 67.94 ms，14.72 tok/s，RSS 1098 MiB。相同条件下 RKLLM W8A8 为 1214 ms、71.10 ms、14.06 tok/s、1141 MiB。
 >
