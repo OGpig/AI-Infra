@@ -43,6 +43,8 @@
 
 **[AI Infra 算子面试手册](docs/ai-infra-interview.html)** 收录 14 章导读、270 道主问题和 270 道追问。「端侧面试串讲」的 30 道题附详细推导。把两个 HTML 文件下载到同一目录即可离线互相跳转。附 [初版构建与验证记录](docs/ai-infra-interview-commands.md)。
 
+**[GPTQ 与 AWQ 思路迁移到 W8A8](docs/w8-transfer.md)** 在 RK3576 上对照四种方案，解释为什么局部误差下降后，中文困惑度仍可能上升。附[逐段评分](results/w8-transfer/quality.json)和[三轮生成测速](results/w8-transfer/timing.json)。
+
 **[分层混合 INT8 板测](docs/int8-mixed.md)** 比较三种分配策略和统一量化，附 [24 层投影选择图](results/int8-mixed/policies.png)。
 
 **[INT8 对称与非对称量化板测](docs/int8-affine.md)**。分开比较权重和激活的零点策略，包含十段中英文困惑度与 RK3576 延迟、内存、CPU 和 NPU 采样。
