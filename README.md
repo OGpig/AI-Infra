@@ -13,17 +13,9 @@
 
 **[从权重到首个 Token · RK3576 端侧推理实验手册](docs/rk3576-lab/)** 用 10 章 41 个问答，从一行真实权重讲到双核调度、KV 复用和 Linux 性能诊断。[下载单文件 HTML](docs/rk3576-lab.html) 后可离线检索、逐步观察 KV 扩容，或切换自研与 RKLLM 的 CPU、NPU 和内存时间线。附[板端采样与复算工具](tools/fieldbook/)和[终端记录](docs/rk3576-lab-commands.md)。
 
-**[AI Infra 岗位面经 · C++ / 嵌入式 / Linux / 模型推理](docs/ai-infra-interview-v2-README.md)** 按问题、清晰回答、项目联系和追问整理，适合围绕当前 RK3576 项目准备面试。
+**[华为 AI 算子技术实习岗终版学习手册](docs/ai-operator-huawei-final.md)** 是当前统一入口。它把 AI 算子、Ascend/CANN 概念映射、C++、嵌入式、Linux 和当前 RK3576 项目整合成一条学习主线。
 
-**[从 RKLLM 约束到自定义端侧推理框架](docs/project-deep-dive.md)** 是当前项目的主叙事文档。它从为什么做这个项目开始，沿着 Qwen2.5-0.5B 的结构、HF 权重到 QWPK Pack、数据分块、CPU/NPU 调度、KV Cache 和板端实测逐层展开，并记录每项工程取舍的原因、效果和代价。
-
-需要快速复述时可先看[项目工作摘要](docs/project-story.md)，再回到深度说明查看源码和实验细节。
-
-**[面试现场可运行命令卡](docs/ai-infra-interview-v2-runnable-commands.md)** 覆盖三端环境确认、模型和 Pack 检查、交叉编译、推理采集、proc、NPU debugfs 与 strace。另有[板端专用命令卡](docs/ai-infra-interview-v2-runnable-board.md)。
-
-**[Linux 调试指令与项目实践](docs/linux-debug-commands-project.md)** 按系统、进程、CPU、内存、系统调用、NPU、I/O、二进制和网络整理常用命令，并给出当前 RK3576 项目的具体观察方法。
-
-**[端侧大模型推理 · 算子实战手册（PDF）](output/pdf/operator-handbook.pdf)** · [交互版 HTML](docs/operator-handbook.html) · [制作与检查记录](docs/operator-handbook-commands.md)。用一条请求串起张量形状、量化、双核调度、KV 常驻和多请求消融。下载后用浏览器打开 HTML，即可检索 10 章讲解、勾选 46 项检查并练习 22 道自测。
+**[可运行命令卡与 Linux 调试归档](docs/commands.md)** 保留三端环境、板端采样、系统调用和性能诊断的复现实验。旧版面经、项目叙事和重复 HTML 已移入 [历史归档](docs/archive/legacy-guides/README.md)。
 
 **[自研原生 KV 常驻版与 RKLLM W8A8 同板对照](docs/resident-vs-rk8.md)** 在 37 至 4071 个输入 token 下比较进程启动、首词延迟、逐词间隔、CPU、双核 NPU 和内存占用，另附中英文困惑度与输出片段。
 
@@ -38,10 +30,6 @@
 **[多请求分页 KV 与前缀共享实验](docs/paged-lab.md)** 在 RK3576 上对照四个请求的内存、首次响应、流式输出间隔和总吞吐，附[实测时间线](results/paged-lab/timeline.svg)。
 
 **[RK3576 KV Cache 与注意力消融](docs/kv-ablation.md)** 对比 GQA 分组复用、NEON、存储布局、FP16 / INT8 KV、在线 softmax 和分页。含 103 至 999 token 的板测、分阶段计时与十段中英文困惑度。
-
-**[Qwen 端侧推理与 C++ 调度详解](docs/qwen-cpp-scheduling.html)** 以 w60 的 103 个输入和 24 个输出为例，分 41 讲对照 11 份源码。可以切换首块、尾块和单行解码，查看分段提交、线程同步和三轮原始日志。附 [构建与验证记录](docs/qwen-cpp-scheduling-commands.md)。
-
-**[AI Infra 算子面试手册](docs/ai-infra-interview.html)** 收录 14 章导读、270 道主问题和 270 道追问。「端侧面试串讲」的 30 道题附详细推导。把两个 HTML 文件下载到同一目录即可离线互相跳转。附 [初版构建与验证记录](docs/ai-infra-interview-commands.md)。
 
 **[GPTQ 与 AWQ 思路迁移到 W8A8](docs/w8-transfer.md)** 在 RK3576 上对照四种方案，解释为什么局部误差下降后，中文困惑度仍可能上升。附[逐段评分](results/w8-transfer/quality.json)和[三轮生成测速](results/w8-transfer/timing.json)。
 
