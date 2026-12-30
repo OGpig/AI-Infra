@@ -15,7 +15,7 @@
 
 **[华为 AI 算子技术实习岗终版学习手册](docs/ai-operator-huawei-final.md)** 是当前统一入口。它把 AI 算子、Ascend/CANN 概念映射、C++、嵌入式、Linux 和当前 RK3576 项目整合成一条学习主线。
 
-**[可运行命令卡与 Linux 调试归档](docs/commands.md)** 保留三端环境、板端采样、系统调用和性能诊断的复现实验。旧版面经、项目叙事和重复 HTML 已移入 [历史归档](docs/archive/legacy-guides/README.md)。
+**[运行与测试终版命令卡](docs/run-test-commands-final.md)** 按 Windows、Linux 虚拟机和 RK3576 整理同步、编译、部署、数值对拍、W8A8 运行、资源采样和缺页诊断命令。[完整命令台账](docs/commands.md) 保留历史实验记录。旧版面经、项目叙事和重复 HTML 已移入 [历史归档](docs/archive/legacy-guides/README.md)。
 
 **[自研原生 KV 常驻版与 RKLLM W8A8 同板对照](docs/resident-vs-rk8.md)** 在 37 至 4071 个输入 token 下比较进程启动、首词延迟、逐词间隔、CPU、双核 NPU 和内存占用，另附中英文困惑度与输出片段。
 
